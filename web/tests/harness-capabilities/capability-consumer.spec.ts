@@ -405,5 +405,35 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
         expect(afs.javaService).not.toContain('ImaginaryService');
       }
     });
+
+    it('roadmap_progress 权威事实源绑定真实地图端点 GET /api/roadmaps/current/map 与 RoadmapMapResponse 字段 (R-Z11/R-Z12)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const progressFact = (coverage.authoritative_facts_sources || []).find((f: { metric: string }) => f.metric === 'roadmap_progress');
+
+      expect(progressFact).toBeDefined();
+      expect(progressFact?.endpoint).toBe('GET /api/roadmaps/current/map');
+      expect(progressFact?.javaService).toBe('RoadmapQueryService.currentMapIfPresent');
+      expect(progressFact?.keyFields).toContain('completedRequiredNodes');
+      expect(progressFact?.keyFields).toContain('totalRequiredNodes');
+      expect(progressFact?.keyFields).toContain('roadmapCode');
+      expect(progressFact?.keyFields).toContain('stages');
+      expect(progressFact?.keyFields).not.toContain('invented_progress_value');
+    });
+
+    it('learning_context 权威事实源绑定真实端点 GET /internal/users/{ownerId}/learning-context 与 InternalLearningContextResponse 字段', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const contextFact = (coverage.authoritative_facts_sources || []).find((f: { metric: string }) => f.metric === 'learning_context');
+
+      expect(contextFact).toBeDefined();
+      expect(contextFact?.endpoint).toBe('GET /internal/users/{ownerId}/learning-context');
+      expect(contextFact?.javaService).toBe('AgentLearningContextService.get');
+      expect(contextFact?.keyFields).toContain('goals');
+      expect(contextFact?.keyFields).toContain('plans');
+      expect(contextFact?.keyFields).toContain('tasks');
+      expect(contextFact?.keyFields).toContain('materials');
+      expect(contextFact?.keyFields).toContain('mastery');
+    });
   });
 });

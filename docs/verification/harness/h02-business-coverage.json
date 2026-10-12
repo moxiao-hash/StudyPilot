@@ -2322,11 +2322,11 @@
       "metric": "roadmap_progress",
       "authoritativeTool": "roadmap.current.get",
       "javaService": "RoadmapQueryService.currentMapIfPresent",
-      "endpoint": "GET /api/roadmaps/current",
+      "endpoint": "GET /api/roadmaps/current/map",
       "keyFields": [
-        "enrolled",
-        "stage_progress",
-        "overall_progress",
+        "completedRequiredNodes",
+        "totalRequiredNodes",
+        "roadmapCode",
         "stages"
       ],
       "policy": "权威进度真值唯一源于数据库持久化事实；禁止模型自行推演或编造百分比。"
@@ -2337,11 +2337,11 @@
       "javaService": "AgentLearningContextService.get",
       "endpoint": "GET /internal/users/{ownerId}/learning-context",
       "keyFields": [
-        "active_goal",
-        "current_plan",
-        "recent_quiz_summary",
-        "today_tasks",
-        "stage_focus"
+        "goals",
+        "plans",
+        "tasks",
+        "materials",
+        "mastery"
       ],
       "policy": "只读注水事实；模型在规划时必须参考该上下文，严禁宣称无路线或无计划。"
     },
@@ -2351,9 +2351,10 @@
       "javaService": "RoadmapScheduleService.getOrCreate",
       "endpoint": "GET /api/roadmaps/current/schedule",
       "keyFields": [
-        "tasks",
-        "focus_nodes",
-        "estimated_minutes"
+        "scheduleId",
+        "dailyCapacityMinutes",
+        "weekendsEnabled",
+        "days"
       ],
       "policy": "今日待办权威集合由服务端计算并锁定；模型不得伪造任务完成状态。"
     },
@@ -2366,7 +2367,7 @@
         "id",
         "title",
         "status",
-        "date"
+        "scheduledDate"
       ],
       "policy": "真实任务状态列表。"
     },
@@ -2376,10 +2377,10 @@
       "javaService": "QuizService.listMastery",
       "endpoint": "GET /api/mastery",
       "keyFields": [
-        "radar_dimensions",
-        "mastery_levels",
-        "weak_spots",
-        "calculated_at"
+        "knowledgePoint",
+        "score",
+        "evidenceCount",
+        "updatedAt"
       ],
       "policy": "知识掌握度与薄弱点由后端算法生成；禁止模型伪造雷达指标。"
     },
@@ -2389,9 +2390,10 @@
       "javaService": "WrongQuestionService.summary",
       "endpoint": "GET /api/wrong-questions/summary",
       "keyFields": [
-        "total_count",
-        "unreviewed_count",
-        "category_breakdown"
+        "activeCount",
+        "masteredCount",
+        "chapters",
+        "currentReview"
       ],
       "policy": "错题统计权威真值来源。"
     },

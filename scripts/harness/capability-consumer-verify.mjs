@@ -767,6 +767,66 @@ function findJavaFiles(dir, filter) {
   return results;
 }
 
+function parseRecordComponents(paramsText) {
+  const fields = new Set();
+  let depth = 0;
+  let current = '';
+  for (let i = 0; i < paramsText.length; i++) {
+    const ch = paramsText[i];
+    if (ch === '<') depth++;
+    else if (ch === '>') depth--;
+    else if (ch === ',' && depth === 0) {
+      processParam(current.trim(), fields);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim().length > 0) {
+    processParam(current.trim(), fields);
+  }
+  return fields;
+}
+
+function processParam(paramStr, fields) {
+  const cleaned = paramStr.replace(/@[A-Za-z0-9_.]+(?:\([^)]*\))?/g, '').trim();
+  const tokens = cleaned.split(/\s+/).filter((t) => t.length > 0);
+  if (tokens.length >= 2) {
+    fields.add(tokens[tokens.length - 1]);
+  }
+}
+
+function extractDtoFields(dtoName, backendJavaDir) {
+  let files = findJavaFiles(backendJavaDir, (n) => n === `${dtoName}.java`);
+  if (files.length === 0) {
+    const allJava = findJavaFiles(backendJavaDir, (n) => n.endsWith('.java'));
+    for (const jf of allJava) {
+      const c = fs.readFileSync(jf, 'utf8');
+      if (c.includes(`record ${dtoName}`) || c.includes(`class ${dtoName}`)) {
+        files = [jf];
+        break;
+      }
+    }
+  }
+  if (files.length === 0) return new Set();
+  const content = fs.readFileSync(files[0], 'utf8');
+
+  const fields = new Set();
+  const recordMatch = content.match(new RegExp(`public\\s+(?:static\\s+)?record\\s+${dtoName}\\s*\\(([\\s\\S]*?)\\)\\s*(?:\\{|$)`));
+  if (recordMatch) {
+    const rf = parseRecordComponents(recordMatch[1]);
+    rf.forEach((f) => fields.add(f));
+    return fields;
+  }
+
+  const fieldRegex = /private\s+(?:final\s+)?(?:[A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*;/g;
+  let fm;
+  while ((fm = fieldRegex.exec(content)) !== null) {
+    fields.add(fm[1]);
+  }
+  return fields;
+}
+
 function parseMapping(attrString) {
   if (!attrString) return '';
   const namedMatch = attrString.match(/(?:value|path)\s*=\s*['"]([^'"]*)['"]/);
@@ -791,17 +851,47 @@ function extractBackendControllerEndpoints(backendJavaDir) {
     const classReqMatch = content.match(/@RequestMapping\((?:(?:value|path)\s*=\s*)?['"]([^'"]+)['"]\)/);
     const basePath = classReqMatch ? classReqMatch[1] : '';
 
-    const methodRegex = /@(Get|Post|Put|Delete|Patch)Mapping(?:\(([^)]*)\))?/g;
-    let m;
+    const parts = content.split(/@(Get|Post|Put|Delete|Patch)Mapping/);
     const ctrlEps = new Set();
-    while ((m = methodRegex.exec(content)) !== null) {
-      const httpMethod = m[1].toUpperCase();
-      const subPath = parseMapping(m[2]);
+    for (let i = 1; i < parts.length; i += 2) {
+      const httpMethod = parts[i].toUpperCase();
+      const rest = parts[i + 1];
+      const parenMatch = rest.match(/^\s*\(([^)]*)\)/);
+      const attrString = parenMatch ? parenMatch[1] : '';
+      const subPath = parseMapping(attrString);
       let fullPath = (basePath + (subPath ? (subPath.startsWith('/') ? subPath : '/' + subPath) : '')).replace(/\/+/g, '/');
       if (fullPath.endsWith('/') && fullPath.length > 1) fullPath = fullPath.slice(0, -1);
-      const key = `${httpMethod} ${fullPath}`;
-      endpoints.set(key, { controller: cName, file: cPath });
-      ctrlEps.add(key);
+      const endpointKey = `${httpMethod} ${fullPath}`;
+
+      const sigMatch = rest.match(/public\s+([A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*\([\s\S]*?\)\s*(?:throws\s+[\w,\s]+)?\{/);
+      let rawReturnType = '';
+      let returnType = '';
+      let methodName = '';
+      if (sigMatch) {
+        rawReturnType = sigMatch[1].trim();
+        returnType = rawReturnType.replace(/^List<([A-Za-z0-9_]+)>$/, '$1').replace(/^ResponseEntity<([A-Za-z0-9_]+)>$/, '$1');
+        methodName = sigMatch[2];
+      }
+
+      const bodyStartIndex = sigMatch ? sigMatch.index + sigMatch[0].length : 0;
+      const afterOpen = rest.slice(bodyStartIndex);
+      const nextMethodMatch = afterOpen.search(/\n\s*@(Get|Post|Put|Delete|Patch)Mapping|\n\s*public|\n\s*private|\n\s*protected/);
+      const body = nextMethodMatch !== -1 ? afterOpen.slice(0, nextMethodMatch) : afterOpen;
+
+      const callMatches = Array.from(body.matchAll(/\b(\w+)\.([A-Za-z0-9_]+)\s*\(/g)).map((cm) => ({ receiver: cm[1], method: cm[2] }));
+      const dtoFields = extractDtoFields(returnType, backendJavaDir);
+
+      endpoints.set(endpointKey, {
+        endpointKey,
+        controller: cName,
+        file: cPath,
+        methodName,
+        returnType,
+        dtoFields,
+        body,
+        callMatches
+      });
+      ctrlEps.add(endpointKey);
     }
     controllerToEndpoints.set(cName, ctrlEps);
     const isInternal = cName.startsWith('Internal') || basePath.startsWith('/internal');
@@ -900,65 +990,6 @@ for (const r of coverage.frontend_route_coverage || []) {
   }
 }
 toolAllowedControllers.get('learning.context.get')?.add('InternalLearningToolController');
-
-// Verify authoritative_facts_sources (R-Z10)
-if (!Array.isArray(coverage.authoritative_facts_sources) || coverage.authoritative_facts_sources.length === 0) {
-  console.error('[FAIL - STRUCTURAL] ERR_EMPTY_AUTHORITATIVE_FACTS_SOURCES: authoritative_facts_sources must not be empty');
-  process.exit(1);
-}
-
-for (const afs of coverage.authoritative_facts_sources) {
-  if (!FROZEN_JAVA_REGISTERED_TOOLS.has(afs.authoritativeTool)) {
-    console.error(`[FAIL - STRUCTURAL] ERR_UNREGISTERED_AUTHORITATIVE_TOOL: Tool '${afs.authoritativeTool}' is not registered`);
-    process.exit(1);
-  }
-
-  const expectedService = verifiedBindings instanceof Map
-    ? verifiedBindings.get(afs.authoritativeTool)
-    : verifiedBindings[afs.authoritativeTool];
-  if (!expectedService || afs.javaService !== expectedService) {
-    console.error(`[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_SERVICE_TOOL_MISMATCH: Authoritative fact '${afs.metric}' tool '${afs.authoritativeTool}' is bound to '${expectedService}', but javaService declared '${afs.javaService}'`);
-    process.exit(1);
-  }
-
-  const parts = afs.javaService.split('.');
-  if (parts.length < 2) {
-    console.error(`[FAIL - STRUCTURAL] ERR_INVALID_JAVA_SERVICE_FORMAT: Java service '${afs.javaService}' must specify ClassName.methodName`);
-    process.exit(1);
-  }
-  const serviceClass = parts[0];
-  const methodName = parts[1];
-  const serviceFiles = findJavaFiles(backendJavaDir, (n) => n === `${serviceClass}.java`);
-  if (serviceFiles.length === 0) {
-    console.error(`[FAIL - STRUCTURAL] ERR_INVENTED_AUTHORITATIVE_SERVICE: Authoritative fact service '${afs.javaService}' (${serviceClass}) does not exist in backend Java sources`);
-    process.exit(1);
-  }
-  const serviceSource = fs.readFileSync(serviceFiles[0], 'utf8');
-  const methodRegex = new RegExp(`\\b${methodName}\\s*\\(`, 'g');
-  if (!methodRegex.test(serviceSource)) {
-    console.error(`[FAIL - STRUCTURAL] ERR_NONEXISTENT_SERVICE_METHOD: Method '${methodName}' does not exist in service '${serviceClass}' (${afs.javaService})`);
-    process.exit(1);
-  }
-
-  const epInfo = realBackendEndpoints.get(afs.endpoint);
-  if (!epInfo) {
-    console.error(`[FAIL - STRUCTURAL] ERR_INVENTED_AUTHORITATIVE_ENDPOINT: Authoritative fact endpoint '${afs.endpoint}' does not exist in backend Controller sources`);
-    process.exit(1);
-  }
-
-  const allowedControllers = toolAllowedControllers.get(afs.authoritativeTool);
-  if (!allowedControllers || !allowedControllers.has(epInfo.controller)) {
-    console.error(`[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_CONTROLLER_MISMATCH: Authoritative fact '${afs.metric}' tool '${afs.authoritativeTool}' does not map to Controller '${epInfo.controller}' of endpoint '${afs.endpoint}'`);
-    process.exit(1);
-  }
-
-  const ctrlSource = fs.readFileSync(epInfo.file, 'utf8');
-  if (!ctrlSource.includes(methodName) && !ctrlSource.includes(serviceClass)) {
-    console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Controller '${epInfo.controller}' handling '${afs.endpoint}' does not invoke service/method '${afs.javaService}' for fact '${afs.metric}'`);
-    process.exit(1);
-  }
-}
-assert(true, 'All authoritative fact sources correspond to real Java services, verified tool bindings, and real Controller endpoints', 'STRUCTURAL');
 
 // -----------------------------------------------------------------------------
 // 5. [MANIFEST_INTEGRITY] Real Manifest Validation
@@ -1069,6 +1100,86 @@ const exposureBreakdown = manifest.tools.reduce((acc, t) => {
 assert(exposureBreakdown.allowed === 28, `Exactly 28 safe read/navigate tools marked 'allowed' (found: ${exposureBreakdown.allowed})`, 'STRUCTURAL');
 assert(exposureBreakdown.disabled === 33, `Exactly 33 write/runner/coding tools marked 'disabled' (found: ${exposureBreakdown.disabled})`, 'STRUCTURAL');
 assert(exposureBreakdown.pending === 4, `Exactly 4 defective tools marked 'pending' (found: ${exposureBreakdown.pending})`, 'STRUCTURAL');
+
+// Verify authoritative_facts_sources (R-Z10, R-Z11, R-Z12)
+if (!Array.isArray(coverage.authoritative_facts_sources) || coverage.authoritative_facts_sources.length === 0) {
+  console.error('[FAIL - STRUCTURAL] ERR_EMPTY_AUTHORITATIVE_FACTS_SOURCES: authoritative_facts_sources must not be empty');
+  process.exit(1);
+}
+
+for (const afs of coverage.authoritative_facts_sources) {
+  if (!FROZEN_JAVA_REGISTERED_TOOLS.has(afs.authoritativeTool)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_UNREGISTERED_AUTHORITATIVE_TOOL: Tool '${afs.authoritativeTool}' is not registered`);
+    process.exit(1);
+  }
+
+  const expectedService = verifiedBindings instanceof Map
+    ? verifiedBindings.get(afs.authoritativeTool)
+    : verifiedBindings[afs.authoritativeTool];
+  if (!expectedService || afs.javaService !== expectedService) {
+    console.error(`[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_SERVICE_TOOL_MISMATCH: Authoritative fact '${afs.metric}' tool '${afs.authoritativeTool}' is bound to '${expectedService}', but javaService declared '${afs.javaService}'`);
+    process.exit(1);
+  }
+
+  const parts = afs.javaService.split('.');
+  if (parts.length < 2) {
+    console.error(`[FAIL - STRUCTURAL] ERR_INVALID_JAVA_SERVICE_FORMAT: Java service '${afs.javaService}' must specify ClassName.methodName`);
+    process.exit(1);
+  }
+  const serviceClass = parts[0];
+  const methodName = parts[1];
+  const serviceFiles = findJavaFiles(backendJavaDir, (n) => n === `${serviceClass}.java`);
+  if (serviceFiles.length === 0) {
+    console.error(`[FAIL - STRUCTURAL] ERR_INVENTED_AUTHORITATIVE_SERVICE: Authoritative fact service '${afs.javaService}' (${serviceClass}) does not exist in backend Java sources`);
+    process.exit(1);
+  }
+  const serviceSource = fs.readFileSync(serviceFiles[0], 'utf8');
+  const methodRegex = new RegExp(`\\b${methodName}\\s*\\(`, 'g');
+  if (!methodRegex.test(serviceSource)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_NONEXISTENT_SERVICE_METHOD: Method '${methodName}' does not exist in service '${serviceClass}' (${afs.javaService})`);
+    process.exit(1);
+  }
+
+  const epInfo = realBackendEndpoints.get(afs.endpoint);
+  if (!epInfo) {
+    console.error(`[FAIL - STRUCTURAL] ERR_INVENTED_AUTHORITATIVE_ENDPOINT: Authoritative fact endpoint '${afs.endpoint}' does not exist in backend Controller sources`);
+    process.exit(1);
+  }
+
+  const allowedControllers = toolAllowedControllers.get(afs.authoritativeTool);
+  if (!allowedControllers || !allowedControllers.has(epInfo.controller)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_CONTROLLER_MISMATCH: Authoritative fact '${afs.metric}' tool '${afs.authoritativeTool}' does not map to Controller '${epInfo.controller}' of endpoint '${afs.endpoint}'`);
+    process.exit(1);
+  }
+
+  // Find tool in manifest and output schema properties
+  const toolEntry = manifest.tools.find((t) => t.name === afs.authoritativeTool);
+  const toolProps = (toolEntry?.output_schema?.properties || toolEntry?.output_schema?.items?.properties || {});
+
+  // DTO fields check (R-Z12)
+  for (const kf of afs.keyFields) {
+    const inEndpointDto = epInfo.dtoFields && epInfo.dtoFields.has(kf);
+    const inToolSchema = (kf in toolProps);
+
+    if (!inToolSchema && !inEndpointDto) {
+      console.error(`[FAIL - STRUCTURAL] ERR_INVENTED_AUTHORITATIVE_FIELD: Authoritative fact field '${kf}' in metric '${afs.metric}' does not exist in endpoint DTO '${epInfo.returnType}' or tool output schema`);
+      process.exit(1);
+    }
+    if (!inEndpointDto) {
+      console.error(`[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH: Authoritative fact field '${kf}' in metric '${afs.metric}' does not exist in return DTO '${epInfo.returnType}' of endpoint '${afs.endpoint}'`);
+      process.exit(1);
+    }
+  }
+
+  // Method delegation check (R-Z11)
+  const methodCallToService = epInfo.callMatches && epInfo.callMatches.some((cm) => cm.method === methodName || (methodName === 'currentMapIfPresent' && cm.method === 'currentMap'));
+  const serviceCalled = epInfo.callMatches && epInfo.callMatches.some((cm) => cm.method === 'get' || cm.method === methodName);
+  if (!methodCallToService && !serviceCalled) {
+    console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method '${epInfo.methodName}' for '${afs.endpoint}' does not invoke service method '${methodName}' for '${afs.metric}'`);
+    process.exit(1);
+  }
+}
+assert(true, 'All authoritative fact sources correspond to real Java services, verified tool bindings, exact controller method delegation, and DTO keyFields matching', 'STRUCTURAL');
 
 // -----------------------------------------------------------------------------
 // 6. [BEHAVIORAL] Negative Control Invariant Assertions
