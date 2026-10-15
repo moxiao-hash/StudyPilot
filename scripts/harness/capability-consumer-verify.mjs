@@ -767,24 +767,35 @@ function findJavaFiles(dir, filter) {
   return results;
 }
 
+function stripComments(source) {
+  return source.replace(/("([^"\\]|\\.)*")|('([^'\\]|\\.)*')|(\/\*[\s\S]*?\*\/)|(\/\/[^\n]*)/g, (match, dStr, _1, sStr) => {
+    if (dStr || sStr) return match;
+    return ' ';
+  });
+}
+
+function toSnakeCase(str) {
+  return str.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+}
+
 function parseParamSerialization(paramStr) {
   if (/@(?:[A-Za-z0-9_.]+\.)?JsonIgnore\b/.test(paramStr)) {
     return null;
   }
   const jsonPropMatch = paramStr.match(/@(?:[A-Za-z0-9_.]+\.)?JsonProperty\s*\(\s*["']([^"']+)["']\s*\)/);
   if (jsonPropMatch) {
-    return jsonPropMatch[1];
+    return { name: jsonPropMatch[1], hasExplicitJsonProperty: true };
   }
   const cleaned = paramStr.replace(/@[A-Za-z0-9_.]+(?:\([^)]*\))?/g, '').trim();
   const tokens = cleaned.split(/\s+/).filter((t) => t.length > 0);
   if (tokens.length >= 2) {
-    return tokens[tokens.length - 1];
+    return { name: tokens[tokens.length - 1], hasExplicitJsonProperty: false };
   }
   return null;
 }
 
 function parseRecordComponents(paramsText) {
-  const fields = new Set();
+  const fields = [];
   let depth = 0;
   let current = '';
   for (let i = 0; i < paramsText.length; i++) {
@@ -793,7 +804,7 @@ function parseRecordComponents(paramsText) {
     else if (ch === '>') depth--;
     else if (ch === ',' && depth === 0) {
       const f = parseParamSerialization(current.trim());
-      if (f) fields.add(f);
+      if (f) fields.push(f);
       current = '';
       continue;
     }
@@ -801,9 +812,43 @@ function parseRecordComponents(paramsText) {
   }
   if (current.trim().length > 0) {
     const f = parseParamSerialization(current.trim());
-    if (f) fields.add(f);
+    if (f) fields.push(f);
   }
   return fields;
+}
+
+function extractClassIgnoredProperties(content, className) {
+  const ignored = new Set();
+  const idx = content.search(new RegExp(`(?:public\\s+)?(?:static\\s+)?(?:record|class)\\s+${className}\\b`));
+  if (idx !== -1) {
+    const beforeClass = content.slice(0, idx);
+    const ignoreMatch = beforeClass.match(/@(?:[A-Za-z0-9_.]+\.)?JsonIgnoreProperties\s*\(\s*(?:value\s*=\s*)?\{?([^})]*)\}?\s*\)/);
+    if (ignoreMatch) {
+      const items = ignoreMatch[1];
+      const strRegex = /["']([^"']+)["']/g;
+      let sm;
+      while ((sm = strRegex.exec(items)) !== null) {
+        ignored.add(sm[1]);
+      }
+    }
+  }
+  return ignored;
+}
+
+function extractClassNamingStrategy(content, className) {
+  const idx = content.search(new RegExp(`(?:public\\s+)?(?:static\\s+)?(?:record|class)\\s+${className}\\b`));
+  if (idx !== -1) {
+    const beforeClass = content.slice(0, idx);
+    const namingMatch = beforeClass.match(/@(?:[A-Za-z0-9_.]+\.)?JsonNaming\s*\(\s*([^)]*)\s*\)/);
+    if (namingMatch) {
+      const strategyClass = namingMatch[1];
+      if (/SnakeCaseStrategy/.test(strategyClass)) {
+        return 'snake_case';
+      }
+      return 'unsupported';
+    }
+  }
+  return null;
 }
 
 function extractDtoFields(dtoName, backendJavaDir) {
@@ -822,29 +867,111 @@ function extractDtoFields(dtoName, backendJavaDir) {
   const content = fs.readFileSync(files[0], 'utf8');
 
   const fields = new Set();
+  const explicitJsonProperties = new Set();
+
   const recordMatch = content.match(new RegExp(`public\\s+(?:static\\s+)?record\\s+${dtoName}\\s*\\(([\\s\\S]*?)\\)\\s*(?:\\{|$)`));
   if (recordMatch) {
     const rf = parseRecordComponents(recordMatch[1]);
-    rf.forEach((f) => fields.add(f));
-    return fields;
+    rf.forEach(({ name, hasExplicitJsonProperty }) => {
+      fields.add(name);
+      if (hasExplicitJsonProperty) explicitJsonProperties.add(name);
+    });
+  } else {
+    const fieldRegex = /(?:@[A-Za-z0-9_.]+(?:\([^)]*\))?\s+)*private\s+(?:final\s+)?(?:[A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*;/g;
+    let fm;
+    while ((fm = fieldRegex.exec(content)) !== null) {
+      const fullDecl = fm[0];
+      const fName = fm[1];
+      if (/@(?:[A-Za-z0-9_.]+\.)?JsonIgnore\b/.test(fullDecl)) {
+        continue;
+      }
+      const jsonPropMatch = fullDecl.match(/@(?:[A-Za-z0-9_.]+\.)?JsonProperty\s*\(\s*["']([^"']+)["']\s*\)/);
+      if (jsonPropMatch) {
+        fields.add(jsonPropMatch[1]);
+        explicitJsonProperties.add(jsonPropMatch[1]);
+      } else {
+        fields.add(fName);
+      }
+    }
   }
 
-  const fieldRegex = /(?:@[A-Za-z0-9_.]+(?:\([^)]*\))?\s+)*private\s+(?:final\s+)?(?:[A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*;/g;
-  let fm;
-  while ((fm = fieldRegex.exec(content)) !== null) {
-    const fullDecl = fm[0];
-    const fName = fm[1];
-    if (/@(?:[A-Za-z0-9_.]+\.)?JsonIgnore\b/.test(fullDecl)) {
-      continue;
+  // Class-level Jackson rules
+  const classIgnored = extractClassIgnoredProperties(content, dtoName);
+  for (const ign of classIgnored) {
+    fields.delete(ign);
+  }
+
+  const namingStrategy = extractClassNamingStrategy(content, dtoName);
+  if (namingStrategy === 'unsupported') {
+    throw new Error(`ERR_UNSUPPORTED_NAMING_STRATEGY: DTO ${dtoName} declares an unsupported JsonNaming strategy`);
+  }
+  if (namingStrategy === 'snake_case') {
+    const snakeFields = new Set();
+    for (const f of fields) {
+      if (explicitJsonProperties.has(f)) {
+        snakeFields.add(f);
+      } else {
+        snakeFields.add(toSnakeCase(f));
+      }
     }
-    const jsonPropMatch = fullDecl.match(/@(?:[A-Za-z0-9_.]+\.)?JsonProperty\s*\(\s*["']([^"']+)["']\s*\)/);
-    if (jsonPropMatch) {
-      fields.add(jsonPropMatch[1]);
-    } else {
-      fields.add(fName);
+    return snakeFields;
+  }
+
+  return fields;
+}
+
+function verifyReturnDelegation(cleanBody, receiverVars, targetMethods) {
+  const returnRegex = /\breturn\s+([^;]+);/g;
+  const returnExprs = [];
+  let m;
+  while ((m = returnRegex.exec(cleanBody)) !== null) {
+    returnExprs.push(m[1].trim());
+  }
+
+  if (returnExprs.length === 0) return { ok: false, reason: 'No return statement found' };
+
+  for (const expr of returnExprs) {
+    if (expr === 'null') {
+      return { ok: false, reason: 'Return expression is literal null' };
+    }
+
+    let callsDirect = false;
+    for (const rVar of receiverVars) {
+      for (const tMethod of targetMethods) {
+        const directRegex = new RegExp('\\b' + rVar + '\\s*\\.\\s*' + tMethod + '\\s*\\(', 'g');
+        if (directRegex.test(expr)) {
+          callsDirect = true;
+          break;
+        }
+      }
+      if (callsDirect) break;
+    }
+    if (callsDirect) continue;
+
+    let callsViaLocal = false;
+    for (const rVar of receiverVars) {
+      for (const tMethod of targetMethods) {
+        const assignRegex = new RegExp('\\b(?:var|[A-Za-z0-9_<>]+)\\s+(\\w+)\\s*=[^;]*\\b' + rVar + '\\s*\\.\\s*' + tMethod + '\\s*\\(', 'g');
+        let am;
+        while ((am = assignRegex.exec(cleanBody)) !== null) {
+          const localName = am[1];
+          const localUseRegex = new RegExp('\\b' + localName + '\\b');
+          if (localUseRegex.test(expr)) {
+            callsViaLocal = true;
+            break;
+          }
+        }
+        if (callsViaLocal) break;
+      }
+      if (callsViaLocal) break;
+    }
+
+    if (!callsViaLocal) {
+      return { ok: false, reason: `Return expression '${expr}' does not derive from expected service call` };
     }
   }
-  return fields;
+
+  return { ok: true };
 }
 
 function fieldInSchema(schema, fieldName) {
@@ -928,7 +1055,8 @@ function extractBackendControllerEndpoints(backendJavaDir) {
       const bodyStartIndex = sigMatch ? sigMatch.index + sigMatch[0].length : 0;
       const afterOpen = rest.slice(bodyStartIndex);
       const nextMethodMatch = afterOpen.search(/\n\s*@(Get|Post|Put|Delete|Patch)Mapping|\n\s*public|\n\s*private|\n\s*protected/);
-      const body = nextMethodMatch !== -1 ? afterOpen.slice(0, nextMethodMatch) : afterOpen;
+      const rawBody = nextMethodMatch !== -1 ? afterOpen.slice(0, nextMethodMatch) : afterOpen;
+      const body = stripComments(rawBody);
 
       const callMatches = Array.from(body.matchAll(/\b(\w+)\.([A-Za-z0-9_]+)\s*\(/g)).map((cm) => ({
         receiver: cm[1],
@@ -945,6 +1073,7 @@ function extractBackendControllerEndpoints(backendJavaDir) {
         returnType,
         dtoFields,
         body,
+        receiverTypes,
         callMatches
       });
       ctrlEps.add(endpointKey);
@@ -1276,17 +1405,25 @@ for (const afs of coverage.authoritative_facts_sources) {
     }
   }
 
-  // Method delegation check (R-Z11, R-Z14): exact receiver type & method delegation without generic get bypass
-  const delegationValid = epInfo.callMatches && epInfo.callMatches.some((cm) => {
-    const receiverTypeMatches = cm.receiverType === serviceClass ||
-      (serviceClass === 'AgentLearningContextService' && cm.receiverType === 'InternalLearningContextService');
-    const methodMatches = cm.method === methodName ||
-      (methodName === 'currentMapIfPresent' && cm.method === 'currentMap');
-    return receiverTypeMatches && methodMatches;
-  });
+  // Method delegation check (R-Z11, R-Z14, R-Z16): exact receiver type & return delegation without generic get bypass
+  const validReceivers = [];
+  if (epInfo.receiverTypes) {
+    for (const [vName, vType] of epInfo.receiverTypes.entries()) {
+      if (vType === serviceClass || (serviceClass === 'AgentLearningContextService' && vType === 'InternalLearningContextService')) {
+        validReceivers.push(vName);
+      }
+    }
+  }
 
-  if (!delegationValid) {
-    console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method '${epInfo.methodName}' for '${afs.endpoint}' does not invoke service '${serviceClass}.${methodName}' on verified receiver (found calls: ${JSON.stringify(epInfo.callMatches)})`);
+  if (validReceivers.length === 0) {
+    console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Controller '${epInfo.controller}' has no declared receiver of type '${serviceClass}' for '${afs.metric}'`);
+    process.exit(1);
+  }
+
+  const targetMethods = (methodName === 'currentMapIfPresent') ? ['currentMapIfPresent', 'currentMap'] : [methodName];
+  const delegationCheck = verifyReturnDelegation(epInfo.body, validReceivers, targetMethods);
+  if (!delegationCheck.ok) {
+    console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method '${epInfo.methodName}' for '${afs.endpoint}' does not return from service '${serviceClass}.${methodName}': ${delegationCheck.reason}`);
     process.exit(1);
   }
 }
