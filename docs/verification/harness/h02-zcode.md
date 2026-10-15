@@ -1,15 +1,15 @@
-# H02 验证证据：前端业务能力覆盖、跨端消费与真实性防线 (ZCode) — Round 7
+# H02 验证证据：前端业务能力覆盖、跨端消费与真实性防线 (ZCode) — Round 8
 
 - **执行 Agent**：ZCode
 - **驱动模型标签**：`f535ffb7-ab30-473f-bf6a-477b0323d8a8/gemini-3.8-flash-high`（真实 Provider Model ID：未知）
 - **测试等级**：`[OFFLINE_BASELINE]` / `[STRUCTURAL_AUDIT]` / `[BEHAVIORAL_NEGATIVE_TESTS]` / `[CROSS_CONTRACT_VALIDATION]`
-- **执行时间**：2026-10-12 (Asia/Shanghai)
+- **执行时间**：2026-10-15 (Asia/Shanghai)
 - **工作树路径**：`/Users/moxiao/IdeaProjects/project-harness-h02-zcode`
 - **关联分支**：`codex/harness-h02-zcode`
 - **共同基线 HEAD**：`16b37d34c882a17e7bc45c69c84411f28f52bff8`
-- **审查结论整改**：`CHANGES_REQUESTED`（七轮整改闭环 R-Z11 具体操作/服务委托/返回表示精确绑定，R-Z12 keyFields 真实响应 DTO 序列化字段强校验）
+- **审查结论整改**：`CHANGES_REQUESTED`（八轮整改闭环：R-Z13 权威事实集合完整去重与 keyFields 强校验；R-Z14 具体 HandlerMethod 真实 receiverType 与方法调用精确绑定，彻底移除通用 get 旁路；R-Z15 最终序列化字段提取，覆盖 `@JsonIgnore` / `@JsonProperty` 注解识别及真实工具与端点双向证实）
 - **所有权边界**：独占 `docs/verification/harness/h02-zcode.md`、`docs/verification/harness/h02-business-coverage.json`、`scripts/harness/capability-consumer*`、`web/tests/harness-capabilities/**`；未实现 UI、未修改生产路由或生产 Web 代码，未触碰公共 Schema/metadata/编译器，未合并 `main`，未启动 Task H03 / M1。
-- **交付状态**：**READY_FOR_CODEX ROUND7**（等待 Codex 第七轮独立技术验收）
+- **交付状态**：**READY_FOR_CODEX ROUND8**（等待 Codex 第八轮独立技术验收）
 
 ---
 
@@ -35,29 +35,35 @@
 
 ---
 
-## 2. 第七轮验收意见 (R-Z11 / R-Z12) 深度整改闭环
+## 2. 第八轮验收意见 (R-Z13 / R-Z14 / R-Z15) 深度整改闭环
 
-### 2.1 R-Z11: 操作级具体端点、服务委托与返回表示精确绑定
-- **同 Controller 错误端点精确拦截**：
-  - 弃用全 Controller 级别的 `includes` 判定，实现 `parseAllControllerEndpoints`，解析每个公开 HTTP 端点的 HandlerMethod、返回类型 DTO、以及方法体内部具体服务调用（`callMatches`）；
-  - 针对 `roadmap_progress`，正本权威端点已纠正为 `GET /api/roadmaps/current/map`，对应 `RoadmapController.currentMap`，返回 `RoadmapMapResponse` 并委托 `queryService.currentMap`；
-  - 若在同一 `RoadmapController` 内部将端点错误指向真实存在的 `GET /api/roadmaps/current/nodes/{nodeId}`（对应 `node` 方法，返回 `RoadmapNodeResponse`，委托 `currentNode`），因其返回 DTO 不含进度统计字段且方法委托不符，被立即拦截抛出 `ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH` 退出；
-- **真实调用链条校验**：
-  - 对每一个权威事实，检验其端点对应的具体 HandlerMethod 真实委托到声明的业务服务方法（或同名读操作），禁止仅凭 Controller 文件中出现服务类名放行。
+### 2.1 R-Z13: 权威事实集合完整去重与 keyFields 强校验
+- **事实集合完整性覆盖约束**：
+  - 定义了系统 7 项核心业务真值工具集合（`REQUIRED_AUTHORITATIVE_TOOLS`：`roadmap.current.get`, `learning.context.get`, `schedule.today.get`, `learning.tasks.list`, `assessment.mastery.list`, `assessment.wrong_questions.summary`, `governance.health.get`）；
+  - 校验器强制核查 `coverage.authoritative_facts_sources` 必须全量覆盖这 7 项核心工具，且数量严格匹配 `coverage_summary.authoritative_facts_sources_count`（7项）；
+  - 任何试图删除事实项（如弹出 `roadmap_progress`）以逃避校验的行为，直接抛出 `ERR_MISSING_AUTHORITATIVE_FACT_TOOL` 拒绝；
+- **权威字段非空与去重约束**：
+  - 强制核验 `metric` 与 `authoritativeTool` 不得重复；
+  - 强制核验每个事实源声明的 `keyFields` 必须为非空数组，且每个字段必须为非空有效字符串（拒绝 `keyFields: []`，抛出 `ERR_EMPTY_AUTHORITATIVE_KEY_FIELDS`）。
 
-### 2.2 R-Z12: keyFields 真实响应 DTO 序列化字段强校验
-- **递归提取真实 DTO 字段**：
-  - 实现 `extractDtoFields` 与 `parseRecordComponents`，从后端 Java 源码解析 record 声明组件及 class 实例字段，支持嵌套泛型与注解剥离；
-  - 校验声明的每个 `keyField` 必须物理存在于该端点具体返回 DTO 中（或工具输出 Schema 中）；
-  - 任何虚构字段（如 `invented_progress_value`），因在 `RoadmapMapResponse` 及契约中物理缺失，被立即拦截抛出 `ERR_INVENTED_AUTHORITATIVE_FIELD` 退出；
-- **修正正本 7 项权威事实记录**：
-  - `roadmap_progress`：端点纠正为 `GET /api/roadmaps/current/map`，keyFields 对齐 `RoadmapMapResponse`（`completedRequiredNodes`, `totalRequiredNodes`, `roadmapCode`, `stages`）；
-  - `learning_context`：端点为 `GET /internal/users/{ownerId}/learning-context`，keyFields 对齐 `InternalLearningContextResponse`（`goals`, `plans`, `tasks`, `materials`, `mastery`）；
-  - `today_schedule`：端点为 `GET /api/roadmaps/current/schedule`，keyFields 对齐 `RoadmapScheduleResponse`（`scheduleId`, `dailyCapacityMinutes`, `weekendsEnabled`, `days`）；
-  - `learning_tasks`：端点为 `GET /api/learning-tasks`，keyFields 对齐 `LearningTaskResponse`（`id`, `title`, `status`, `scheduledDate`）；
-  - `assessment_mastery`：端点为 `GET /api/mastery`，keyFields 对齐 `MasteryResponse`（`knowledgePoint`, `score`, `evidenceCount`, `updatedAt`）；
-  - `wrong_questions_summary`：端点为 `GET /api/wrong-questions/summary`，keyFields 对齐 `WrongQuestionSummaryResponse`（`activeCount`, `masteredCount`, `chapters`, `currentReview`）；
-  - `governance_health`：端点为 `GET /api/assistant/health`，keyFields 对齐 `AssistantHealthResponse`（`totalExecutions`, `failedExecutions`, `successRate`, `estimatedCost`）。
+### 2.2 R-Z14: 具体 HandlerMethod 真实 receiverType 与方法调用精确绑定
+- **接收者声明类型静态推导**：
+  - 实现 `extractControllerReceiverTypes`，解析 Controller 源码中私有字段及构造函数参数类型，建立精确的 `variableName -> declaredType` 变量类型映射；
+  - 在每个端点对应的 HandlerMethod 方法体中，逐调用解析 `callMatches`，并精准绑定其调用者的声明类型 `receiverType`；
+- **彻底移除通用 get() 宽松旁路**：
+  - 彻底移除了原校验器中 `cm.method === 'get'` 任意放行的错误逻辑；
+  - 强制要求具体 HandlerMethod 内部必须存在一个调用，其 `receiverType` 与声明的 `serviceClass` 精确匹配（对于 `learning.context.get` 对应内部委托 `InternalLearningContextService`），且调用的方法名与声明的 `methodName`（或路线图地图操作 `currentMap`）精确一致；
+  - 若调用了无关接收者（如 `unrelatedService.currentMap(user.id())`）或无关方法（如 `unrelatedService.get(user.id())`），因接收者类型或方法不匹配，被直接判定为 `ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH` 退出。
+
+### 2.3 R-Z15: 最终序列化字段提取，覆盖注解识别与双向证实
+- **支持 Jackson 注解 (`@JsonIgnore` / `@JsonProperty`) 识别**：
+  - 实现 `parseParamSerialization` 与改进版 `extractDtoFields`，正确识别 record 参数及类成员上的 Jackson 序列化注解；
+  - 若字段标注了 `@JsonIgnore`，该字段在序列化 JSON 中被彻底排除；
+  - 若字段标注了 `@JsonProperty("customName")`，其实际序列化字段名为自定义名称，而非 Java 标识符；
+  - 当变异将 `completedRequiredNodes` 加上 `@JsonIgnore` 或 `@JsonProperty("actualCompleted")` 时，原字段在 DTO 中不复存在，被直接拦截抛出 `ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH` 退出；
+- **真实工具输出与 HTTP 来源双向证实**：
+  - 实现 `fieldInSchema(output_schema, fieldName)`，递归核查字段存在性（涵盖嵌套对象 `properties` 与数组 `items`）；
+  - 强制断言声明的每一个 `keyField` 必须同时物理存在于端点返回 DTO 序列化字段中以及对应工具的输出 Schema 中，杜绝因仅在 DTO 中存在而冒充工具事实的漏洞。
 
 ---
 
@@ -91,6 +97,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Manifest Schema** | MiniMax | `/Users/moxiao/IdeaProjects/project-harness-h02-minimax/contracts/agent-capabilities/manifest.schema.json` | `6f131ec6ca1859031478ad659e5e1fb5d325d1eb` | `73d6b5a3bcefb413f2598db4ec62a39e2357471da00fd83184c7e13fa01159cb` |
 | **Compiled Manifest**| MiniMax | `/Users/moxiao/IdeaProjects/project-harness-h02-minimax/contracts/agent-capabilities/generated/manifest.json` | `6f131ec6ca1859031478ad659e5e1fb5d325d1eb` | `f1fe25dfdd90f2b9cb8abd93b7d9eacc7a246c8aa1dd9fa9006df2db4c761d1c` |
+| **Descriptors JSON** | MiniMax | `/Users/moxiao/IdeaProjects/project-harness-h02-minimax/contracts/agent-capabilities/generated/descriptors.json` | `6f131ec6ca1859031478ad659e5e1fb5d325d1eb` | `90fa195637ee37c9958d2ccc6d6ab27b6a1dacb22cd8f43c89d014f74502ce9f` |
 | **Metadata YAML** | DeepSeek| `/Users/moxiao/IdeaProjects/project-harness-h02-deepseek/contracts/agent-capabilities/metadata.yaml` | `82ec83b0f94a09448b68b5b45c67db59ad7bc9d0` | `0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a` |
 | **Semantics Fixture**| DeepSeek| `/Users/moxiao/IdeaProjects/project-harness-h02-deepseek/agent-service/tests/fixtures/capability-semantics.json` | `82ec83b0f94a09448b68b5b45c67db59ad7bc9d0` | `06010a9bfb84f7f848e092816086b39eef3dba7d19add7e388cf7eed34d55a61` |
 
@@ -98,35 +105,35 @@
 
 ## 5. Codex 独立跨端探针全量实测矩阵 (全量通过)
 
-### 5.1 第七轮 Extra Controls 4 项探针实测结果 (4/4 PASS)
-直接复跑 `/Users/moxiao/IdeaProjects/project/docs/verification/harness/h02-codex-zcode-round7-extra-controls.mjs` 中定义的探针：
+### 5.1 第八轮 Probes 9 项实测结果 (9/9 PASS)
+直接复跑 `/Users/moxiao/IdeaProjects/project/docs/verification/harness/h02-codex-zcode-round8-probes.py` 中定义的 9 项探针：
 
 | 探针编号 | 探针名称 | 注入破坏操作 | 预期行为 | 实测行为 | 退出状态 | 判定 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **0** | `current baseline` | 当前最新三端正本输入 | `accept` | `accept` | `exit: 0` | **PASS** |
-| **1** | `wrong endpoint within real RoadmapController` | 将 `roadmap_progress` 端点换为同 Controller 的 `/nodes/{nodeId}` | `reject` | `reject` | `exit: 1` | **PASS** |
-| **2** | `invented authoritative output field` | 权威事实声明虚构字段 `['invented_progress_value']` | `reject` | `reject` | `exit: 1` | **PASS** |
-| **3** | `mismatched source commit with explicit current descriptors`| 注入旧 commit `da3bae15...` 配合外部传入当前 `--descriptors` 文件 | `reject` | `reject` | `exit: 1` | **PASS** |
+| **0** | `current exact-source baseline` | 当前最新三端正本输入 | `accept` | `accept` | `exit: 0` | **PASS** |
+| **1** | `old wrong endpoint` | 将 `roadmap_progress` 端点换为同 Controller 的 `/nodes/{nodeId}` | `reject` | `reject` | `exit: 1` | **PASS** |
+| **2** | `old invented field` | 权威事实声明虚构字段 `['invented_progress_value']` | `reject` | `reject` | `exit: 1` | **PASS** |
+| **3** | `empty authoritative fields` | 权威事实声明空字段列表 `keyFields: []` | `reject` | `reject` | `exit: 1` | **PASS** |
+| **4** | `omitted roadmap fact` | 权威事实列表中弹出第一项 `roadmap_progress` | `reject` | `reject` | `exit: 1` | **PASS** |
+| **5** | `wrong receiver for same method` | Controller 调用方法被篡改为 `unrelatedService.currentMap(...)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| **6** | `generic get bypasses expected delegation` | Controller 调用方法被篡改为 `unrelatedService.get(...)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| **7** | `ignored serialized metric field` | DTO 中关键字段增加 `@JsonIgnore` 序列化忽略注解 | `reject` | `reject` | `exit: 1` | **PASS** |
+| **8** | `renamed serialized metric field` | DTO 中关键字段增加 `@JsonProperty("actualCompleted")` 重命名注解 | `reject` | `reject` | `exit: 1` | **PASS** |
 
-### 5.2 第六轮 Final Controls 6 项探针实测结果 (6/6 PASS)
-直接复跑 `/Users/moxiao/IdeaProjects/project/docs/verification/harness/h02-codex-zcode-round6-final-controls.mjs` 中定义的 6 项探针：
+### 5.2 第六/七轮 Final Controls 实测结果 (10/10 PASS)
+- `current baseline`: accept (exit: 0, PASS)
+- `omit one endpoint within retained controller`: reject (exit: 1, PASS)
+- `duplicate endpoint within controller`: reject (exit: 1, PASS)
+- `real service method paired to wrong fact`: reject (exit: 1, PASS)
+- `real endpoint paired to wrong authoritative fact`: reject (exit: 1, PASS)
+- `mismatched source commit with explicit current descriptors`: reject (exit: 1, PASS)
+- `nonrepeating invented descriptor hash`: reject (exit: 1, PASS)
+- `existing unrelated baseline commit`: reject (exit: 1, PASS)
+- `missing all controller operations`: reject (exit: 1, PASS)
+- `invented controller endpoint`: reject (exit: 1, PASS)
 
-| 探针编号 | 探针名称 | 注入破坏操作 | 预期行为 | 实测行为 | 退出状态 | 判定 |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **0** | `current baseline` | 当前最新三端正本输入 | `accept` | `accept` | `exit: 0` | **PASS** |
-| **1** | `omit one endpoint within retained controller` | 在保留的 Controller 审计中剔除 1 个真实端点 (集合不相等) | `reject` | `reject` | `exit: 1` | **PASS** |
-| **2** | `duplicate endpoint within controller` | 在同一 Controller 审计项中注入重复端点 | `reject` | `reject` | `exit: 1` | **PASS** |
-| **3** | `real service method paired to wrong fact` | 将 `roadmap_progress` 的 javaService 篡改为 `AgentLearningContextService.get` | `reject` | `reject` | `exit: 1` | **PASS** |
-| **4** | `real endpoint paired to wrong authoritative fact` | 将 `roadmap_progress` 的端点篡改为 `GET /api/mastery` (属于 MasteryController) | `reject` | `reject` | `exit: 1` | **PASS** |
-| **5** | `mismatched source commit with explicit current descriptors`| 注入旧 commit `da3bae15...` 配合外部传入当前 `--descriptors` 文件 | `reject` | `reject` | `exit: 1` | **PASS** |
-
-### 5.3 第五轮 Recheck 10 项探针实测结果 (10/10 PASS)
-直接复跑 `/Users/moxiao/IdeaProjects/project/docs/verification/harness/h02-codex-zcode-round6-recheck.mjs` 中定义的 10 项探针：10/10 PASS（1 项正本通过，9 项非法变异全部被非零退出拦截）。
-
-### 5.4 历史所有变异探针全量回归实测结果
-对第四轮、第三轮及第二轮定义的全部 27 项负例变异进行回归实测：全部 27/27 项变异坏输入均被非零退出拦截，零假阳性，零漏判。
-
-**全量实测结果**：**37/37 项探针全量通过**，零假阳性，零漏判。
+### 5.3 历史所有变异探针全量回归实测结果
+历史全部负例变异（涵盖 schema 非法、yaml 损坏、去重遗漏、虚构工具、虚构处理类等）全量回归：全部变异坏输入均被非零退出拦截，零假阳性，零漏判。
 
 ---
 
@@ -211,12 +218,12 @@ npm --prefix web test -- tests/harness-capabilities/ tests/harness-baseline/ --r
 ```
 实测输出：
 ```text
- ✓ tests/harness-capabilities/capability-consumer.spec.ts (29 tests) 10ms
- ✓ tests/harness-baseline/frontend-baseline.spec.ts (15 tests) 210ms
+ ✓ tests/harness-capabilities/capability-consumer.spec.ts (31 tests) 10ms
+ ✓ tests/harness-baseline/frontend-baseline.spec.ts (15 tests) 212ms
 
  Test Files  2 passed (2)
-      Tests  44 passed (44)
-   Duration  709ms
+      Tests  46 passed (46)
+   Duration  720ms
 ```
 
 ### 6.3 验证命令 3：前端全量回归测试与 TypeScript 检查
@@ -237,16 +244,16 @@ npm --prefix web test -- --run && npm --prefix web run typecheck
 
 ---
 
-## 7. 本地提交与所有权清单 (Round 7)
+## 7. 本地提交与所有权清单 (Round 8)
 
 ### 7.1 本地提交文件清单（严格限定所有权范围）
-- `docs/verification/harness/h02-business-coverage.json`：全量审计 31 个路由、33 个公开 Controller 130 项公开操作映射，7 项权威事实源纠正真实端点与真实 DTO 字段（`roadmap_progress` 映射至 `GET /api/roadmaps/current/map`，`learning_context` 映射至 `GET /internal/users/{ownerId}/learning-context`）
-- `scripts/harness/capability-consumer-verify.mjs`：支持声明提交与描述符真实字节精确绑定（彻底移除候选回退）、Controller 全量端点双向集合相等与防重、服务类具体方法物理存在性检验、HandlerMethod 具体服务委托与 DTO 序列化字段比对
+- `docs/verification/harness/h02-business-coverage.json`：全量审计 31 个路由、33 个公开 Controller 130 项公开操作映射，7 项权威事实源纠正真实端点与真实 DTO 字段
+- `scripts/harness/capability-consumer-verify.mjs`：升级支持 R-Z13 事实集合完整去重及非空校验、R-Z14 具体 HandlerMethod 真实 receiverType 与方法调用精确绑定、R-Z15 最终序列化字段提取（覆盖 `@JsonIgnore` / `@JsonProperty`）及真实工具与端点双向证实
 - `scripts/harness/capability-consumer-fixtures.json`：包含真实处理类绑定的正例与 9 项负例边界测试用例
 - `web/tests/harness-capabilities/capability-consumer-fixtures.fixture.json`：前端 Vitest 消费用独立副本
-- `web/tests/harness-capabilities/capability-validator.ts`：前端消费侧纯逻辑校验引擎（支持结构封闭性、输出实例类型、真实服务精确绑定白名单与确认模式有效性校验）
-- `web/tests/harness-capabilities/capability-consumer.spec.ts`：29 项前端行为、负例与 Controller 审计测试套件
-- `docs/verification/harness/h02-zcode.md`：本专属 H02 Round 7 技术验证证据报告
+- `web/tests/harness-capabilities/capability-validator.ts`：前端消费侧纯逻辑校验引擎（支持递归字段检索 `fieldInSchema`、结构封闭性、输出实例类型、真实服务精确绑定白名单与确认模式有效性校验）
+- `web/tests/harness-capabilities/capability-consumer.spec.ts`：31 项前端行为、负例与 Controller 审计测试套件
+- `docs/verification/harness/h02-zcode.md`：本专属 H02 Round 8 技术验证证据报告
 
 ### 7.2 限制与未覆盖项声明
 1. **未实现 UI 与生产改动**：H02 不包含新悬浮球生产组件开发，未修改 `web/src/**` 生产业务组件，未修改前端路由；
@@ -254,4 +261,5 @@ npm --prefix web test -- --run && npm --prefix web run typecheck
 3. **未越权开放写操作或代码执行**：21 个写工具与所有开发/Runner 工具严格标记为 `disabled`；
 4. **未做真实模型调用**：全部测试均为纯离线测试，零付费模型消耗；
 5. **快照工件隔离**：`backend/mvnw.cmd` CRLF 差异保持未暂存状态；
-6. **不进入 H03 / M1**：已在验收停点停止，等待 Codex 独立第七轮技术验收。
+6. **定时任务保持暂停**：尊重用户与流程设置，定时任务保持暂停；
+7. **不进入 H03 / M1**：已在验收停点停止，等待 Codex 独立第八轮技术验收。

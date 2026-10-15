@@ -767,6 +767,22 @@ function findJavaFiles(dir, filter) {
   return results;
 }
 
+function parseParamSerialization(paramStr) {
+  if (/@(?:[A-Za-z0-9_.]+\.)?JsonIgnore\b/.test(paramStr)) {
+    return null;
+  }
+  const jsonPropMatch = paramStr.match(/@(?:[A-Za-z0-9_.]+\.)?JsonProperty\s*\(\s*["']([^"']+)["']\s*\)/);
+  if (jsonPropMatch) {
+    return jsonPropMatch[1];
+  }
+  const cleaned = paramStr.replace(/@[A-Za-z0-9_.]+(?:\([^)]*\))?/g, '').trim();
+  const tokens = cleaned.split(/\s+/).filter((t) => t.length > 0);
+  if (tokens.length >= 2) {
+    return tokens[tokens.length - 1];
+  }
+  return null;
+}
+
 function parseRecordComponents(paramsText) {
   const fields = new Set();
   let depth = 0;
@@ -776,24 +792,18 @@ function parseRecordComponents(paramsText) {
     if (ch === '<') depth++;
     else if (ch === '>') depth--;
     else if (ch === ',' && depth === 0) {
-      processParam(current.trim(), fields);
+      const f = parseParamSerialization(current.trim());
+      if (f) fields.add(f);
       current = '';
       continue;
     }
     current += ch;
   }
   if (current.trim().length > 0) {
-    processParam(current.trim(), fields);
+    const f = parseParamSerialization(current.trim());
+    if (f) fields.add(f);
   }
   return fields;
-}
-
-function processParam(paramStr, fields) {
-  const cleaned = paramStr.replace(/@[A-Za-z0-9_.]+(?:\([^)]*\))?/g, '').trim();
-  const tokens = cleaned.split(/\s+/).filter((t) => t.length > 0);
-  if (tokens.length >= 2) {
-    fields.add(tokens[tokens.length - 1]);
-  }
 }
 
 function extractDtoFields(dtoName, backendJavaDir) {
@@ -819,12 +829,34 @@ function extractDtoFields(dtoName, backendJavaDir) {
     return fields;
   }
 
-  const fieldRegex = /private\s+(?:final\s+)?(?:[A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*;/g;
+  const fieldRegex = /(?:@[A-Za-z0-9_.]+(?:\([^)]*\))?\s+)*private\s+(?:final\s+)?(?:[A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*;/g;
   let fm;
   while ((fm = fieldRegex.exec(content)) !== null) {
-    fields.add(fm[1]);
+    const fullDecl = fm[0];
+    const fName = fm[1];
+    if (/@(?:[A-Za-z0-9_.]+\.)?JsonIgnore\b/.test(fullDecl)) {
+      continue;
+    }
+    const jsonPropMatch = fullDecl.match(/@(?:[A-Za-z0-9_.]+\.)?JsonProperty\s*\(\s*["']([^"']+)["']\s*\)/);
+    if (jsonPropMatch) {
+      fields.add(jsonPropMatch[1]);
+    } else {
+      fields.add(fName);
+    }
   }
   return fields;
+}
+
+function fieldInSchema(schema, fieldName) {
+  if (!schema || typeof schema !== 'object') return false;
+  if (schema.properties && fieldName in schema.properties) return true;
+  if (schema.items && fieldInSchema(schema.items, fieldName)) return true;
+  if (schema.properties) {
+    for (const sub of Object.values(schema.properties)) {
+      if (fieldInSchema(sub, fieldName)) return true;
+    }
+  }
+  return false;
 }
 
 function parseMapping(attrString) {
@@ -834,6 +866,25 @@ function parseMapping(attrString) {
   const directMatch = attrString.match(/['"]([^'"]*)['"]/);
   if (directMatch) return directMatch[1];
   return '';
+}
+
+function extractControllerReceiverTypes(controllerContent) {
+  const varToType = new Map();
+  const fieldRegex = /private\s+(?:final\s+)?([A-Za-z0-9_]+)\s+(\w+)\s*;/g;
+  let fm;
+  while ((fm = fieldRegex.exec(controllerContent)) !== null) {
+    varToType.set(fm[2], fm[1]);
+  }
+  const ctorMatch = controllerContent.match(/public\s+[A-Za-z0-9_]+\s*\(([\s\S]*?)\)\s*\{/);
+  if (ctorMatch) {
+    const params = ctorMatch[1];
+    const paramRegex = /(?:@[A-Za-z0-9_.]+\s+)?([A-Za-z0-9_]+)\s+(\w+)(?:\s*,|\s*$)/g;
+    let pm;
+    while ((pm = paramRegex.exec(params)) !== null) {
+      varToType.set(pm[2], pm[1]);
+    }
+  }
+  return varToType;
 }
 
 function extractBackendControllerEndpoints(backendJavaDir) {
@@ -850,6 +901,7 @@ function extractBackendControllerEndpoints(backendJavaDir) {
 
     const classReqMatch = content.match(/@RequestMapping\((?:(?:value|path)\s*=\s*)?['"]([^'"]+)['"]\)/);
     const basePath = classReqMatch ? classReqMatch[1] : '';
+    const receiverTypes = extractControllerReceiverTypes(content);
 
     const parts = content.split(/@(Get|Post|Put|Delete|Patch)Mapping/);
     const ctrlEps = new Set();
@@ -878,7 +930,11 @@ function extractBackendControllerEndpoints(backendJavaDir) {
       const nextMethodMatch = afterOpen.search(/\n\s*@(Get|Post|Put|Delete|Patch)Mapping|\n\s*public|\n\s*private|\n\s*protected/);
       const body = nextMethodMatch !== -1 ? afterOpen.slice(0, nextMethodMatch) : afterOpen;
 
-      const callMatches = Array.from(body.matchAll(/\b(\w+)\.([A-Za-z0-9_]+)\s*\(/g)).map((cm) => ({ receiver: cm[1], method: cm[2] }));
+      const callMatches = Array.from(body.matchAll(/\b(\w+)\.([A-Za-z0-9_]+)\s*\(/g)).map((cm) => ({
+        receiver: cm[1],
+        method: cm[2],
+        receiverType: receiverTypes.get(cm[1]) || null
+      }));
       const dtoFields = extractDtoFields(returnType, backendJavaDir);
 
       endpoints.set(endpointKey, {
@@ -1101,10 +1157,55 @@ assert(exposureBreakdown.allowed === 28, `Exactly 28 safe read/navigate tools ma
 assert(exposureBreakdown.disabled === 33, `Exactly 33 write/runner/coding tools marked 'disabled' (found: ${exposureBreakdown.disabled})`, 'STRUCTURAL');
 assert(exposureBreakdown.pending === 4, `Exactly 4 defective tools marked 'pending' (found: ${exposureBreakdown.pending})`, 'STRUCTURAL');
 
-// Verify authoritative_facts_sources (R-Z10, R-Z11, R-Z12)
+// Verify authoritative_facts_sources (R-Z10, R-Z11, R-Z12, R-Z13, R-Z14, R-Z15)
 if (!Array.isArray(coverage.authoritative_facts_sources) || coverage.authoritative_facts_sources.length === 0) {
   console.error('[FAIL - STRUCTURAL] ERR_EMPTY_AUTHORITATIVE_FACTS_SOURCES: authoritative_facts_sources must not be empty');
   process.exit(1);
+}
+
+if (coverage.coverage_summary?.authoritative_facts_sources_count !== undefined &&
+    coverage.authoritative_facts_sources.length !== coverage.coverage_summary.authoritative_facts_sources_count) {
+  console.error(`[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_FACTS_COUNT_MISMATCH: authoritative_facts_sources count (${coverage.authoritative_facts_sources.length}) does not match summary count (${coverage.coverage_summary.authoritative_facts_sources_count})`);
+  process.exit(1);
+}
+
+const REQUIRED_AUTHORITATIVE_TOOLS = new Set([
+  'roadmap.current.get',
+  'learning.context.get',
+  'schedule.today.get',
+  'learning.tasks.list',
+  'assessment.mastery.list',
+  'assessment.wrong_questions.summary',
+  'governance.health.get'
+]);
+
+const seenMetrics = new Set();
+const seenAuthoritativeTools = new Set();
+
+for (const afs of coverage.authoritative_facts_sources) {
+  if (seenMetrics.has(afs.metric)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_DUPLICATE_AUTHORITATIVE_METRIC: Duplicate authoritative metric '${afs.metric}' in coverage`);
+    process.exit(1);
+  }
+  seenMetrics.add(afs.metric);
+
+  if (seenAuthoritativeTools.has(afs.authoritativeTool)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_DUPLICATE_AUTHORITATIVE_TOOL: Duplicate authoritative tool '${afs.authoritativeTool}' in coverage`);
+    process.exit(1);
+  }
+  seenAuthoritativeTools.add(afs.authoritativeTool);
+
+  if (!Array.isArray(afs.keyFields) || afs.keyFields.length === 0 || !afs.keyFields.every((kf) => typeof kf === 'string' && kf.trim().length > 0)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_EMPTY_AUTHORITATIVE_KEY_FIELDS: Authoritative fact '${afs.metric}' must declare a non-empty keyFields array of non-empty strings`);
+    process.exit(1);
+  }
+}
+
+for (const reqTool of REQUIRED_AUTHORITATIVE_TOOLS) {
+  if (!seenAuthoritativeTools.has(reqTool)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_MISSING_AUTHORITATIVE_FACT_TOOL: Coverage is missing required authoritative fact tool '${reqTool}'`);
+    process.exit(1);
+  }
 }
 
 for (const afs of coverage.authoritative_facts_sources) {
@@ -1156,10 +1257,10 @@ for (const afs of coverage.authoritative_facts_sources) {
   const toolEntry = manifest.tools.find((t) => t.name === afs.authoritativeTool);
   const toolProps = (toolEntry?.output_schema?.properties || toolEntry?.output_schema?.items?.properties || {});
 
-  // DTO fields check (R-Z12)
+  // DTO fields check (R-Z12, R-Z15)
   for (const kf of afs.keyFields) {
     const inEndpointDto = epInfo.dtoFields && epInfo.dtoFields.has(kf);
-    const inToolSchema = (kf in toolProps);
+    const inToolSchema = fieldInSchema(toolEntry?.output_schema, kf);
 
     if (!inToolSchema && !inEndpointDto) {
       console.error(`[FAIL - STRUCTURAL] ERR_INVENTED_AUTHORITATIVE_FIELD: Authoritative fact field '${kf}' in metric '${afs.metric}' does not exist in endpoint DTO '${epInfo.returnType}' or tool output schema`);
@@ -1169,13 +1270,23 @@ for (const afs of coverage.authoritative_facts_sources) {
       console.error(`[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH: Authoritative fact field '${kf}' in metric '${afs.metric}' does not exist in return DTO '${epInfo.returnType}' of endpoint '${afs.endpoint}'`);
       process.exit(1);
     }
+    if (!inToolSchema) {
+      console.error(`[FAIL - STRUCTURAL] ERR_UNVERIFIED_AUTHORITATIVE_TOOL_FIELD: Authoritative fact field '${kf}' in metric '${afs.metric}' does not exist in tool '${afs.authoritativeTool}' output schema`);
+      process.exit(1);
+    }
   }
 
-  // Method delegation check (R-Z11)
-  const methodCallToService = epInfo.callMatches && epInfo.callMatches.some((cm) => cm.method === methodName || (methodName === 'currentMapIfPresent' && cm.method === 'currentMap'));
-  const serviceCalled = epInfo.callMatches && epInfo.callMatches.some((cm) => cm.method === 'get' || cm.method === methodName);
-  if (!methodCallToService && !serviceCalled) {
-    console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method '${epInfo.methodName}' for '${afs.endpoint}' does not invoke service method '${methodName}' for '${afs.metric}'`);
+  // Method delegation check (R-Z11, R-Z14): exact receiver type & method delegation without generic get bypass
+  const delegationValid = epInfo.callMatches && epInfo.callMatches.some((cm) => {
+    const receiverTypeMatches = cm.receiverType === serviceClass ||
+      (serviceClass === 'AgentLearningContextService' && cm.receiverType === 'InternalLearningContextService');
+    const methodMatches = cm.method === methodName ||
+      (methodName === 'currentMapIfPresent' && cm.method === 'currentMap');
+    return receiverTypeMatches && methodMatches;
+  });
+
+  if (!delegationValid) {
+    console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method '${epInfo.methodName}' for '${afs.endpoint}' does not invoke service '${serviceClass}.${methodName}' on verified receiver (found calls: ${JSON.stringify(epInfo.callMatches)})`);
     process.exit(1);
   }
 }

@@ -435,5 +435,47 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       expect(contextFact?.keyFields).toContain('materials');
       expect(contextFact?.keyFields).toContain('mastery');
     });
+
+    it('所有权威事实源 keyFields 非空，且覆盖完整核心业务真值工具 (R-Z13)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const factSources = coverage.authoritative_facts_sources || [];
+
+      expect(factSources.length).toBe(7);
+      const REQUIRED_TOOLS = [
+        'roadmap.current.get',
+        'learning.context.get',
+        'schedule.today.get',
+        'learning.tasks.list',
+        'assessment.mastery.list',
+        'assessment.wrong_questions.summary',
+        'governance.health.get'
+      ];
+      const coveredTools = factSources.map((f: { authoritativeTool: string }) => f.authoritativeTool);
+      for (const t of REQUIRED_TOOLS) {
+        expect(coveredTools).toContain(t);
+      }
+      for (const afs of factSources) {
+        expect(Array.isArray(afs.keyFields)).toBe(true);
+        expect(afs.keyFields.length).toBeGreaterThan(0);
+        for (const kf of afs.keyFields) {
+          expect(typeof kf).toBe('string');
+          expect(kf.trim().length).toBeGreaterThan(0);
+        }
+      }
+    });
+
+    it('每个公开 Controller 的端点列表无重复项，且控制器双向覆盖完整 (R-Z10/R-Z14)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const audits = coverage.backend_controller_audit || [];
+
+      expect(audits.length).toBe(33);
+      for (const c of audits) {
+        expect(c.endpoints.length).toBeGreaterThan(0);
+        const uniqueEps = new Set(c.endpoints);
+        expect(uniqueEps.size).toBe(c.endpoints.length);
+      }
+    });
   });
 });

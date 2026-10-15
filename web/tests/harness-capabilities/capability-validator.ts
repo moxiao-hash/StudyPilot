@@ -251,6 +251,19 @@ export function findForbiddenField(
   return null;
 }
 
+export function fieldInSchema(schema: unknown, fieldName: string): boolean {
+  if (!schema || typeof schema !== 'object') return false;
+  const s = schema as Record<string, unknown>;
+  if (s.properties && typeof s.properties === 'object' && fieldName in (s.properties as Record<string, unknown>)) return true;
+  if (s.items && fieldInSchema(s.items, fieldName)) return true;
+  if (s.properties && typeof s.properties === 'object') {
+    for (const sub of Object.values(s.properties as Record<string, unknown>)) {
+      if (fieldInSchema(sub, fieldName)) return true;
+    }
+  }
+  return false;
+}
+
 /* ------------------------------------------------------------------ *
  * Recursive JSON Schema Validator (Draft 2020-12 subset)
  * ------------------------------------------------------------------ */
@@ -592,9 +605,8 @@ export function validateCapabilityManifest(
     }
 
     // 2.12 Authoritative facts verification against tool output_schema
-    const declaredProps = (t.output_schema?.properties || t.output_schema?.items?.properties || {}) as Record<string, unknown>;
     for (const fact of t.authoritative_facts || []) {
-      if (!(fact.fact in declaredProps)) {
+      if (!fieldInSchema(t.output_schema, fact.fact)) {
         throw new Error(`ERR_UNVERIFIED_AUTHORITATIVE_FACT: Authoritative fact '${fact.fact}' has no declared source in tool ${t.name} output schema`);
       }
     }
