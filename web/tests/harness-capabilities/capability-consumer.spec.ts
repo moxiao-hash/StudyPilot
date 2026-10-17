@@ -7,6 +7,7 @@ import {
   USER_EXCLUSIVE_ACTIONS,
   VERIFIED_HANDLER_BINDINGS,
   validateCapabilityManifest,
+  verifyReturnDelegation,
   type CapabilityManifest,
   type CapabilityToolEntry
 } from './capability-validator';
@@ -476,6 +477,50 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
         const uniqueEps = new Set(c.endpoints);
         expect(uniqueEps.size).toBe(c.endpoints.length);
       }
+    });
+  });
+
+  describe('6. 权威事实源控制器服务委托与返回数据流安全审计 (R-Z16 Return Delegation Invariants)', () => {
+    const receivers = ['queryService'];
+    const targetMethods = ['currentMap', 'currentMapIfPresent'];
+
+    it('合法正本：直接返回目标服务调用，校验通过', () => {
+      const body = 'return queryService.currentMap(user.id());';
+      const result = verifyReturnDelegation(body, receivers, targetMethods);
+      expect(result.ok).toBe(true);
+    });
+
+    it('合法转换：流式 map 转换后返回，校验通过', () => {
+      const body = 'return taskService.list(user.id(), date).stream().map(LearningTaskResponse::from).toList();';
+      const result = verifyReturnDelegation(body, ['taskService'], ['list']);
+      expect(result.ok).toBe(true);
+    });
+
+    it('合法局部变量：声明并初始化目标调用且未被二次赋值，校验通过', () => {
+      const body = 'var result = queryService.currentMap(user.id());\nreturn result;';
+      const result = verifyReturnDelegation(body, receivers, targetMethods);
+      expect(result.ok).toBe(true);
+    });
+
+    it('RED反例1：局部变量在返回前被覆写/清空 (result = null)，必须严格拒绝', () => {
+      const body = 'var result = queryService.currentMap(user.id());\nresult = null;\nreturn result;';
+      const result = verifyReturnDelegation(body, receivers, targetMethods);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_VARIABLE_OVERWRITTEN');
+    });
+
+    it('RED反例2：条件表达式单分支为调用另一分支为null，未证明全部分支，必须严格拒绝', () => {
+      const body = 'return user.id() != null ? queryService.currentMap(user.id()) : null;';
+      const result = verifyReturnDelegation(body, receivers, targetMethods);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_UNSUPPORTED_CONDITIONAL_BRANCH');
+    });
+
+    it('RED反例3：包装类消费事实结果后丢弃返回null (Optional.map -> null)，必须严格拒绝', () => {
+      const body = 'return java.util.Optional.ofNullable(queryService.currentMap(user.id())).map(x -> (RoadmapMapResponse) null).orElse(null);';
+      const result = verifyReturnDelegation(body, receivers, targetMethods);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_UNSUPPORTED_EXPRESSION');
     });
   });
 });

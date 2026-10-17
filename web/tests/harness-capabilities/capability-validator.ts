@@ -614,3 +614,212 @@ export function validateCapabilityManifest(
 
   return { ok: true, toolCount: doc.tools.length };
 }
+
+function stripOuterParentheses(str: string): string {
+  let s = str.trim();
+  while (s.startsWith('(') && s.endsWith(')')) {
+    let depth = 0;
+    let matching = true;
+    for (let i = 0; i < s.length - 1; i++) {
+      if (s[i] === '(') depth++;
+      else if (s[i] === ')') depth--;
+      if (depth === 0) {
+        matching = false;
+        break;
+      }
+    }
+    if (matching) {
+      s = s.slice(1, -1).trim();
+    } else {
+      break;
+    }
+  }
+  return s;
+}
+
+function extractCallAndRest(
+  expr: string,
+  rVar: string,
+  tMethod: string
+): { callPart: string; rest: string } | null {
+  const prefixRegex = new RegExp(`^(?:this\\.)?\\b${rVar}\\s*\\.\\s*${tMethod}\\s*\\(`);
+  const match = expr.match(prefixRegex);
+  if (!match) return null;
+
+  const openParenIndex = match[0].length - 1;
+  let depth = 1;
+  let i = openParenIndex + 1;
+  while (i < expr.length && depth > 0) {
+    const ch = expr[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    i++;
+  }
+  if (depth !== 0) return null;
+
+  const callPart = expr.slice(0, i);
+  const rest = expr.slice(i).trim();
+  return { callPart, rest };
+}
+
+function isValidTransformChain(rest: string): boolean {
+  if (!rest) return true;
+  // Bounded supported transforms on service call results:
+  // e.g. .stream().map(...).toList() or .stream().map(...).collect(Collectors.toList())
+  const streamMapPrefix = rest.match(/^\.stream\s*\(\s*\)\s*\.map\s*\(/);
+  if (!streamMapPrefix) return false;
+
+  const openIndex = streamMapPrefix[0].length - 1;
+  let depth = 1;
+  let i = openIndex + 1;
+  while (i < rest.length && depth > 0) {
+    if (rest[i] === '(') depth++;
+    else if (rest[i] === ')') depth--;
+    i++;
+  }
+  if (depth !== 0) return false;
+
+  const afterMap = rest.slice(i).trim();
+  return /^\.toList\s*\(\s*\)$/.test(afterMap) ||
+         /^\.collect\s*\(\s*(?:Collectors\.)?toList\s*\(\s*\)\s*\)$/.test(afterMap);
+}
+
+function checkDirectCall(
+  expr: string,
+  receiverVars: string[],
+  targetMethods: string[]
+): { ok: boolean; reason?: string } {
+  const unwrapped = stripOuterParentheses(expr);
+  for (const rVar of receiverVars) {
+    for (const tMethod of targetMethods) {
+      const extracted = extractCallAndRest(unwrapped, rVar, tMethod);
+      if (extracted) {
+        if (isValidTransformChain(extracted.rest)) {
+          return { ok: true };
+        }
+      }
+    }
+  }
+  return { ok: false, reason: 'Expression is not a direct service call or approved transform' };
+}
+
+export function verifyReturnDelegation(
+  cleanBody: string,
+  receiverVars: string[],
+  targetMethods: string[]
+): { ok: boolean; reason?: string } {
+  // Strip comments and replace string literals with empty placeholders
+  const stripped = cleanBody.replace(
+    /("([^"\\]|\\.)*")|('([^'\\]|\\.)*')|(\/\*[\s\S]*?\*\/)|(\/\/[^\n]*)/g,
+    (_match, dStr, _1, sStr) => {
+      if (dStr) return '""';
+      if (sStr) return "''";
+      return ' ';
+    }
+  );
+
+  // Unsupported control flow checks (fail-closed)
+  if (/\?/.test(stripped)) {
+    return {
+      ok: false,
+      reason: 'ERR_UNSUPPORTED_CONDITIONAL_BRANCH: Return expression or method body contains conditional ternary branch'
+    };
+  }
+  if (/\b(if|switch|while|for|try|catch)\b/.test(stripped)) {
+    return {
+      ok: false,
+      reason: 'ERR_UNSUPPORTED_CONTROL_FLOW: Branching, looping, or exception control flow is not supported for authoritative fact return delegation'
+    };
+  }
+
+  const returnRegex = /\breturn\s+([^;]+);/g;
+  const returnExprs: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = returnRegex.exec(stripped)) !== null) {
+    returnExprs.push(m[1].trim());
+  }
+
+  if (returnExprs.length === 0) {
+    return { ok: false, reason: 'ERR_NO_RETURN: No return statement found' };
+  }
+  if (returnExprs.length > 1) {
+    return { ok: false, reason: 'ERR_UNSUPPORTED_CONTROL_FLOW: Multiple return statements found' };
+  }
+
+  const rawExpr = returnExprs[0];
+  const expr = stripOuterParentheses(rawExpr);
+
+  if (expr === 'null') {
+    return { ok: false, reason: 'ERR_RETURN_LITERAL_NULL: Return expression is literal null' };
+  }
+
+  // Check Pattern 1: Direct return of service call or approved transform
+  const directCheck = checkDirectCall(expr, receiverVars, targetMethods);
+  if (directCheck.ok) {
+    return { ok: true };
+  }
+
+  // Check Pattern 2: Local variable assignment and return
+  const isIdentifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(expr);
+  if (!isIdentifier) {
+    return {
+      ok: false,
+      reason: `ERR_UNSUPPORTED_EXPRESSION: Return expression is not a direct service call or valid local variable: '${expr}'`
+    };
+  }
+
+  const varName = expr;
+
+  // Split into statements
+  const statements = stripped
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let initializedFromCall = false;
+  let assignmentCount = 0;
+
+  for (const stmt of statements) {
+    // Check if statement contains assignment to varName
+    const assignRegex = new RegExp(`(?:^|\\s)\\b${varName}\\s*=(?!=)`);
+    const declRegex = new RegExp(`^(?:final\\s+)?(?:var|[A-Za-z0-9_<>\\[\\], ]+)\\s+\\b${varName}\\s*=\\s*(.+)$`);
+
+    if (assignRegex.test(stmt)) {
+      assignmentCount++;
+      const declMatch = stmt.match(declRegex);
+      if (declMatch) {
+        const rhs = stripOuterParentheses(declMatch[1].trim());
+        const rhsCallCheck = checkDirectCall(rhs, receiverVars, targetMethods);
+        if (rhsCallCheck.ok) {
+          initializedFromCall = true;
+        }
+      }
+    }
+
+    // Check compound mutation: +=, -=, ++, --, etc.
+    const compoundRegex = new RegExp(`\\b${varName}\\s*(?:\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|\\+\\+|--)`);
+    const preIncRegex = new RegExp(`(?:\\+\\+|--)\\s*\\b${varName}\\b`);
+    if (compoundRegex.test(stmt) || preIncRegex.test(stmt)) {
+      return {
+        ok: false,
+        reason: `ERR_VARIABLE_OVERWRITTEN: Local variable '${varName}' was mutated via compound assignment or increment`
+      };
+    }
+  }
+
+  if (assignmentCount > 1) {
+    return {
+      ok: false,
+      reason: `ERR_VARIABLE_OVERWRITTEN: Local variable '${varName}' was reassigned or overwritten before return (${assignmentCount} assignments found)`
+    };
+  }
+
+  if (!initializedFromCall) {
+    return {
+      ok: false,
+      reason: `ERR_UNVERIFIED_LOCAL_VARIABLE: Local variable '${varName}' was not initialized from expected service call`
+    };
+  }
+
+  return { ok: true };
+}
