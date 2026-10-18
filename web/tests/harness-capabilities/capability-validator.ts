@@ -662,12 +662,14 @@ function extractCallAndRest(
   return { callPart, rest };
 }
 
-function isValidTransformChain(rest: string): boolean {
-  if (!rest) return true;
+function isValidTransformChain(rest: string): { ok: boolean; reason?: string } {
+  if (!rest) return { ok: true };
   // Bounded supported transforms on service call results:
   // e.g. .stream().map(...).toList() or .stream().map(...).collect(Collectors.toList())
   const streamMapPrefix = rest.match(/^\.stream\s*\(\s*\)\s*\.map\s*\(/);
-  if (!streamMapPrefix) return false;
+  if (!streamMapPrefix) {
+    return { ok: false, reason: 'ERR_UNSUPPORTED_TRANSFORM: Transform chain must start with .stream().map(...)' };
+  }
 
   const openIndex = streamMapPrefix[0].length - 1;
   let depth = 1;
@@ -677,11 +679,34 @@ function isValidTransformChain(rest: string): boolean {
     else if (rest[i] === ')') depth--;
     i++;
   }
-  if (depth !== 0) return false;
+  if (depth !== 0) {
+    return { ok: false, reason: 'ERR_UNSUPPORTED_TRANSFORM: Malformed parentheses in stream transform' };
+  }
+
+  const mapArg = stripOuterParentheses(rest.slice(openIndex + 1, i - 1).trim());
+
+  // Strict check on mapArg: Must be an approved DTO method reference, e.g. TargetDto::from or TargetDto::of
+  // Lambdas, expressions returning null, casts, or arbitrary functions are rejected fail-closed.
+  const methodRefMatch = mapArg.match(/^([A-Z][A-Za-z0-9_]*)::(from|of)$/);
+  if (!methodRefMatch) {
+    return {
+      ok: false,
+      reason: `ERR_UNSUPPORTED_MAP_TRANSFORM: Stream map transform is not an approved DTO factory method reference: '${mapArg}'`
+    };
+  }
 
   const afterMap = rest.slice(i).trim();
-  return /^\.toList\s*\(\s*\)$/.test(afterMap) ||
-         /^\.collect\s*\(\s*(?:Collectors\.)?toList\s*\(\s*\)\s*\)$/.test(afterMap);
+  const isTerminalList =
+    /^\.toList\s*\(\s*\)$/.test(afterMap) ||
+    /^\.collect\s*\(\s*(?:Collectors\.)?toList\s*\(\s*\)\s*\)$/.test(afterMap);
+  if (!isTerminalList) {
+    return {
+      ok: false,
+      reason: `ERR_UNSUPPORTED_TRANSFORM: Stream pipeline must terminate with .toList() or .collect(toList()): '${afterMap}'`
+    };
+  }
+
+  return { ok: true };
 }
 
 function checkDirectCall(
@@ -690,17 +715,25 @@ function checkDirectCall(
   targetMethods: string[]
 ): { ok: boolean; reason?: string } {
   const unwrapped = stripOuterParentheses(expr);
+  let lastTransformError: string | undefined;
+
   for (const rVar of receiverVars) {
     for (const tMethod of targetMethods) {
       const extracted = extractCallAndRest(unwrapped, rVar, tMethod);
       if (extracted) {
-        if (isValidTransformChain(extracted.rest)) {
+        const transformCheck = isValidTransformChain(extracted.rest);
+        if (transformCheck.ok) {
           return { ok: true };
+        } else {
+          lastTransformError = transformCheck.reason;
         }
       }
     }
   }
-  return { ok: false, reason: 'Expression is not a direct service call or approved transform' };
+  return {
+    ok: false,
+    reason: lastTransformError || 'Expression is not a direct service call or approved transform'
+  };
 }
 
 export function verifyReturnDelegation(
@@ -764,7 +797,9 @@ export function verifyReturnDelegation(
   if (!isIdentifier) {
     return {
       ok: false,
-      reason: `ERR_UNSUPPORTED_EXPRESSION: Return expression is not a direct service call or valid local variable: '${expr}'`
+      reason: directCheck.reason && directCheck.reason.startsWith('ERR_')
+        ? directCheck.reason
+        : `ERR_UNSUPPORTED_EXPRESSION: Return expression is not a direct service call or valid local variable: '${expr}'`
     };
   }
 
@@ -780,30 +815,47 @@ export function verifyReturnDelegation(
   let assignmentCount = 0;
 
   for (const stmt of statements) {
-    // Check if statement contains assignment to varName
-    const assignRegex = new RegExp(`(?:^|\\s)\\b${varName}\\s*=(?!=)`);
-    const declRegex = new RegExp(`^(?:final\\s+)?(?:var|[A-Za-z0-9_<>\\[\\], ]+)\\s+\\b${varName}\\s*=\\s*(.+)$`);
-
-    if (assignRegex.test(stmt)) {
-      assignmentCount++;
-      const declMatch = stmt.match(declRegex);
-      if (declMatch) {
-        const rhs = stripOuterParentheses(declMatch[1].trim());
-        const rhsCallCheck = checkDirectCall(rhs, receiverVars, targetMethods);
-        if (rhsCallCheck.ok) {
-          initializedFromCall = true;
-        }
-      }
-    }
-
     // Check compound mutation: +=, -=, ++, --, etc.
-    const compoundRegex = new RegExp(`\\b${varName}\\s*(?:\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|\\+\\+|--)`);
+    const compoundRegex = new RegExp(`(?<![A-Za-z0-9_$.])\\b${varName}\\s*(?:\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|\\+\\+|--)`);
     const preIncRegex = new RegExp(`(?:\\+\\+|--)\\s*\\b${varName}\\b`);
     if (compoundRegex.test(stmt) || preIncRegex.test(stmt)) {
       return {
         ok: false,
         reason: `ERR_VARIABLE_OVERWRITTEN: Local variable '${varName}' was mutated via compound assignment or increment`
       };
+    }
+
+    // Match all direct or nested assignments to varName in this statement
+    const assignPattern = new RegExp(`(?<![A-Za-z0-9_$.])\\b${varName}\\s*=(?!=)`, 'g');
+    const matches = stmt.match(assignPattern) || [];
+
+    if (matches.length > 0) {
+      assignmentCount += matches.length;
+
+      // Only a single top-level variable declaration is allowed to assign to varName
+      const declRegex = new RegExp(`^(?:final\\s+)?(?:var|[A-Za-z0-9_<>\\[\\], ]+)\\s+\\b${varName}\\s*=\\s*(.+)$`);
+      const declMatch = stmt.match(declRegex);
+
+      if (declMatch && matches.length === 1 && !initializedFromCall) {
+        const rhs = stripOuterParentheses(declMatch[1].trim());
+        const rhsCallCheck = checkDirectCall(rhs, receiverVars, targetMethods);
+        if (rhsCallCheck.ok) {
+          initializedFromCall = true;
+        } else {
+          return {
+            ok: false,
+            reason: rhsCallCheck.reason && rhsCallCheck.reason.startsWith('ERR_')
+              ? rhsCallCheck.reason
+              : `ERR_UNVERIFIED_LOCAL_VARIABLE: Local variable '${varName}' initialized with unapproved expression: '${rhs}'`
+          };
+        }
+      } else {
+        // Any nested assignment, reassignment, or multiple assignments in the statement
+        return {
+          ok: false,
+          reason: `ERR_VARIABLE_OVERWRITTEN: Local variable '${varName}' was reassigned or overwritten before return in statement: '${stmt}'`
+        };
+      }
     }
   }
 

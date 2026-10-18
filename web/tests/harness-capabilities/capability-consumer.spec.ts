@@ -522,5 +522,19 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       expect(result.ok).toBe(false);
       expect(result.reason).toContain('ERR_UNSUPPORTED_EXPRESSION');
     });
+
+    it('RED反例4：流式 map 转换使用未知或丢弃事实的 Lambda/类型擦除表达式 (.map(x -> (LearningTaskResponse) null))，必须严格拒绝', () => {
+      const body = 'return taskService.list(user.id(), date).stream().map(x -> (LearningTaskResponse) null).toList();';
+      const result = verifyReturnDelegation(body, ['taskService'], ['list']);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_UNSUPPORTED_MAP_TRANSFORM');
+    });
+
+    it('RED反例5：局部变量在返回前于括号或嵌套表达式内被二次赋值/覆写 (Objects.isNull((result = null)))，必须严格拒绝', () => {
+      const body = 'var result = queryService.currentMap(user.id());\njava.util.Objects.isNull((result = null));\nreturn result;';
+      const result = verifyReturnDelegation(body, receivers, targetMethods);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_VARIABLE_OVERWRITTEN');
+    });
   });
 });
