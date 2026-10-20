@@ -13,7 +13,8 @@
 # exposure 是 Manifest 层的治理判定，不是运行开关：catalog() 当前无过滤地返回全部 65 个工具。
 #   allowed  = 满足后续权限与实现条件时可进入候选目录（不等于当前开通运行）
 #   disabled = 按 H02 shared 边界禁用（21 个写工具未到 H11；coding/runner/本地自动化默认禁用）
-#   pending  = 已注册但当前无法满足其声明契约（见各项 exposure.reason 中的 D1-D4 缺陷证据）
+#   pending  = 已注册但当前不满足进入候选目录的条件：D1-D4 契约缺陷，或 F-G1/F01 的条件
+#              业务写入（READ 描述符不等于 handler 无副作用；见该项 exposure.reason）
 #
 # confirmation 取自 AgentGovernanceService.createNewExecution 的真实规则：
 #   riskLevel HIGH -> WAITING_CONFIRMATION；LOW 且无有效 scope 授权 -> WAITING_AUTHORIZATION；
@@ -831,7 +832,7 @@ tools:
   - name: schedule.unfinished.get
     description: "Returns every schedule item whose status is not completed inside the requested seven-day window, flattened to date, node id, title and status."
     when_to_use:
-      - "The user asks what they left unfinished in a given week, or wants a catch-up plan."
+      - "The user asks what they left unfinished in a given week, or wants a catch-up plan — currently pending only because the handler can conditionally write (see exposure.reason)."
       - "You need the overdue node items before proposing a rebalance."
     when_not_to_use:
       - "As a general task list — these are roadmap schedule items, not learning tasks; use learning.tasks.list for tasks."
@@ -839,14 +840,14 @@ tools:
     error_contract:
       - "The window must be exactly seven consecutive days (the end date equal to the start date plus six); any other span fails with IllegalArgumentException (路线日程必须是包含首尾日期的连续七天)."
       - "Both dates must be ISO-8601 local dates; malformed values fail at parsing."
-      - "No active roadmap fails with ResourceNotFoundException (当前学习路线不存在); on a successful path the schedule rows may be created or refreshed as a side effect."
+      - "No active roadmap fails with ResourceNotFoundException (当前学习路线不存在). Even with a legal window this is not a pure read: RoadmapScheduleService.getOrCreate is @Transactional and, when no schedule row exists yet, calls refresh, whose scheduleRepository.save/itemRepository.save create or refresh schedule and item rows (see exposure.reason)."
     cost_hint:
       local: true
       external_dependency: null
       notes: "本次调用只做 JVM 内校验与数据库读写，没有外部依赖。"
     exposure:
-      state: allowed
-      reason: "Read-only projection over the caller's own schedule items; it cannot mark items done or move them."
+      state: pending
+      reason: "F-G1（静态条件业务写入，未运行 Java/数据库复现）：Java 描述符仍登记为 READ，本元数据不改 effect/schema 事实；但 AgentReadToolConfiguration.java#L131-L151 的 unfinishedScheduleTool 调用 RoadmapScheduleService.getOrCreate，而该方法是 @Transactional（RoadmapScheduleService.java#L73-L90）：无既有排期行时于 L84 调 refresh，refresh 在 L108 scheduleRepository.save、L168 itemRepository.save，创建/刷新排期与条目行。因此首次读取或空状态下会产生条件业务写入，不是纯只读；在真正只读查询与 H11 授权前不进入候选目录（pending 为治理暂缓，不是 D1-D4 契约缺陷，合法示例保留）。"
     authoritative_facts:
       - fact: status
         meaning: "Why the item is still listed (anything other than completed); the actionable state."
@@ -875,7 +876,7 @@ tools:
     confirmation:
       mode: none
       waiting_status: null
-      notes: "只读/导航工具无业务副作用，不产生确认状态；只有写工具经治理链路进入 WAITING_CONFIRMATION 或 WAITING_AUTHORIZATION。"
+      notes: "Java 描述符为 READ/NONE，治理链不为本工具生成确认状态；但真实 handler 存在条件业务写入（见 exposure.reason），故按 pending 暂缓，不称为纯只读，也不把该写入留待用户确认绕过。"
   - name: assessment.node_quiz_status.get
     description: "Returns a roadmap node's quiz state for the caller: node id, quiz status, the current quiz id, the latest attempt id and the quiz-generation job record (purpose, status, retry sequence, attempt count, lease, last error)."
     when_to_use:

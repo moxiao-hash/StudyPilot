@@ -19,6 +19,7 @@ import { generateInstance } from './capability-semantics-instances.mjs';
 import {
   DEFAULT_METADATA,
   checkExampleInput,
+  conditionalBusinessWriteEvidence,
   expectedConfirmation,
   expectedExposure,
   checkExampleOutput,
@@ -217,8 +218,9 @@ test('metadata: the shipped document passes every check', { skip: !metadataExist
   const report = runValidation();
   assert.equal(report.ok, true, `failures: ${JSON.stringify(report.failures)}`);
   assert.equal(report.tools, 65);
-  // exactly the four verified-defect tools are pending
-  assert.equal(report.pending, 4);
+  // Exactly the four verified-defect tools plus the F-G1 conditional-write
+  // READ tool are pending; nothing else may leave the candidate directory.
+  assert.equal(report.pending, 5);
   assert.ok(report.allowed > 0 && report.disabled > 0);
   assert.equal(report.negativeMatchedExpectedCode, report.negativeCases);
 });
@@ -231,6 +233,8 @@ test('metadata: covers allowed READ/navigation and disabled WRITE/RUNNER/DEVELOP
   for (const defective of ['schedule.today.get', 'assessment.wrong_questions.list', 'governance.health.get', 'artifacts.evaluate']) {
     assert.equal(byName.get(defective).exposure.state, 'pending', defective);
   }
+  // F-G1: a READ descriptor whose real handler conditionally writes is not open-able.
+  assert.equal(byName.get('schedule.unfinished.get').exposure.state, 'pending');
   assert.equal(byName.get('navigation.resolve').exposure.state, 'allowed');
   assert.equal(byName.get('learning.task.update').exposure.state, 'disabled');
   assert.equal(byName.get('runner.check.run').exposure.state, 'disabled');
@@ -347,6 +351,77 @@ test('metadata: the four verified-defect tools are pending with evidence reasons
       assert.ok(entry.exposure.reason.includes(token), `${override.tool} reason must name "${token}"`);
     }
   }
+});
+
+// --- F-G1 / F01: a READ descriptor can still conditionally write -----------
+
+test('metadata: schedule.unfinished.get is pending because its READ handler conditionally writes', { skip: !metadataExists && 'metadata.yaml not written yet' }, () => {
+  const doc = loadMetadata();
+  const entry = doc.tools.find((candidate) => candidate.name === 'schedule.unfinished.get');
+  const frozen = fixture.frozenFacts.tools.find((tool) => tool.name === 'schedule.unfinished.get');
+
+  // 1. The governance state is pending, and the reason is traceable static evidence.
+  assert.equal(entry.exposure.state, 'pending');
+  for (const token of [
+    'F-G1',
+    'AgentReadToolConfiguration.java#L131-L151',
+    'RoadmapScheduleService.getOrCreate',
+    '@Transactional',
+    'refresh',
+    'save',
+  ]) {
+    assert.ok(entry.exposure.reason.includes(token), `reason must name "${token}": ${entry.exposure.reason}`);
+  }
+  assert.match(entry.exposure.reason, /条件业务写入/, 'the reason must state the conditional business write');
+
+  // 2. The original Java READ descriptor fact is preserved, not relabelled.
+  assert.equal(frozen.effect, 'READ');
+  assert.equal(frozen.handler, 'RoadmapScheduleService.getOrCreate');
+  assert.equal(entry.source_provenance.registration,
+    'backend/src/main/java/com/moxiao/studypilot/agent/tool/AgentReadToolConfiguration.java#L131-L151');
+  assert.equal(entry.confirmation.mode, 'none');
+
+  // 3. The legal typed example survives: this is governance, not a contract defect.
+  const legal = entry.examples.find((example) => example.outcome === 'ok');
+  assert.ok(legal, 'the legal example must be retained');
+  assert.equal(legal.fixture_kind, 'synthetic_typed');
+  assert.deepEqual(
+    validateAgainstSchema(fixture.frozenFacts.toolSchemas['schedule.unfinished.get'].outputSchema, legal.output),
+    [],
+  );
+});
+
+test('conditional-write: the static evidence follows the real Java call chain', () => {
+  const byName = new Map(fixture.frozenFacts.tools.map((tool) => [tool.name, tool]));
+  const evidence = conditionalBusinessWriteEvidence(byName.get('schedule.unfinished.get'));
+  assert.ok(evidence, 'the schedule handler must be recognised as conditionally writing');
+  assert.equal(evidence.handler, 'RoadmapScheduleService.getOrCreate');
+  assert.deepEqual(evidence.chain, ['getOrCreate', 'refresh']);
+  assert.ok(evidence.writes.includes('save'));
+  // A read-only transaction or a plain read must not be misclassified.
+  assert.equal(conditionalBusinessWriteEvidence(byName.get('artifacts.get')), null);
+  assert.equal(conditionalBusinessWriteEvidence(byName.get('learning.plans.list')), null);
+  assert.equal(conditionalBusinessWriteEvidence(fixture.frozenFacts.navigation), null);
+});
+
+test('conditional-write: marking the READ tool allowed is rejected', { skip: !metadataExists && 'metadata.yaml not written yet' }, () => {
+  const doc = loadMetadata();
+  const entry = doc.tools.find((candidate) => candidate.name === 'schedule.unfinished.get');
+  entry.exposure.state = 'allowed';
+  assert.throws(
+    () => validateMetadata(doc, fixture, fixture.frozenFacts.tools),
+    (error) => error.code === 'E_EXPOSURE_POLICY',
+  );
+});
+
+test('conditional-write: dropping the traceable write evidence is rejected', { skip: !metadataExists && 'metadata.yaml not written yet' }, () => {
+  const doc = loadMetadata();
+  const entry = doc.tools.find((candidate) => candidate.name === 'schedule.unfinished.get');
+  entry.exposure.reason = '暂时不可用';
+  assert.throws(
+    () => validateMetadata(doc, fixture, fixture.frozenFacts.tools),
+    (error) => error.code === 'E_EXPOSURE_POLICY',
+  );
 });
 
 test('metadata: YAML typing matches each argument\'s declared schema type', { skip: !metadataExists && 'metadata.yaml not written yet' }, () => {

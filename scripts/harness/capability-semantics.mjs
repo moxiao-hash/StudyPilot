@@ -16,6 +16,9 @@
 //     includes ownerId;
 //   * exposure follows the H02 shared boundary, and confirmation follows the
 //     actual governance rule read from AgentGovernanceService;
+//   * a READ tool whose real handler conditionally writes business rows cannot
+//     be marked `allowed` (F-G1 / F01); the evidence is derived from Java source
+//     and the exposure reason must name the transaction and its write chain;
 //   * the declared red lines are structurally present.
 //
 // What this does NOT prove (human review required):
@@ -649,6 +652,130 @@ function javaClassSources() {
   return javaClassSource;
 }
 
+// ---------------------------------------------------------------------------
+// Conditional business writes behind a READ descriptor (F-G1 / F01)
+// ---------------------------------------------------------------------------
+
+const BUSINESS_WRITE_CALL = /\.\s*(save|saveAll|delete|deleteAll|insert|update|flush)\s*\(/g;
+
+/**
+ * Annotation block immediately above a declaration. The scan stops at a closed
+ * member (`}` or `;`) so another member's annotation cannot leak in. Covers
+ * both `@Transactional` and `@Transactional(readOnly = true)`.
+ */
+function annotationBlockBefore(text, declarationStart) {
+  const lines = text.slice(0, declarationStart).split('\n');
+  lines.pop(); // the (possibly empty) slice after the final newline
+  const block = [];
+  for (let index = lines.length - 1; index >= 0 && block.length < 4; index -= 1) {
+    const line = lines[index].trim();
+    if (line === '') {
+      if (block.length > 0) break;
+      continue;
+    }
+    if (line.endsWith(';') || line.endsWith('}')) break;
+    block.unshift(line);
+  }
+  return block.join('\n');
+}
+
+/** Extract one declared method body by brace matching; a call site is skipped. */
+function javaMethodDeclaration(text, name) {
+  const pattern = new RegExp(`\\b${name}\\s*\\(`, 'g');
+  for (const match of text.matchAll(pattern)) {
+    const declarationStart = text.lastIndexOf('\n', match.index) + 1;
+    const prefix = text.slice(declarationStart, match.index);
+    if (!/\b(?:public|private|protected)\b/.test(prefix)) continue;
+    let cursor = match.index + match[0].length - 1;
+    let depth = 0;
+    for (; cursor < text.length; cursor += 1) {
+      if (text[cursor] === '(') depth += 1;
+      else if (text[cursor] === ')') {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    if (cursor >= text.length) return null;
+    cursor += 1;
+    while (cursor < text.length && /\s/.test(text[cursor])) cursor += 1;
+    if (text[cursor] !== '{') continue;
+    let bodyDepth = 0;
+    for (let end = cursor; end < text.length; end += 1) {
+      if (text[end] === '{') bodyDepth += 1;
+      else if (text[end] === '}') {
+        bodyDepth -= 1;
+        if (bodyDepth === 0) {
+          return {
+            start: declarationStart,
+            body: text.slice(cursor, end + 1),
+            annotation: annotationBlockBefore(text, declarationStart),
+          };
+        }
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+/** Declared method names in one class source, so same-class calls are traceable. */
+function declaredMethodNames(text) {
+  const names = new Set();
+  for (const match of text.matchAll(/\b(?:public|private|protected)\s+[^;{}()]*?\b([a-z][A-Za-z0-9_]*)\s*\(/g)) {
+    names.add(match[1]);
+  }
+  return names;
+}
+
+function writeCapableTransaction(annotation) {
+  return /@Transactional\b/.test(annotation) && !/readOnly\s*=\s*true/.test(annotation);
+}
+
+/** Follow same-class @Transactional calls until a real repository write is found. */
+function writeChain(text, name, depth, seen) {
+  if (depth > 3 || seen.has(name)) return null;
+  const method = javaMethodDeclaration(text, name);
+  if (!method || !writeCapableTransaction(method.annotation)) return null;
+  seen.add(name);
+  const direct = new Set();
+  for (const match of method.body.matchAll(BUSINESS_WRITE_CALL)) direct.add(match[1]);
+  if (direct.size > 0) return { chain: [name], writes: [...direct] };
+  for (const candidate of declaredMethodNames(text)) {
+    if (candidate === name) continue;
+    if (!new RegExp(`\\b${candidate}\\s*\\(`).test(method.body)) continue;
+    const nested = writeChain(text, candidate, depth + 1, new Set(seen));
+    if (nested) return { chain: [name, ...nested.chain], writes: nested.writes };
+  }
+  return null;
+}
+
+/**
+ * F-G1 / F01: `effect: READ` is a descriptor fact, not proof that the handler is
+ * side-effect free. `RoadmapScheduleService.getOrCreate` is write-capable
+ * `@Transactional` and, when the caller has no schedule row yet, calls
+ * `refresh(...)`, which saves schedule and item rows
+ * (AgentReadToolConfiguration #L131-L151 -> RoadmapScheduleService #L73-L90 ->
+ * #L84 -> #L92-L108/#L168). Such a tool cannot enter the M0 candidate directory
+ * merely because its descriptor says READ. The evidence is derived from the real
+ * Java source, so relabelling the descriptor cannot hide it.
+ */
+export function conditionalBusinessWriteEvidence(tool) {
+  if (!tool || tool.effect !== 'READ' || typeof tool.handler !== 'string') return null;
+  const pair = /^([A-Z][A-Za-z0-9_]*)\s*[.#]\s*([a-z][A-Za-z0-9_]*)/.exec(tool.handler.trim());
+  if (!pair) return null;
+  const source = javaClassSources().get(pair[1]);
+  if (source === undefined) return null;
+  const found = writeChain(source, pair[2], 0, new Set());
+  if (!found) return null;
+  return {
+    handler: `${pair[1]}.${pair[2]}`,
+    className: pair[1],
+    method: pair[2],
+    chain: found.chain,
+    writes: [...new Set(found.writes)],
+  };
+}
+
 /**
  * Provenance must point at real source: the declared line range must exist and
  * must actually mention this wire name, and every class named in `handler` must
@@ -1045,16 +1172,27 @@ export function validateMetadata(doc, fixture, tools) {
     // exposure follows the H02 boundary, not the effect alone; a tool with a
     // verified contract defect cannot be `allowed` because it fails the
     // implementation condition, so the override wins over the category rule.
+    // F-G1 / F01 adds one more reason a READ tool is not open-able: its real
+    // handler may conditionally write business rows even though the descriptor
+    // says READ. Such a READ stays `pending` until a genuinely read-only query
+    // is authorised, and must give the static write chain as its reason.
     const defectOverride = (fixture.defectOverrides?.items ?? []).find((item) => item.tool === entry.name);
     const exposureRule = expectedExposure(tool, fixture.exposurePolicy);
     if (!exposureRule) fail('E_EXPOSURE_POLICY', `${entry.name}: no exposure rule matches this tool`);
-    const requiredState = defectOverride ? defectOverride.state : exposureRule.state;
+    const conditionalWrite = conditionalBusinessWriteEvidence(tool);
+    const requiredState = defectOverride
+      ? defectOverride.state
+      : (conditionalWrite ? 'pending' : exposureRule.state);
     const actualState = entry.exposure?.state;
     if (!['allowed', 'disabled', 'pending'].includes(actualState)) {
       fail('E_EXPOSURE_POLICY', `${entry.name}: exposure.state "${actualState}" is not a valid state`);
     }
     if (actualState !== requiredState) {
-      const source = defectOverride ? `verified defect ${defectOverride.defectId}` : `policy ${exposureRule.id}`;
+      const source = defectOverride
+        ? `verified defect ${defectOverride.defectId}`
+        : (conditionalWrite
+          ? `the static conditional business write of ${conditionalWrite.handler}`
+          : `policy ${exposureRule.id}`);
       fail(
         'E_EXPOSURE_POLICY',
         `${entry.name}: exposure.state is "${actualState}" but ${source} requires "${requiredState}"`,
@@ -1069,6 +1207,23 @@ export function validateMetadata(doc, fixture, tools) {
           fail(
             'E_EXPOSURE_POLICY',
             `${entry.name}: the exposure reason for defect ${defectOverride.defectId} must name "${token}"`,
+          );
+        }
+      }
+    }
+    if (conditionalWrite && !defectOverride) {
+      const requiredTokens = [...new Set([
+        conditionalWrite.handler,
+        conditionalWrite.className,
+        '@Transactional',
+        ...conditionalWrite.chain.slice(1),
+        ...conditionalWrite.writes,
+      ])];
+      for (const token of requiredTokens) {
+        if (!entry.exposure.reason.includes(token)) {
+          fail(
+            'E_EXPOSURE_POLICY',
+            `${entry.name}: the exposure reason must trace the static conditional business write by naming "${token}"`,
           );
         }
       }
