@@ -1,0 +1,78 @@
+{
+  "head": "2ca29e783a57fad37fdec1c91187aa136f583fa2",
+  "source_mutations": "isolated disposable Java copies only, no production files modified",
+  "results": [
+    {
+      "name": "current exact-source baseline",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "old wrong endpoint",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH: Authoritative fact field 'completedRequiredNodes' in metric 'roadmap_progress' does not exist in return DTO 'RoadmapNodeResponse' of endpoint 'GET /api/roadmaps/current/nodes/{nodeId}'\n"
+    },
+    {
+      "name": "old invented field",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_INVENTED_AUTHORITATIVE_FIELD: Authoritative fact field 'invented_progress_value' in metric 'roadmap_progress' does not exist in endpoint DTO 'RoadmapMapResponse' or tool output schema\n"
+    },
+    {
+      "name": "empty authoritative fields",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_EMPTY_AUTHORITATIVE_KEY_FIELDS: Authoritative fact 'roadmap_progress' must declare a non-empty keyFields array of non-empty strings\n"
+    },
+    {
+      "name": "omitted roadmap fact",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_FACTS_COUNT_MISMATCH: authoritative_facts_sources count (6) does not match summary count (7)\n"
+    },
+    {
+      "name": "wrong receiver for same method",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'currentMap' for 'GET /api/roadmaps/current/map' does not return from service 'RoadmapQueryService.currentMapIfPresent': ERR_UNSUPPORTED_EXPRESSION: Return expression is not a direct service call or valid local variable: 'unrelatedService.currentMap(user.id())'\n"
+    },
+    {
+      "name": "generic get bypasses expected delegation",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'currentMap' for 'GET /api/roadmaps/current/map' does not return from service 'RoadmapQueryService.currentMapIfPresent': ERR_UNSUPPORTED_EXPRESSION: Return expression is not a direct service call or valid local variable: 'unrelatedService.get(user.id())'\n"
+    },
+    {
+      "name": "ignored serialized metric field",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH: Authoritative fact field 'completedRequiredNodes' in metric 'roadmap_progress' does not exist in return DTO 'RoadmapMapResponse' of endpoint 'GET /api/roadmaps/current/map'\n"
+    },
+    {
+      "name": "renamed serialized metric field",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH: Authoritative fact field 'completedRequiredNodes' in metric 'roadmap_progress' does not exist in return DTO 'RoadmapMapResponse' of endpoint 'GET /api/roadmaps/current/map'\n"
+    }
+  ]
+}

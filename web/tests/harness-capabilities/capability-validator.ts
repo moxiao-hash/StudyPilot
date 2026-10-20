@@ -1,3 +1,5 @@
+import { validateFactorySource } from '../../../scripts/harness/capability-consumer-factory-source.mjs';
+
 /**
  * Capability Manifest Consumer Validation Engine (ZCode H02)
  *
@@ -716,16 +718,15 @@ function verifyDtoFactorySource(
     if (nodeMods) {
       const proc = (globalThis as any).process;
       const cwd = proc?.cwd?.() || '';
-      const dirs = [
-        options?.backendJavaDir,
+      const dirs = options?.backendJavaDir ? [options.backendJavaDir] : [
         nodeMods.path.resolve(cwd, 'backend/src/main/java'),
         nodeMods.path.resolve(cwd, '../backend/src/main/java')
-      ].filter(Boolean);
+      ];
 
       for (const d of dirs) {
         if (nodeMods.fs.existsSync(d)) {
           const files = findJavaFilesInDir(nodeMods.fs, nodeMods.path, d, (n: string) => n === `${dtoClass}.java`);
-          if (files.length > 0) {
+          if (files.length === 1) {
             try {
               dtoSource = nodeMods.fs.readFileSync(files[0], 'utf8');
               break;
@@ -745,67 +746,7 @@ function verifyDtoFactorySource(
     };
   }
 
-  // Match static method declaration: static RetType methodName(Params) { body }
-  const methodRegex = new RegExp(
-    `(?:public\\s+)?static\\s+(?:[A-Za-z0-9_<>\\[\\],\\s]+)\\s+${methodName}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?\\n\\s*\\})`,
-    'm'
-  );
-  const match = dtoSource.match(methodRegex);
-  if (!match) {
-    return {
-      ok: false,
-      reason: `ERR_NONEXISTENT_FACTORY_METHOD: Referenced factory method '${methodName}' does not exist in DTO class '${dtoClass}'`
-    };
-  }
-
-  const rawParams = match[1].trim();
-  const methodBody = match[2];
-
-  if (!rawParams) {
-    return {
-      ok: false,
-      reason: `ERR_UNPROVEN_FACTORY_METHOD: Factory method '${dtoClass}.${methodName}' does not accept source parameter`
-    };
-  }
-
-  // Extract parameter names
-  const paramNames = rawParams
-    .split(',')
-    .map((p) => p.trim().split(/\s+/).pop())
-    .filter((p): p is string => Boolean(p));
-
-  // Check if body constructs the DTO: return new DtoClass(...)
-  const constructRegex = new RegExp(`\\breturn\\s+new\\s+${dtoClass}\\s*\\(([\\s\\S]*?)\\);`);
-  const constructMatch = methodBody.match(constructRegex);
-
-  if (!constructMatch) {
-    if (/\breturn\s+null\b/.test(methodBody)) {
-      return {
-        ok: false,
-        reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' returns null instead of constructing DTO`
-      };
-    }
-    return {
-      ok: false,
-      reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' does not construct '${dtoClass}' instance from source parameter`
-    };
-  }
-
-  const ctorArgs = constructMatch[1];
-  // Verify that constructor arguments reference the source parameter(s)
-  const hasParamRef = paramNames.some((pName) => {
-    const pRegex = new RegExp(`\\b${pName}\\b`);
-    return pRegex.test(ctorArgs);
-  });
-
-  if (!hasParamRef) {
-    return {
-      ok: false,
-      reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' does not map fields from source parameter`
-    };
-  }
-
-  return { ok: true };
+  return validateFactorySource(dtoClass, methodName, dtoSource);
 }
 
 function isValidTransformChain(

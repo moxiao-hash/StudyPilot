@@ -594,4 +594,53 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       expect(result.ok).toBe(true);
     });
   });
+
+  describe('7. 工厂方法完整来源证明 (Round13)', () => {
+    const controller = 'return taskService.list(user.id(), date).stream().map(LearningTaskResponse::from).toList();';
+    const factory = (body: string) => `public record LearningTaskResponse(String id, String title) {
+      public static LearningTaskResponse from(LearningTaskEntity entity) { ${body} }
+    }`;
+    const construct = 'return new LearningTaskResponse(entity.getId(), entity.getTitle());';
+    const check = (source: string) => verifyReturnDelegation(controller, ['taskService'], ['list'], {
+      dtoSources: { LearningTaskResponse: source }
+    });
+
+    it('RED：注释内的构造返回不能证明实际 return null', () => {
+      expect(check(factory(`/* ${construct} */\nreturn null;`)).ok).toBe(false);
+    });
+
+    it('RED：存在条件 null 路径时不能用后续构造返回证明整体', () => {
+      expect(check(factory(`if (System.nanoTime() > 0) return null;\n${construct}`)).ok).toBe(false);
+    });
+
+    it.each([
+      ['重赋值', `entity = other; ${construct}`],
+      ['包装', `return wrap(new LearningTaskResponse(entity.getId(), entity.getTitle()));`],
+      ['多返回', `if (flag) { ${construct} } ${construct}`],
+      ['字段常量', 'return new LearningTaskResponse(entity.getId(), "entity.getTitle()");'],
+      ['字段错位', 'return new LearningTaskResponse(entity.getTitle(), entity.getId());'],
+      ['参数副作用', 'return new LearningTaskResponse(entity.getId(), entity.getTitle(arg = null));'],
+      ['字符串伪造方法', 'String s = "return new LearningTaskResponse(entity.getId(), entity.getTitle());"; return null;'],
+      ['后续方法不能充当工厂体', 'return null; } public static LearningTaskResponse other(LearningTaskEntity entity) { ' + construct],
+    ])('拒绝无法证明的工厂结构：%s', (_name, body) => {
+      expect(check(factory(body)).ok).toBe(false);
+    });
+
+    it('合法：完整单行方法体、注释、重命名参数与逐字段 getter 映射', () => {
+      const source = factory(`/* } return null; */ ${construct}`).replaceAll('entity', 'source');
+      expect(check(source).ok).toBe(true);
+    });
+
+    it('合法：源 record 的同名 accessor 映射', () => {
+      expect(check(factory('return new LearningTaskResponse(entity.id(), entity.title());')).ok).toBe(true);
+    });
+
+    it.each(['\r', '\n', '\r\n'])('行注释在 Java 行终止符 %j 后不能隐藏分支', (newline) => {
+      expect(check(factory(`// comment${newline}if (entity == null) return null;\n${construct}`)).ok).toBe(false);
+    });
+
+    it('字符串内的注释符不能吞掉实际执行分支', () => {
+      expect(check(factory(`String s = "/*"; return null; // */\n${construct}`)).ok).toBe(false);
+    });
+  });
 });

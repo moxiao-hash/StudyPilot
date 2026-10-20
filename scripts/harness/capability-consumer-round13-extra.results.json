@@ -1,0 +1,46 @@
+{
+  "head": "2ca29e783a57fad37fdec1c91187aa136f583fa2",
+  "source_mutations": "isolated disposable Java copies only, no production files modified",
+  "results": [
+    {
+      "name": "current exact-source baseline",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "class-level ignored metric",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH: Authoritative fact field 'completedRequiredNodes' in metric 'roadmap_progress' does not exist in return DTO 'RoadmapMapResponse' of endpoint 'GET /api/roadmaps/current/map'\n"
+    },
+    {
+      "name": "class-level snake case wire names",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_AUTHORITATIVE_ENDPOINT_DTO_FIELDS_MISMATCH: Authoritative fact field 'completedRequiredNodes' in metric 'roadmap_progress' does not exist in return DTO 'RoadmapMapResponse' of endpoint 'GET /api/roadmaps/current/map'\n"
+    },
+    {
+      "name": "commented delegation is not execution",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'currentMap' for 'GET /api/roadmaps/current/map' does not return from service 'RoadmapQueryService.currentMapIfPresent': ERR_RETURN_LITERAL_NULL: Return expression is literal null\n"
+    },
+    {
+      "name": "unused call with discarded result is not fact source",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'currentMap' for 'GET /api/roadmaps/current/map' does not return from service 'RoadmapQueryService.currentMapIfPresent': ERR_RETURN_LITERAL_NULL: Return expression is literal null\n"
+    }
+  ]
+}
