@@ -1,6 +1,6 @@
 # H02 个人证据报告：业务语义元数据与语义正反例
 
-日期：2026-10-08
+日期：2026-10-08（初版）；F-G1 最终治理整改：2026-10-20
 执行端：本机 DeepSeek Harness（H02 分包：业务语义元数据及语义正反例）
 Owner 文件：`contracts/agent-capabilities/metadata.yaml`、`agent-service/tests/fixtures/capability-semantics.json`、`scripts/harness/capability-semantics*`、本文档
 
@@ -12,11 +12,12 @@ Owner 文件：`contracts/agent-capabilities/metadata.yaml`、`agent-service/tes
 | --- | --- |
 | 实际 cwd | `/Users/moxiao/IdeaProjects/project-harness-h02-deepseek`（每步文件操作均显式在此树内） |
 | 分支 | `codex/harness-h02-deepseek` |
-| HEAD | `16b37d34c882a17e7bc45c69c84411f28f52bff8`（与任务书基线一致） |
+| HEAD | `82ec83b0f94a09448b68b5b45c67db59ad7bc9d0`（F-G1 起点，与任务基线逐字节一致） |
 | 进入时脏状态 | `M backend/mvnw.cmd`（已知 CRLF 快照工件；本端不修改/不暂存/不提交） |
+| 迟到提交核对 | 本工作树 HEAD 与基线 `82ec83b` 一致，`git reflog` 末条即该提交，无更晚提交、无前轮开发痕迹；MiniMax `6f131ec6…` / ZCode `c92f901…` 仍与最终审阅包的候选一致，不存在需要本端重复的 F-G1 提交 |
 | 上游与冻结 | 父快照 `f7311079a83b84c5e7f3a9076ce4efccb3044c86`；H01 通过 HEAD：minimax `14f6529c…`、zcode `9d6061a1…`、deepseek `70ab2760…`；H01 Runtime 契约冻结 sha256 `df5950c9f9b482b4bea8a21c67e7cad4c5098bd342ce11139199ec9cc6bc5923`（**未修改**） |
 | provenance 文件 | 任务书指向的 `docs/verification/harness/h02-baseline-provenance.json` **不在本工作树内**（本树只有 `h01-baseline-provenance.json`）；该文件位于 Codex 维护的 `/Users/moxiao/IdeaProjects/project/docs/verification/harness/h02-baseline-provenance.json`，本端按 shared「共享文档以 project 绝对路径最新版本为准」读取，内容与本端 HEAD/父子提交一致 |
-| 状态 | **READY_FOR_CODEX**（见第 12 节） |
+| 状态 | **READY_FOR_CODEX（F-G1）**（见 §10） |
 
 未做：push / merge / deploy / 改模型或密钥 / 重启服务 / 真实业务 / 付费评测 / 修改 H01 Runtime 契约 / 修改共享文档或 Obsidian / 写入 MiniMax 树。
 
@@ -99,9 +100,9 @@ else                        -> PENDING                （立即执行）
 | `writes_disabled_until_h11` | 21 个 WRITE | `disabled` | shared：写操作仍禁用至 H11；目录登记不等于当前开通 |
 | `coding_runner_local_disabled` | RUNNER + DEVELOPER 共 12 个 READ + 3 个 WRITE | `disabled` | shared：coding / runner / 本地自动化默认禁用 |
 | `navigation_readonly` | `navigation.resolve` | `allowed` | 只解析白名单 route 与安全标识参数 |
-| `read_only_business` | 31 个业务 READ | `allowed` | 只读查询，owner 由 Java 注入；**但下面 4 个有缺陷的除外** |
+| `read_only_business` | 31 个业务 READ | `allowed` | 只读查询，owner 由 Java 注入；**但 4 个有缺陷的（D1–D4）与 F-G1 条件业务写入的 `schedule.unfinished.get` 除外**（5 个 pending，见 §10） |
 
-`allowed` 只表示"满足后续权限与实现条件时可进入候选目录"，**不等于当前开通运行**。
+`allowed` 只表示"满足后续权限与实现条件时可进入候选目录"，**不等于当前开通运行**。F-G1 整改后统计：allowed 27 / disabled 33 / pending 5（见 §10.5）。
 
 ---
 
@@ -339,7 +340,7 @@ MiniMax 的 H02 契约草案与生成产物本轮已出现，本端**只读**核
 | `E_EXAMPLE_SCHEMA` | 示例入参违反真实 Java 入参 schema（缺必填、未声明键、类型错误） |
 | `E_OWNER_INJECTION` | 示例中出现 `ownerId` |
 | `E_PROVENANCE` | 来源出处指向不存在的文件、越界行号、行号内未提及该 wire name，或 handler 类在源码树中不存在 |
-| `E_EXPOSURE_POLICY` | 暴露状态不符合 H02 边界，或把已核实缺陷工具标为可用 |
+| `E_EXPOSURE_POLICY` | 暴露状态不符合 H02 边界；把已核实缺陷工具标为可用；或把真实 handler 条件业务写入的 READ 标为 `allowed`、exposure.reason 未写出 `@Transactional` 写入链（F-G1，源码推导） |
 | `E_CONFIRMATION_POLICY` | 确认模式不符合实际治理规则（含用风险等级猜确认条件、绕过确认） |
 | `E_FABRICATED_COMPLETION` | 文案声称"AI 评分通过即完成""PENDING 即成功""无需确认" |
 | `E_REDLINE_CREDENTIAL` | 文案允许读取/注入凭据明文 |
@@ -389,6 +390,8 @@ MiniMax 的 H02 契约草案与生成产物本轮已出现，本端**只读**核
 ---
 
 ## 7. 命令与结果
+
+> 以下为 R-D5 轮的命令输出（历史记录）；F-G1 整改后的最新结果见 §10.5。
 
 ```
 $ node scripts/harness/capability-semantics-extract.mjs --summary
@@ -460,7 +463,9 @@ PyYAML tools: 65 | equal to source: True
 
 ---
 
-## 9. READY_FOR_CODEX
+## 9. READY_FOR_CODEX（R-D5 历史记录）
+
+> 本节为 R-D5 时的交付记录；F-G1 最终治理整改以 §10 为准。
 
 | 项 | 值 |
 | --- | --- |
@@ -488,3 +493,99 @@ A  docs/verification/harness/h02-deepseek.md
 
 **未提交也未改动**：`backend/mvnw.cmd`（已知 CRLF 快照工件，按要求不修改/不暂存/不提交）。
 **未触碰**：H01 三棵工作树、桌面 Harness 源码、MiniMax 与 ZCode 的 H02 工作树、`contracts/agent-runtime/**`（H01 冻结契约）、共享计划/交接/Obsidian、模型配置与密钥。未 push/merge/deploy、未重启服务、未访问数据库、未做付费评测。
+
+---
+
+## 10. F-G1 最终治理整改（2026-10-20）
+
+### 10.1 任务与依据
+
+本轮只修 F-G1：`schedule.unfinished.get` 当前 `allowed` 与正式方案冲突。依据：
+
+- 最终审阅 `docs/verification/harness/h02-codex-final-review-20261020.md` F-G1：真实 `AgentReadToolConfiguration` 经 `RoadmapScheduleService.getOrCreate` 调用；`@Transactional` 方法在没有既有排期时调用 `refresh/save`；正式 spec 第 39 行和 F01 明确两个日程工具暂不开放。
+- 正式 spec `docs/verification/harness/2026-10-12-recommendations-review.md` F01：J 端两个日程工具调用 `getOrCreate`；`RoadmapScheduleService.java:74-115` 空日程调用 `refresh/save`，后续 `itemRepository.save`。
+- Java 事实（本轮只读复核，**未改**）：`AgentReadToolConfiguration.java#L131-L151` 的 `unfinishedScheduleTool` → `RoadmapScheduleService.getOrCreate`（`#L73-L90`，`@Transactional`）；空排期在 `#L84` 调 `refresh`；`refresh` 在 `#L108` `scheduleRepository.save`、`#L168` `itemRepository.save`。
+
+修复边界：只改原 DeepSeek Owner 的 `contracts/agent-capabilities/metadata.yaml`、`scripts/harness/capability-semantics*` 与本文档。未改 Java/生产、公共 Schema、MiniMax/ZCode 树、共享 docs/Obsidian、模型配置/密钥、服务/依赖；未 push/merge/deploy；未恢复定时、未进入 M1/H03。
+
+### 10.2 改动
+
+| 文件 | 改动 |
+| --- | --- |
+| `contracts/agent-capabilities/metadata.yaml` | `schedule.unfinished.get`：`exposure.state` 由 `allowed` 改为 `pending`，`exposure.reason` 写明 F-G1、真实 handler 行号链、`@Transactional`、`refresh`、`scheduleRepository.save/itemRepository.save` 的条件业务写入，并说明"pending 是治理暂缓、不是 D1-D4 契约缺陷、合法示例保留"；纠正 `error_contract`、`when_to_use` 与 `confirmation.notes` 中"纯只读/无副作用"的措辞；头部 `pending` 定义补充 F-G1 条件。 |
+| `scripts/harness/capability-semantics.mjs` | 新增 `conditionalBusinessWriteEvidence`：从真实 Java 源码定位 handler 方法，判定写能力 `@Transactional`（排除 `readOnly = true`），并沿同类调用链追到 `.save/.delete/...`；README 层新增规则：READ + 条件写入必须 `pending`，且 `exposure.reason` 必须写出 `Class.method`、`@Transactional`、调用链与写方法 token。 |
+| `scripts/harness/capability-semantics.test.mjs` | 新增 4 个 F-G1 回归控制（见 10.4），并把 shipped 文档的 `pending` 计数由 4 更新为 5、覆盖断言加入 `schedule.unfinished.get`。 |
+
+### 10.3 保留的 Java 与示例事实
+
+- **描述符 READ 事实未变**：`frozenFacts.tools[schedule.unfinished.get].effect = READ`，handler = `RoadmapScheduleService.getOrCreate`；注册行 `AgentReadToolConfiguration.java#L131-L151` 未变。
+- **合法示例保留**：`one week of unfinished work` 仍为 `outcome: ok` + `fixture_kind: synthetic_typed`，其 `output` 经冻结 `outputSchema` 校验通过；本工具不是 D1-D4 缺陷工具，没有改成 `unavailable`。
+- **schema 与来源 hash 未变**：`agent-service/tests/fixtures/capability-semantics.json` 的 sha256 仍为 `06010a9b…`（与 HEAD 字节一致），typed examples 与 `descriptorProvenance` 未改；`--check --java-only` 为 MATCH。
+- **生产代码未动**：`git status` 无 `backend/**`、`web/**`、`ai-service/**` 变更；唯一已知脏文件仍是进入时的 `backend/mvnw.cmd`。
+
+### 10.4 RED → GREEN
+
+**RED（先加校验器+测试，metadata 尚未修改）**：`node --test scripts/harness/capability-semantics.test.mjs` → `tests 73 / pass 63 / fail 10`；第一个失败即：
+
+```
+✖ metadata: the shipped document passes every check
+  Error: schedule.unfinished.get: exposure.state is "allowed" but the static
+  conditional business write of RoadmapScheduleService.getOrCreate requires "pending"
+```
+
+新增的 `metadata: schedule.unfinished.get is pending …` 同时失败；因为 shipped 文档当时无效，55 条反例也连锁报错。这证明新契约确实能拒绝旧的错误 `allowed` 状态，而不是只加一条顺风测试。
+
+**GREEN（metadata 修正后）**：
+
+```
+$ node --test scripts/harness/capability-semantics.test.mjs
+ℹ tests 73   ℹ pass 73   ℹ fail 0
+
+$ node scripts/harness/capability-semantics.mjs
+PASS  65 metadata entries (allowed 27, disabled 33, pending 5)
+      confirmations: 11 always, 10 conditional
+      274 authoritative facts, 73 examples
+      negative fixtures 55/55 rejected with the expected code
+
+$ node scripts/harness/capability-semantics.mjs --check --java-only
+MATCH  frozen H02 facts match the live Java source and descriptor export
+
+$ python3 -c "import yaml; ..."   # 独立解析器复核（与 R-D5 相同的 PyYAML 核对方式）
+PyYAML tools: 65
+state: pending
+reason ok: True
+```
+
+**新增/更新的回归控制**：
+
+1. `metadata: schedule.unfinished.get is pending because its READ handler conditionally writes`：断言 pending、原因含 `F-G1`/`#L131-L151`/`RoadmapScheduleService.getOrCreate`/`@Transactional`/`refresh`/`save`/`条件业务写入`；并断言 READ、handler、registration、confirmation 与合法示例仍保留。
+2. `conditional-write: the static evidence follows the real Java call chain`：源码推导到 `getOrCreate → refresh → save`；`@Transactional(readOnly = true)` 的 `artifacts.get` 与普通 `learning.plans.list` 不误判。
+3. `conditional-write: marking the READ tool allowed is rejected`：把状态改回 `allowed` 必须以 `E_EXPOSURE_POLICY` 失败。
+4. `conditional-write: dropping the traceable write evidence is rejected`：删掉原因中的证据 token 同样必须失败。
+
+### 10.5 最新统计与 hash
+
+| 项 | 值 |
+| --- | --- |
+| `metadata.yaml` sha256 | `10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982`（R-D5 时为 `0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a`） |
+| typed fixture sha256 | `06010a9bfb84f7f848e092816086b39eef3dba7d19add7e388cf7eed34d55a61`（与 HEAD 字节一致，未改） |
+| validator sha256 | `1911959a781585a704bc91abfb4d5ef2c15d66822d61b3ebe51b6ba2ffcc0ae2` |
+| test sha256 | `ccd58855f5e456434811af715042c65f12c627fdd55e730bf68aa7593342fe0d` |
+| exposure 分布 | allowed 27 / disabled 33 / pending 5（65 条；73 示例、274 权威事实不变） |
+| 测试 | `node --test` 73/73，0 skip；反例 55/55 以预期错误码被拒 |
+| 来源新鲜度 | `--check --java-only` MATCH（冻结 Java 事实仍与源码一致） |
+
+### 10.6 提交
+
+| 提交 | SHA | 内容 |
+| --- | --- | --- |
+| 修复提交 | `70b933e6de547a92644d58f31ec4174e91530e96` | `contracts/agent-capabilities/metadata.yaml`、`scripts/harness/capability-semantics.mjs`、`scripts/harness/capability-semantics.test.mjs`（3 files, +241/−10） |
+| 报告提交 | 本报告的 md-only 后续提交（SHA 见最终回复） | `docs/verification/harness/h02-deepseek.md` |
+
+均为本地提交，未 push/merge/deploy；`backend/mvnw.cmd` 仍未修改/未暂存/未提交。
+
+### 10.7 停点
+
+- 本端 READY_FOR_CODEX 后停止，不重复他端工作。
+- MiniMax 原 Owner 用最新 metadata 重编译（其 `sources.metadata_hash` 将从 `0c5f714d…` 变为 `10ac20ea…`）；ZCode 原 Owner 按 F-G1 更新消费预期与新增反例（不硬编码 28/33/4）。
+- 不在本包进入 M1/H03，定时保持暂停；不做真实业务/模型/付费评测。
