@@ -536,5 +536,62 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       expect(result.ok).toBe(false);
       expect(result.reason).toContain('ERR_VARIABLE_OVERWRITTEN');
     });
+
+    it('RED反例6：流式 map 转换引用不存在的工厂方法 (LearningTaskResponse::of)，必须严格拒绝', () => {
+      const body = 'return taskService.list(user.id(), date).stream().map(LearningTaskResponse::of).toList();';
+      const result = verifyReturnDelegation(body, ['taskService'], ['list']);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_NONEXISTENT_FACTORY_METHOD');
+    });
+
+    it('RED反例7：流式 map 转换引用的工厂方法丢弃实体并返回 null (LearningTaskResponse.from 内部 return null)，必须严格拒绝', () => {
+      const body = 'return taskService.list(user.id(), date).stream().map(LearningTaskResponse::from).toList();';
+      const mutatedDtoSource = `
+        package com.moxiao.studypilot.learning.api;
+        public record LearningTaskResponse(String id) {
+            public static LearningTaskResponse from(LearningTaskEntity entity) {
+                return null;
+            }
+        }
+      `;
+      const result = verifyReturnDelegation(body, ['taskService'], ['list'], {
+        dtoSources: { LearningTaskResponse: mutatedDtoSource }
+      });
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_FACTORY_DISCARDS_SOURCE');
+    });
+
+    it('RED反例8：流式 map 转换引用的工厂方法构造参数未引用实体入参，必须严格拒绝', () => {
+      const body = 'return taskService.list(user.id(), date).stream().map(LearningTaskResponse::from).toList();';
+      const unmappedDtoSource = `
+        package com.moxiao.studypilot.learning.api;
+        public record LearningTaskResponse(String id) {
+            public static LearningTaskResponse from(LearningTaskEntity entity) {
+                return new LearningTaskResponse("static-id-literal");
+            }
+        }
+      `;
+      const result = verifyReturnDelegation(body, ['taskService'], ['list'], {
+        dtoSources: { LearningTaskResponse: unmappedDtoSource }
+      });
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('ERR_FACTORY_DISCARDS_SOURCE');
+    });
+
+    it('合法工厂方法控制：经真实 DTO 且构造器有效映射入参实体的工厂方法，校验通过', () => {
+      const body = 'return taskService.list(user.id(), date).stream().map(LearningTaskResponse::from).toList();';
+      const genuineDtoSource = `
+        package com.moxiao.studypilot.learning.api;
+        public record LearningTaskResponse(String id) {
+            public static LearningTaskResponse from(LearningTaskEntity entity) {
+                return new LearningTaskResponse(entity.getId());
+            }
+        }
+      `;
+      const result = verifyReturnDelegation(body, ['taskService'], ['list'], {
+        dtoSources: { LearningTaskResponse: genuineDtoSource }
+      });
+      expect(result.ok).toBe(true);
+    });
   });
 });

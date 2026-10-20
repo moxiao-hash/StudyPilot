@@ -662,7 +662,156 @@ function extractCallAndRest(
   return { callPart, rest };
 }
 
-function isValidTransformChain(rest: string): { ok: boolean; reason?: string } {
+export interface DelegationVerifyOptions {
+  backendJavaDir?: string;
+  dtoSources?: Record<string, string>;
+}
+
+function getNodeModules(): { fs: any; path: any } | null {
+  try {
+    const proc = (globalThis as any).process;
+    if (proc && proc.versions && proc.versions.node) {
+      const req = (globalThis as any).require || (typeof eval !== 'undefined' ? eval('require') : null);
+      if (typeof req === 'function') {
+        return { fs: req('fs'), path: req('path') };
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return null;
+}
+
+function findJavaFilesInDir(fs: any, path: any, dir: string, filter: (name: string) => boolean): string[] {
+  let results: string[] = [];
+  if (!fs.existsSync(dir)) return results;
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        results = results.concat(findJavaFilesInDir(fs, path, full, filter));
+      } else if (filter(entry.name)) {
+        results.push(full);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return results;
+}
+
+function verifyDtoFactorySource(
+  dtoClass: string,
+  methodName: string,
+  options?: DelegationVerifyOptions
+): { ok: boolean; reason?: string } {
+  let dtoSource: string | null = null;
+
+  // 1. Check if provided directly in dtoSources option
+  if (options?.dtoSources && options.dtoSources[dtoClass]) {
+    dtoSource = options.dtoSources[dtoClass];
+  } else {
+    // 2. Try to read from filesystem if in Node/Vitest
+    const nodeMods = getNodeModules();
+    if (nodeMods) {
+      const proc = (globalThis as any).process;
+      const cwd = proc?.cwd?.() || '';
+      const dirs = [
+        options?.backendJavaDir,
+        nodeMods.path.resolve(cwd, 'backend/src/main/java'),
+        nodeMods.path.resolve(cwd, '../backend/src/main/java')
+      ].filter(Boolean);
+
+      for (const d of dirs) {
+        if (nodeMods.fs.existsSync(d)) {
+          const files = findJavaFilesInDir(nodeMods.fs, nodeMods.path, d, (n: string) => n === `${dtoClass}.java`);
+          if (files.length > 0) {
+            try {
+              dtoSource = nodeMods.fs.readFileSync(files[0], 'utf8');
+              break;
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (dtoSource === null) {
+    return {
+      ok: false,
+      reason: `ERR_UNPROVEN_DTO_CLASS: Referenced DTO class '${dtoClass}' does not exist or source could not be loaded`
+    };
+  }
+
+  // Match static method declaration: static RetType methodName(Params) { body }
+  const methodRegex = new RegExp(
+    `(?:public\\s+)?static\\s+(?:[A-Za-z0-9_<>\\[\\],\\s]+)\\s+${methodName}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?\\n\\s*\\})`,
+    'm'
+  );
+  const match = dtoSource.match(methodRegex);
+  if (!match) {
+    return {
+      ok: false,
+      reason: `ERR_NONEXISTENT_FACTORY_METHOD: Referenced factory method '${methodName}' does not exist in DTO class '${dtoClass}'`
+    };
+  }
+
+  const rawParams = match[1].trim();
+  const methodBody = match[2];
+
+  if (!rawParams) {
+    return {
+      ok: false,
+      reason: `ERR_UNPROVEN_FACTORY_METHOD: Factory method '${dtoClass}.${methodName}' does not accept source parameter`
+    };
+  }
+
+  // Extract parameter names
+  const paramNames = rawParams
+    .split(',')
+    .map((p) => p.trim().split(/\s+/).pop())
+    .filter((p): p is string => Boolean(p));
+
+  // Check if body constructs the DTO: return new DtoClass(...)
+  const constructRegex = new RegExp(`\\breturn\\s+new\\s+${dtoClass}\\s*\\(([\\s\\S]*?)\\);`);
+  const constructMatch = methodBody.match(constructRegex);
+
+  if (!constructMatch) {
+    if (/\breturn\s+null\b/.test(methodBody)) {
+      return {
+        ok: false,
+        reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' returns null instead of constructing DTO`
+      };
+    }
+    return {
+      ok: false,
+      reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' does not construct '${dtoClass}' instance from source parameter`
+    };
+  }
+
+  const ctorArgs = constructMatch[1];
+  // Verify that constructor arguments reference the source parameter(s)
+  const hasParamRef = paramNames.some((pName) => {
+    const pRegex = new RegExp(`\\b${pName}\\b`);
+    return pRegex.test(ctorArgs);
+  });
+
+  if (!hasParamRef) {
+    return {
+      ok: false,
+      reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' does not map fields from source parameter`
+    };
+  }
+
+  return { ok: true };
+}
+
+function isValidTransformChain(
+  rest: string,
+  options?: DelegationVerifyOptions
+): { ok: boolean; reason?: string } {
   if (!rest) return { ok: true };
   // Bounded supported transforms on service call results:
   // e.g. .stream().map(...).toList() or .stream().map(...).collect(Collectors.toList())
@@ -685,14 +834,22 @@ function isValidTransformChain(rest: string): { ok: boolean; reason?: string } {
 
   const mapArg = stripOuterParentheses(rest.slice(openIndex + 1, i - 1).trim());
 
-  // Strict check on mapArg: Must be an approved DTO method reference, e.g. TargetDto::from or TargetDto::of
+  // Strict check on mapArg: Must be an approved DTO method reference, e.g. TargetDto::from
   // Lambdas, expressions returning null, casts, or arbitrary functions are rejected fail-closed.
-  const methodRefMatch = mapArg.match(/^([A-Z][A-Za-z0-9_]*)::(from|of)$/);
+  const methodRefMatch = mapArg.match(/^([A-Z][A-Za-z0-9_]*)::([A-Za-z0-9_]+)$/);
   if (!methodRefMatch) {
     return {
       ok: false,
       reason: `ERR_UNSUPPORTED_MAP_TRANSFORM: Stream map transform is not an approved DTO factory method reference: '${mapArg}'`
     };
+  }
+
+  const dtoClass = methodRefMatch[1];
+  const dtoMethod = methodRefMatch[2];
+
+  const factoryCheck = verifyDtoFactorySource(dtoClass, dtoMethod, options);
+  if (!factoryCheck.ok) {
+    return factoryCheck;
   }
 
   const afterMap = rest.slice(i).trim();
@@ -712,7 +869,8 @@ function isValidTransformChain(rest: string): { ok: boolean; reason?: string } {
 function checkDirectCall(
   expr: string,
   receiverVars: string[],
-  targetMethods: string[]
+  targetMethods: string[],
+  options?: DelegationVerifyOptions
 ): { ok: boolean; reason?: string } {
   const unwrapped = stripOuterParentheses(expr);
   let lastTransformError: string | undefined;
@@ -721,7 +879,7 @@ function checkDirectCall(
     for (const tMethod of targetMethods) {
       const extracted = extractCallAndRest(unwrapped, rVar, tMethod);
       if (extracted) {
-        const transformCheck = isValidTransformChain(extracted.rest);
+        const transformCheck = isValidTransformChain(extracted.rest, options);
         if (transformCheck.ok) {
           return { ok: true };
         } else {
@@ -739,7 +897,8 @@ function checkDirectCall(
 export function verifyReturnDelegation(
   cleanBody: string,
   receiverVars: string[],
-  targetMethods: string[]
+  targetMethods: string[],
+  options?: DelegationVerifyOptions
 ): { ok: boolean; reason?: string } {
   // Strip comments and replace string literals with empty placeholders
   const stripped = cleanBody.replace(
@@ -787,7 +946,7 @@ export function verifyReturnDelegation(
   }
 
   // Check Pattern 1: Direct return of service call or approved transform
-  const directCheck = checkDirectCall(expr, receiverVars, targetMethods);
+  const directCheck = checkDirectCall(expr, receiverVars, targetMethods, options);
   if (directCheck.ok) {
     return { ok: true };
   }
@@ -838,7 +997,7 @@ export function verifyReturnDelegation(
 
       if (declMatch && matches.length === 1 && !initializedFromCall) {
         const rhs = stripOuterParentheses(declMatch[1].trim());
-        const rhsCallCheck = checkDirectCall(rhs, receiverVars, targetMethods);
+        const rhsCallCheck = checkDirectCall(rhs, receiverVars, targetMethods, options);
         if (rhsCallCheck.ok) {
           initializedFromCall = true;
         } else {

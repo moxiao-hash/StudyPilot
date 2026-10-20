@@ -1,15 +1,15 @@
-# H02 验证证据：前端业务能力覆盖、跨端消费与真实性防线 (ZCode) — Round 11
+# H02 验证证据：前端业务能力覆盖、跨端消费与真实性防线 (ZCode) — Round 12
 
 - **执行 Agent**：ZCode
 - **驱动模型标签**：`f535ffb7-ab30-473f-bf6a-477b0323d8a8/gemini-3.8-flash-high`（真实 Provider Model ID：未知）
 - **测试等级**：`[OFFLINE_BASELINE]` / `[STRUCTURAL_AUDIT]` / `[BEHAVIORAL_NEGATIVE_TESTS]` / `[CROSS_CONTRACT_VALIDATION]`
-- **执行时间**：2026-10-18 (Asia/Shanghai)
+- **执行时间**：2026-10-20 (Asia/Shanghai)
 - **工作树路径**：`/Users/moxiao/IdeaProjects/project-harness-h02-zcode`
 - **关联分支**：`codex/harness-h02-zcode`
-- **共同基线 HEAD**：`d62c31808aeb82284f9a2aff870593afa20d7ea5`（Round 11 审查起点：`d62c31808aeb82284f9a2aff870593afa20d7ea5`）
-- **审查结论整改**：`CHANGES_REQUESTED`（第十一轮定向整改闭环：针对 R-Z16 剩余的两项绕过漏洞——任意 stream map 返回 typed null 丢弃事实、括号内 `(result = null)` 嵌套赋值绕过覆盖检查——实现明确支持的实际 DTO 映射及全表达式嵌套赋值识别，未知转换和无法证明的语法严格 fail-closed 拦截）
+- **共同基线 HEAD**：`224b10b6b1f170eb92fc6708202a84becd3ca8c2`（Round 12 审查起点：`224b10b6b1f170eb92fc6708202a84becd3ca8c2`）
+- **审查结论整改**：`CHANGES_REQUESTED`（第十二轮定向整改闭环：针对 R-Z16 DTO 工厂方法来源真实性漏洞——不存在的工厂方法引用如 `LearningTaskResponse::of`、以及真实工厂方法体内部返回 null 丢弃事实如 `LearningTaskResponse.from` 内部 `return null;`——在有限语法模式下核实目标 DTO 源码中工厂方法的真实存在性、入参有效性及构造器字段映射来源，未知或无法静态证明的工厂方法一律非零失败并准确定位）
 - **所有权边界**：独占 `docs/verification/harness/h02-zcode.md`、`docs/verification/harness/h02-business-coverage.json`、`scripts/harness/capability-consumer*`、`web/tests/harness-capabilities/**`；未实现 UI、未修改生产路由或生产 Web 代码，未触碰公共 Schema/metadata/编译器，未合并 `main`，未写 Obsidian/索引/全局偏好（由 Codex 归档），未启动 Task H03 / M1。
-- **交付状态**：**READY_FOR_CODEX ROUND11**（等待 Codex 第十一轮独立技术验收）
+- **交付状态**：**READY_FOR_CODEX ROUND12**（等待 Codex 第十二轮独立技术验收）
 
 ---
 
@@ -18,8 +18,8 @@
 1. **实际 Workspace / cwd / Branch**：
    - 实际工作树目录：`/Users/moxiao/IdeaProjects/project-harness-h02-zcode`
    - Git 分支：`codex/harness-h02-zcode`
-   - 起始基线提交：`d62c31808aeb82284f9a2aff870593afa20d7ea5`
-   - 前序审查提交：`d62c31808aeb82284f9a2aff870593afa20d7ea5`
+   - 起始基线提交：`224b10b6b1f170eb92fc6708202a84becd3ca8c2`
+   - 前序审查提交：`224b10b6b1f170eb92fc6708202a84becd3ca8c2`
    - 工作树可访问性：完全可读可写，已通过独立命令测试。
    - 原 Task 33 工作树（`/Users/moxiao/IdeaProjects/project-zcode-task-33`）保持原样，零修改。
 2. **基线来源溯源 (`h02-baseline-provenance.json`)**：
@@ -38,38 +38,39 @@
 
 ---
 
-## 2. 第十一轮验收意见 (R-Z16 剩余两项绕过) 深度整改闭环
+## 2. 第十二轮验收意见 (R-Z16 工厂方法来源真实性) 深度整改闭环
 
-### 2.1 R-Z16: 流式 map 任意转换与 typed null 丢弃事实拦截 (`.map(x -> (LearningTaskResponse) null)`)
-- **问题根因**：第十轮 `isValidTransformChain` 仅通过括号配对检查 `.stream().map(...).toList()` 外部语法外形，未对 `.map(...)` 内部映射参数进行来源与语义核验，导致形如 `.map(x -> (LearningTaskResponse) null)` 的 Lambda 表达式即使将所有事实丢弃并置空仍被判为有效委托。
+### 2.1 R-Z16: 引用不存在的 DTO 工厂方法拦截 (`LearningTaskResponse::of`)
+- **问题根因**：第十一轮 `isValidTransformChain` 仅提取正则方法名 `^[A-Z][A-Za-z0-9_]*::(from|of)$` 并校验 DTO 文件存在，未真正解析 DTO 源码检查所引用的工厂方法是否真实声明，导致实际不存在 `of` 方法的 `LearningTaskResponse::of` 逃脱拦截。
 - **整改实现**：
-  1. 确立明确支持的实际 DTO 映射白名单：作为权威事实源的流式转换必须使用可静态证明来源的工厂方法引用（如 `^[A-Z][A-Za-z0-9_]*::(?:from|of)$`，例如 `LearningTaskResponse::from`）；
-  2. 提取 `.map(...)` 内部实际表达式，严格拒绝任何 Lambda（`->`）、类型转换表达式（`(Type) null`）、字面量 null 或未受证明的任意函数调用；
-  3. 若后端 Java 源码目录可用，同步核验方法引用所指向的 DTO 类在源码树中真实存在，杜绝虚构类或伪造方法；
-  4. 未知转换与无法证明事实保留的映射一律触发 `ERR_UNSUPPORTED_MAP_TRANSFORM` 并严格失败关闭退出。
+  1. 结构化解析目标 DTO 源码（`verifyDtoFactorySource`）：准确定位 `static ... methodName(...)` 声明；
+  2. 若目标 DTO 源码中未声明该静态方法，立即触发 `ERR_NONEXISTENT_FACTORY_METHOD: Referenced factory method '${methodName}' does not exist in DTO class '${dtoClass}'`；
+  3. 不依赖简单名称拼写白名单，而是基于源码真实静态声明进行校验。
 
-### 2.2 R-Z16: 括号与嵌套表达式内局部变量覆写拦截 (`Objects.isNull((result = null))`)
-- **问题根因**：原赋值检查正则 `(?:^|\s)\b${varName}\s*=(?!=)` 要求变量名前必须为行首或空白字符，导致嵌套在括号内的赋值表达式（如 `(result = null)` 前缀为 `(`）逃过匹配，使已被置空的局部变量仍作为权威事实源返回。
+### 2.2 R-Z16: 工厂方法丢弃事实入参返回 null 拦截 (`LearningTaskResponse.from` 内部 `return null;`)
+- **问题根因**：原先仅验证方法引用语法，未深入核查工厂方法的返回值构造与事实数据流来源，导致虽然引用了真实存在的 `LearningTaskResponse::from`，但方法体内若直接返回 null 或未从入参实体映射字段，事实依然被丢弃。
 - **整改实现**：
-  1. 覆盖检查升级为通用左值赋值检测：使用否定逆序环视 `(?<![A-Za-z0-9_$.])\b${varName}\s*=(?!=)`，无论变量出现在行首、空格后、括号 `(`、逗号 `,`、运算符后还是深层嵌套函数参数中，均能准确捕获；
-  2. 统计语句中对该变量的所有赋值操作。只有位于顶级变量声明语句（`^(?:final\s+)?(?:var|Type)\s+varName\s*=\s*...`）中且全局仅出现一次的赋值，才被允许作为合法初始化；
-  3. 任何非顶级声明语句中的赋值、语句内的嵌套赋值、或多次赋值操作，一律触发 `ERR_VARIABLE_OVERWRITTEN` 并严格拒绝退出；
-  4. 无法证明单一赋值合法来源的嵌套语法一律 fail-closed 拦截。
+  1. 校验工厂方法入参：必须声明至少一个数据源入参（如 `LearningTaskEntity entity`），无参工厂方法触发 `ERR_UNPROVEN_FACTORY_METHOD`；
+  2. 校验返回值构造：方法体必须通过 `return new DtoClass(...)` 显式构造 DTO 实例。若检测到 `return null;` 或未构造实例，立即触发 `ERR_FACTORY_DISCARDS_SOURCE` 严格拒绝；
+  3. 校验入参映射：核查 `new DtoClass(...)` 的构造参数中是否真实引用了入参实体标识符（如 `entity.getId()` 等），若未引用任何源入参字段，判定为未映射事实来源严格拒绝；
+  4. 未知/无法静态证明的语法一律 fail-closed 拦截并准确定位。
 
 ### 2.3 先 RED 后 GREEN 的回归测试闭环
-- **RED 反例固化**：在 `web/tests/harness-capabilities/capability-consumer.spec.ts` 中持久化两项新用例：
-  - `RED反例4`：流式 map 转换使用未知或丢弃事实的 Lambda/类型擦除表达式 (`.map(x -> (LearningTaskResponse) null)`)；
-  - `RED反例5`：局部变量在返回前于括号或嵌套表达式内被二次赋值/覆写 (`Objects.isNull((result = null))`)。
+- **RED 反例固化**：在 `web/tests/harness-capabilities/capability-consumer.spec.ts` 中持久化：
+  - `RED反例6`：流式 map 转换引用不存在的工厂方法 (`LearningTaskResponse::of`)；
+  - `RED反例7`：流式 map 转换引用的工厂方法内部丢弃实体返回 null (`LearningTaskResponse.from` 内部 `return null;`)；
+  - `RED反例8`：流式 map 转换引用的工厂方法未映射入参实体字段；
+  - `合法工厂方法控制`：真实 DTO 且构造器有效映射入参实体的正向控制。
 - **验证历程**：
   - 修复前运行 Vitest：2 项新用例均预期失败（RED 确认，报错 `expected true to be false`）；
-  - 修复后运行 Vitest：2 项新用例连同原有 37 项测试全部通过（GREEN，39/39 passed）；
-  - 结合 `frontend-baseline.spec.ts`（15 项），前端 Harness 专项用例扩充至 54/54 全量通过。
+  - 修复后运行 Vitest：新反例与正例全部通过（GREEN，43/43 passed）；
+  - 结合 `frontend-baseline.spec.ts`（15 项），前端 Harness 专项用例扩充至 58/58 全量通过。
 
 ### 2.4 保留合法控制流与正向机制
 - 保留真实业务所需的直接调用返回：`return queryService.currentMap(user.id());` 等；
 - 保留项目合法的流式 DTO 工厂方法转换：`return taskService.list(user.id(), date).stream().map(LearningTaskResponse::from).toList();`；
 - 保留单次初始化且未被篡改的局部变量返回：`var result = queryService.currentMap(user.id()); return result;`；
-- 保留全部既有 19 项负例与正例控制（recheck 9/9、extra 5/5、additional 5/5 全部通过）。
+- 保留全部既有 22 项控制（recheck 9/9、extra 5/5、additional 5/5、transform 3/3 全部通过）。
 
 ---
 
@@ -225,19 +226,19 @@ node scripts/harness/capability-consumer-verify.mjs
 ===============================================================
 ```
 
-### 6.2 验证命令 2：前端 Vitest 专项测试（含 5 项 R-Z16 RED 失败拦截与 3 项正例测试）
+### 6.2 验证命令 2：前端 Vitest 专项测试（含 7 项 R-Z16 负例与 4 项正向控制测试）
 执行命令：
 ```bash
 npm --prefix web test -- tests/harness-capabilities/ tests/harness-baseline/ --run
 ```
 实测输出：
 ```text
- ✓ tests/harness-capabilities/capability-consumer.spec.ts (39 tests) 12ms
- ✓ tests/harness-baseline/frontend-baseline.spec.ts (15 tests) 213ms
+ ✓ tests/harness-capabilities/capability-consumer.spec.ts (43 tests) 19ms
+ ✓ tests/harness-baseline/frontend-baseline.spec.ts (15 tests) 215ms
 
  Test Files  2 passed (2)
-      Tests  54 passed (54)
-   Duration  760ms
+      Tests  58 passed (58)
+   Duration  818ms
 ```
 
 ### 6.3 验证命令 3：前端全量回归测试与 TypeScript 检查
@@ -248,43 +249,43 @@ npm --prefix web test -- --run && npm --prefix web run typecheck
 实测输出：
 ```text
  Test Files  37 passed (37)
-      Tests  382 passed (382)
-   Duration  4.33s
+      Tests  386 passed (386)
+   Duration  4.99s
 
 > studypilot-web@0.1.0 typecheck
 > vue-tsc --noEmit
 # 退出码 0，零错误零警告
 ```
 
-### 6.4 验证命令 4：Owner 独立整改变异测试 (`capability-consumer-round11-transform.py`)
+### 6.4 验证命令 4：Owner 独立整改变异测试 (`capability-consumer-round12-factory.py`)
 执行命令：
 ```bash
-python3 scripts/harness/capability-consumer-round11-transform.py
+python3 scripts/harness/capability-consumer-round12-factory.py
 ```
-实测输出与日志文件 `/tmp/h02-zcode-round11-transform.json`：
+实测输出与日志文件 `/tmp/h02-zcode-round12-factory.json`：
 ```text
 [PASS] current exact-source baseline -> expected: accept, actual: accept (exit 0)
-[PASS] map discards each fact and returns typed null -> expected: reject, actual: reject (exit 1)
-[PASS] local source overwritten inside parenthesized assignment -> expected: reject, actual: reject (exit 1)
+[PASS] existing DTO nonexistent factory method -> expected: reject, actual: reject (exit 1)
+[PASS] factory from discards entity and returns null -> expected: reject, actual: reject (exit 1)
 
-Written results to /tmp/h02-zcode-round11-transform.json
+Written results to /tmp/h02-zcode-round12-factory.json
 ```
 - **测试 1 (baseline)**：正常正本返回接受，退出码 0。
-- **测试 2 (map typed null)**：拦截 `ERR_UNSUPPORTED_MAP_TRANSFORM: Stream map transform is not an approved DTO factory method reference: 'x -> (LearningTaskResponse) null'`，退出码 1。
-- **测试 3 (parenthesized assignment)**：拦截 `ERR_VARIABLE_OVERWRITTEN: Local variable 'result' was reassigned or overwritten before return in statement: 'java.util.Objects.isNull((result = null))'`，退出码 1。
-- **历史证据只读守则**：严格遵守禁令，未覆盖 Codex 历史 `/Users/moxiao/IdeaProjects/project/docs/verification/harness/h02-codex-zcode-round11-transform.json`，独立脚本日志输出于 `/tmp/h02-zcode-round11-transform.json`。
-- **全量 22 项变异控制**：在保持第十一轮既有 `recheck` (9)、`extra` (5)、`additional` (5) 19 项控制全部通过的基础上，新增 `transform` (3) 变异全量通过（22/22 passed）。
+- **测试 2 (nonexistent factory method `::of`)**：拦截 `ERR_NONEXISTENT_FACTORY_METHOD: Referenced factory method 'of' does not exist in DTO class 'LearningTaskResponse'`，退出码 1。
+- **测试 3 (factory `from` returns null)**：拦截 `ERR_FACTORY_DISCARDS_SOURCE: Factory method 'LearningTaskResponse.from' returns null instead of constructing DTO`，退出码 1。
+- **历史证据只读守则**：严格遵守禁令，未覆盖 Codex 历史 `/Users/moxiao/IdeaProjects/project/docs/verification/harness/h02-codex-zcode-round12-factory.json`，独立脚本日志输出于 `/tmp/h02-zcode-round12-factory.json`。
+- **全量 24 项变异控制**：在保持第十一轮既有 22 项控制（recheck 9、extra 5、additional 5、transform 3）全部通过的基础上，新增 `factory` (2) 变异全量通过（24/24 passed）。
 
 ---
 
-## 7. 本地提交与所有权清单 (Round 11)
+## 7. 本地提交与所有权清单 (Round 12)
 
 ### 7.1 本地提交文件清单（严格限定所有权范围）
-- `scripts/harness/capability-consumer-verify.mjs`：升级 R-Z16 校验逻辑，增加流式 map 必须为合法 DTO 工厂方法引用（如 `LearningTaskResponse::from`）的来源强校验，以及全表达式嵌套赋值（`(?<![A-Za-z0-9_$.])\b${varName}\s*=(?!=)`）拦截；
-- `scripts/harness/capability-consumer-round11-transform.py`：Owner 范围内的第十一轮变异验证独立脚本，输出至隔离路径 `/tmp/h02-zcode-round11-transform.json`，不覆盖 Codex 原 JSON；
-- `web/tests/harness-capabilities/capability-validator.ts`：前端校验引擎同步升级 `isValidTransformChain` 与 `verifyReturnDelegation` 规则；
-- `web/tests/harness-capabilities/capability-consumer.spec.ts`：新增 RED反例4（map typed null）与 RED反例5（括号内嵌套赋值覆盖）2 项持久化回归测试（套件扩充至 39 项，专项总计 54 项）；
-- `docs/verification/harness/h02-zcode.md`：本专属 H02 Round 11 技术验证证据报告。
+- `scripts/harness/capability-consumer-verify.mjs`：升级 R-Z16 校验逻辑，增加 DTO 工厂方法存在性核查（`verifyDtoFactorySource`）与构造器实体参数映射来源校验；
+- `scripts/harness/capability-consumer-round12-factory.py`：Owner 范围内的第十二轮变异验证独立脚本，输出至隔离路径 `/tmp/h02-zcode-round12-factory.json`，不覆盖 Codex 原 JSON；
+- `web/tests/harness-capabilities/capability-validator.ts`：前端校验引擎同步升级 `verifyDtoFactorySource`、`isValidTransformChain` 与 `verifyReturnDelegation` 规则；
+- `web/tests/harness-capabilities/capability-consumer.spec.ts`：新增 RED反例6（不存在的工厂方法）、RED反例7（工厂方法返回 null 丢弃实体）、RED反例8（未映射实体的构造器）与合法工厂方法控制用例（套件扩充至 43 项，专项总计 58 项）；
+- `docs/verification/harness/h02-zcode.md`：本专属 H02 Round 12 技术验证证据报告。
 
 ### 7.2 限制与未覆盖项声明
 1. **未实现 UI 与生产改动**：H02 不包含新悬浮球生产组件开发，未修改 `web/src/**` 生产业务组件，未修改前端路由；
@@ -294,4 +295,4 @@ Written results to /tmp/h02-zcode-round11-transform.json
 5. **快照工件隔离**：`backend/mvnw.cmd` CRLF 差异保持未暂存、未提交状态；
 6. **定时任务保持暂停**：尊重用户与流程设置，定时任务保持暂停；
 7. **严格禁止写外部知识库与索引**：未修改 Obsidian 知识库、项目索引或全局偏好，由 Codex 统一归档；
-8. **不进入 H03 / M1**：已在验收停点停止，等待 Codex 独立第十一轮技术验收。
+8. **不进入 H03 / M1**：已在验收停点停止，等待 Codex 独立第十二轮技术验收。

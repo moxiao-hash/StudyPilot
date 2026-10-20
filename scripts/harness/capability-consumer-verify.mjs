@@ -963,7 +963,87 @@ function extractCallAndRest(expr, rVar, tMethod) {
   return { callPart, rest };
 }
 
-function isValidTransformChain(rest) {
+function verifyDtoFactorySource(dtoClass, methodName, backendJavaDir) {
+  if (!backendJavaDir || !fs.existsSync(backendJavaDir)) {
+    return {
+      ok: false,
+      reason: `ERR_UNPROVEN_BACKEND_DIR: Backend Java source directory not found: '${backendJavaDir}'`
+    };
+  }
+  const dtoFiles = findJavaFiles(backendJavaDir, (n) => n === `${dtoClass}.java`);
+  if (dtoFiles.length === 0) {
+    return {
+      ok: false,
+      reason: `ERR_UNPROVEN_DTO_CLASS: Referenced DTO class '${dtoClass}' does not exist in backend Java sources`
+    };
+  }
+
+  const dtoSource = fs.readFileSync(dtoFiles[0], 'utf8');
+
+  // Match static method declaration: static RetType methodName(Params) { body }
+  const methodRegex = new RegExp(
+    `(?:public\\s+)?static\\s+(?:[A-Za-z0-9_<>\\[\\],\\s]+)\\s+${methodName}\\s*\\(([^)]*)\\)\\s*\\{([\\s\\S]*?\\n\\s*\\})`,
+    'm'
+  );
+  const match = dtoSource.match(methodRegex);
+  if (!match) {
+    return {
+      ok: false,
+      reason: `ERR_NONEXISTENT_FACTORY_METHOD: Referenced factory method '${methodName}' does not exist in DTO class '${dtoClass}'`
+    };
+  }
+
+  const rawParams = match[1].trim();
+  const methodBody = match[2];
+
+  if (!rawParams) {
+    return {
+      ok: false,
+      reason: `ERR_UNPROVEN_FACTORY_METHOD: Factory method '${dtoClass}.${methodName}' does not accept source parameter`
+    };
+  }
+
+  // Extract parameter names
+  const paramNames = rawParams
+    .split(',')
+    .map((p) => p.trim().split(/\s+/).pop())
+    .filter(Boolean);
+
+  // Check if body constructs the DTO: return new DtoClass(...)
+  const constructRegex = new RegExp(`\\breturn\\s+new\\s+${dtoClass}\\s*\\(([\\s\\S]*?)\\);`);
+  const constructMatch = methodBody.match(constructRegex);
+
+  if (!constructMatch) {
+    if (/\breturn\s+null\b/.test(methodBody)) {
+      return {
+        ok: false,
+        reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' returns null instead of constructing DTO`
+      };
+    }
+    return {
+      ok: false,
+      reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' does not construct '${dtoClass}' instance from source parameter`
+    };
+  }
+
+  const ctorArgs = constructMatch[1];
+  // Verify that constructor arguments reference the source parameter(s)
+  const hasParamRef = paramNames.some((pName) => {
+    const pRegex = new RegExp(`\\b${pName}\\b`);
+    return pRegex.test(ctorArgs);
+  });
+
+  if (!hasParamRef) {
+    return {
+      ok: false,
+      reason: `ERR_FACTORY_DISCARDS_SOURCE: Factory method '${dtoClass}.${methodName}' does not map fields from source parameter`
+    };
+  }
+
+  return { ok: true };
+}
+
+function isValidTransformChain(rest, backendJavaDir) {
   if (!rest) return { ok: true };
   // Bounded supported transforms on service call results:
   // e.g. .stream().map(...).toList() or .stream().map(...).collect(Collectors.toList())
@@ -988,7 +1068,7 @@ function isValidTransformChain(rest) {
 
   // Strict check on mapArg: Must be an approved DTO method reference, e.g. TargetDto::from or TargetDto::of
   // Lambdas, expressions returning null, casts, or arbitrary functions are rejected fail-closed.
-  const methodRefMatch = mapArg.match(/^([A-Z][A-Za-z0-9_]*)::(from|of)$/);
+  const methodRefMatch = mapArg.match(/^([A-Z][A-Za-z0-9_]*)::([A-Za-z0-9_]+)$/);
   if (!methodRefMatch) {
     return {
       ok: false,
@@ -996,16 +1076,13 @@ function isValidTransformChain(rest) {
     };
   }
 
-  const defaultBackendJavaDir = path.join(rootDir, 'backend/src/main/java');
-  if (fs.existsSync(defaultBackendJavaDir)) {
-    const dtoClass = methodRefMatch[1];
-    const dtoFiles = findJavaFiles(defaultBackendJavaDir, (n) => n === `${dtoClass}.java`);
-    if (dtoFiles.length === 0) {
-      return {
-        ok: false,
-        reason: `ERR_UNPROVEN_DTO_CLASS: Referenced DTO class '${dtoClass}' does not exist in backend Java sources`
-      };
-    }
+  const dtoClass = methodRefMatch[1];
+  const dtoMethod = methodRefMatch[2];
+
+  const defaultBackendJavaDir = backendJavaDir || path.join(rootDir, 'backend/src/main/java');
+  const factoryCheck = verifyDtoFactorySource(dtoClass, dtoMethod, defaultBackendJavaDir);
+  if (!factoryCheck.ok) {
+    return factoryCheck;
   }
 
   const afterMap = rest.slice(i).trim();
@@ -1022,14 +1099,14 @@ function isValidTransformChain(rest) {
   return { ok: true };
 }
 
-function checkDirectCall(expr, receiverVars, targetMethods) {
+function checkDirectCall(expr, receiverVars, targetMethods, backendJavaDir) {
   const unwrapped = stripOuterParentheses(expr);
   let lastTransformError;
   for (const rVar of receiverVars) {
     for (const tMethod of targetMethods) {
       const extracted = extractCallAndRest(unwrapped, rVar, tMethod);
       if (extracted) {
-        const transformCheck = isValidTransformChain(extracted.rest);
+        const transformCheck = isValidTransformChain(extracted.rest, backendJavaDir);
         if (transformCheck.ok) {
           return { ok: true };
         } else {
@@ -1044,7 +1121,7 @@ function checkDirectCall(expr, receiverVars, targetMethods) {
   };
 }
 
-function verifyReturnDelegation(cleanBody, receiverVars, targetMethods) {
+function verifyReturnDelegation(cleanBody, receiverVars, targetMethods, backendJavaDir) {
   // Strip comments and replace string literals with empty placeholders
   const stripped = cleanBody.replace(
     /("([^"\\]|\\.)*")|('([^'\\]|\\.)*')|(\/\*[\s\S]*?\*\/)|(\/\/[^\n]*)/g,
@@ -1091,7 +1168,7 @@ function verifyReturnDelegation(cleanBody, receiverVars, targetMethods) {
   }
 
   // Check Pattern 1: Direct return of service call or approved transform
-  const directCheck = checkDirectCall(expr, receiverVars, targetMethods);
+  const directCheck = checkDirectCall(expr, receiverVars, targetMethods, backendJavaDir);
   if (directCheck.ok) {
     return { ok: true };
   }
@@ -1142,7 +1219,7 @@ function verifyReturnDelegation(cleanBody, receiverVars, targetMethods) {
 
       if (declMatch && matches.length === 1 && !initializedFromCall) {
         const rhs = stripOuterParentheses(declMatch[1].trim());
-        const rhsCallCheck = checkDirectCall(rhs, receiverVars, targetMethods);
+        const rhsCallCheck = checkDirectCall(rhs, receiverVars, targetMethods, backendJavaDir);
         if (rhsCallCheck.ok) {
           initializedFromCall = true;
         } else {
@@ -1627,7 +1704,7 @@ for (const afs of coverage.authoritative_facts_sources) {
   }
 
   const targetMethods = (methodName === 'currentMapIfPresent') ? ['currentMapIfPresent', 'currentMap'] : [methodName];
-  const delegationCheck = verifyReturnDelegation(epInfo.body, validReceivers, targetMethods);
+  const delegationCheck = verifyReturnDelegation(epInfo.body, validReceivers, targetMethods, backendJavaDir);
   if (!delegationCheck.ok) {
     console.error(`[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method '${epInfo.methodName}' for '${afs.endpoint}' does not return from service '${serviceClass}.${methodName}': ${delegationCheck.reason}`);
     process.exit(1);
