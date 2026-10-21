@@ -69,13 +69,15 @@ node scripts/compile-agent-capabilities.mjs --metadata /Users/moxiao/IdeaProject
 | Metadata SHA256 | `10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982` |
 | Descriptors SHA256（两次 JVM 相同） | `14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3` |
 | Java source SHA256 | `13ff8548e69cf9c4d7fecb99e299b0f44d005afc25347cf7964847c0468ba6c8` |
-| Manifest SHA256（两次编译相同） | `de6bf364e6f1e62eb45c00dd0541acc27d44d77a281c19e3d53b6b9da6e0a837` |
+| Manifest SHA256（两次编译相同） | `0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4` |
 | H01 Runtime Schema SHA256（冻结值一致） | `df5950c9f9b482b4bea8a21c67e7cad4c5098bd342ce11139199ec9cc6bc5923` |
-| Manifest sources.commit | `1231c6c547e99a44ef4d49fb0ca7ac76c7f6bddb`（精确指向 Stage 1 源码提交，消除旧悬空 commit） |
+| Manifest sources.commit | `0bc6b157a3a8494f45d449c0be3646add536c135`（精确指向已包含规范化 descriptors 的 Stage 1 提交） |
+| git show sources.commit 描述符 SHA256 | `14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3`（100% 吻合） |
+| ZCode 真实 Consumer CLI 验证 | `34/34 checks PASSED, 0 failures`；负例探针（篡改 hash 报 `ERR_COMMIT_DESCRIPTORS_HASH_MISMATCH`，伪造 commit 报 `ERR_FORGED_SOURCE_COMMIT`）均严格失败关闭（exit 1） |
 
 本轮交付采用两阶段提交：
-1. **Stage 1 (Source commit)**: `1231c6c547e99a44ef4d49fb0ca7ac76c7f6bddb`（Java 规范化导出器、编译同步与回归测试、两阶段机制设计）。
-2. **Stage 2 (Artifacts commit)**: 在 Stage 1 基础上生成并提交 `descriptors.json` 与 `manifest.json`，产物内部 `sources.commit` 精准记录 Stage 1 源码 Hash，并附带本报告最终核验结果。`tool-bindings.json` 重新导出无差异。两阶段均未推向远端。
+1. **Stage 1 (Descriptors & Source commit)**: `0bc6b157a3a8494f45d449c0be3646add536c135`（Java 规范化导出器、规范化生成的真实 `descriptors.json`、编译同步与回归测试、两阶段机制设计）。
+2. **Stage 2 (Manifest Artifact commit)**: 在 Stage 1 基础上编译生成并提交 `manifest.json`，产物内部 `sources.commit` 精准记录 Stage 1 源码 Hash，并附带本报告最终核验结果。`tool-bindings.json` 重新导出无差异。两阶段均未推向远端。
 
 ---
 
