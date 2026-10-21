@@ -295,8 +295,21 @@ test('a valid document is rejected when a registered tool is removed (coverage c
   );
 });
 
-test('REPO_ROOT resolves to the H02 worktree', () => {
-  assert.match(REPO_ROOT, /project-harness-h02-deepseek$/);
+test('REPO_ROOT resolves to the intended H02 project root', () => {
+  // The directory name is not part of the contract: the workspace was migrated
+  // from project-harness-h02-deepseek to StudyPilot/.worktrees/h02-deepseek.
+  // What matters is that REPO_ROOT is the repository root owning the H02 files,
+  // not a parent directory or an unrelated checkout.
+  assert.ok(existsSync(join(REPO_ROOT, '.git')), 'REPO_ROOT must be the Git worktree root');
+  for (const relative of [
+    'contracts/agent-capabilities/metadata.yaml',
+    'agent-service/tests/fixtures/capability-semantics.json',
+    'scripts/harness/capability-semantics.mjs',
+    'backend/src/main/java/com/moxiao/studypilot/agent/tool/AgentToolRegistry.java',
+  ]) {
+    assert.ok(existsSync(join(REPO_ROOT, relative)), `REPO_ROOT must contain ${relative}`);
+  }
+  assert.equal(DEFAULT_METADATA, join(REPO_ROOT, 'contracts', 'agent-capabilities', 'metadata.yaml'));
 });
 
 // --- owner injection, prohibition awareness, shipped document shape --------
