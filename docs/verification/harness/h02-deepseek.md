@@ -1,6 +1,6 @@
 # H02 个人证据报告：业务语义元数据与语义正反例
 
-日期：2026-10-08（初版）；F-G1 最终治理整改：2026-10-20；工作区迁移跟进：2026-10-21
+日期：2026-10-08（初版）；F-G1 最终治理整改：2026-10-20；工作区迁移跟进：2026-10-21；来源规范化跟进：2026-10-21
 执行端：本机 DeepSeek Harness（H02 分包：业务语义元数据及语义正反例）
 Owner 文件：`contracts/agent-capabilities/metadata.yaml`、`agent-service/tests/fixtures/capability-semantics.json`、`scripts/harness/capability-semantics*`、本文档
 
@@ -663,3 +663,101 @@ MATCH  frozen H02 facts match the live Java source and descriptor export
 ### 11.7 停点
 
 本端 READY_FOR_CODEX 后停止；等待 Codex 复验迁移后路径与 F-G1 语义保持。
+
+---
+
+## 12. 当前 MiniMax 规范化导出的来源刷新（2026-10-21）
+
+### 12.1 回执（本轮进入时）
+
+| 项 | 实测 |
+| --- | --- |
+| 实际 cwd | `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek` |
+| 分支 | `codex/harness-h02-deepseek` |
+| 进入 HEAD | `e23de6cef1b6d6ff131e5896feaf9f56e0d0c654`（上一轮报告提交） |
+| 进入时脏状态 | 仅 `M backend/mvnw.cmd`（已知 CRLF 快照工件；不修改/不暂存/不提交） |
+| 当前 MiniMax 来源 | `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax` @ `8df39b12b25c0445e76fc19c70473df14b27da59`；`descriptors.json` sha256 `14471f9e…`；`manifest.schema.json` sha256 `73d6b5a3…`（未变）；其 `manifest.sources.commit` 为 `6f131ec6…`（编译输入 HEAD，非交付提交） |
+| 迟到提交核对 | 本树无 `e23de6c` 之后的提交；MiniMax 已到 `8df39b1`、ZCode 仍 `c92f901…`；本轮不写任何他端文件 |
+| 范围 | 只刷新本端 fixture 的 descriptor provenance 与冻结 schema 字节；metadata、F-G1、typed examples、治理与语义事实、负例/策略不动 |
+
+### 12.2 纯序列化变化核对
+
+MiniMax `8df39b1` 的提交说明是：把 Schema 对象键与无序 `required` 数组规范化，保证不同 JVM 导出的 descriptor 字节/哈希稳定。本端在刷新前独立核对：
+
+| 项 | 结果 |
+| --- | --- |
+| 工具名集合 | 65 vs 65，完全相等 |
+| 130 个 input/output schema 的 canonical 语义（对象键排序、required 排序） | **0 处语义差异** |
+| 65 个权威 handler | **0 处差异** |
+| 对象键顺序差异 | 414 处 |
+| `required` 数组顺序差异 | 120 处 |
+| 校验器视角 | 130 个 schema 均为 `order-only`；不判 `semantic` |
+
+刷新脚本内置拒绝条件：只要发现任一语义 schema 差异或 handler 差异就抛错、不写文件。因此本次刷新只允许改写序列化顺序。
+
+### 12.3 RED（更新前）
+
+```
+$ node scripts/harness/capability-semantics.mjs --check \
+    --descriptors /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/generated/descriptors.json \
+    --manifest-schema /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/manifest.schema.json
+DRIFT  [stale] descriptor_hash expected 90fa1956… actual 14471f9e…
+DRIFT  [order-only] descriptor_schema …（130 条）
+exit 1
+```
+
+说明：73 项 invariant 测试在刷新前后都是 73/73——它们检查本端自洽不变量，不钉死外部 worktree 的固定字节；本轮的 RED 由显式 current-source `--check` 直接暴露（用户独立审计看到的也正是此失败）。
+
+### 12.4 改动（仅 fixture）
+
+- `frozenFacts.toolSchemas`：65 个工具（含 `navigation.resolve`）的 `inputSchema`/`outputSchema` 更新为当前 export 的精确字节（canonical 键序 + required 排序）；`frozenFacts.tools[].handler` 同步回填，经核对 0 变化。
+- `frozenFacts.descriptorProvenance`：`artifactSha256` → `14471f9ee…`；`manifestSchemaSha256` 保持 `73d6b5a3…`；`sourceCommit` → `8df39b12b25c0445e76fc19c70473df14b27da59`；`implementationCommit` 保留 `4cc217692e4436abc3c7433ce941efc703fd5368`（`8df39b1` 未改生产 Java，仅导出测试/生成物）；`note` 记明纯顺序变化、manifest `sources.commit` 是编译输入 HEAD。
+- 未改 `contracts/agent-capabilities/metadata.yaml`（sha256 仍 `10ac20ea…`）、typed examples（73 条）、governance（allowed 27 / disabled 33 / pending 5）、tool facts、负例/策略/契约。
+
+### 12.5 GREEN 与负向控制
+
+```
+$ node --test scripts/harness/capability-semantics.test.mjs
+ℹ tests 73   ℹ pass 73   ℹ fail 0   ℹ skipped 0
+
+$ node scripts/harness/capability-semantics.mjs
+PASS  65 metadata entries (allowed 27, disabled 33, pending 5)
+      confirmations: 11 always, 10 conditional
+      274 authoritative facts, 73 examples
+      negative fixtures 55/55 rejected with the expected code
+
+$ node scripts/harness/capability-semantics.mjs --check \
+    --descriptors /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/generated/descriptors.json \
+    --manifest-schema /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/manifest.schema.json
+MATCH  frozen H02 facts match the live Java source and descriptor export
+exit 0（无 order-only NOTE）
+```
+
+负向控制（临时目录副本，未写入工作树）：
+
+| 探针 | 实测 |
+| --- | --- |
+| 与当前 export 完全相同的副本 | `MATCH`，exit 0 |
+| 属性类型语义变化（`assessment.mastery.list`） | exit 1，`semantic` + `descriptor_schema` |
+| 删除一个工具（`workspaces.list`） | exit 1，`semantic` + `descriptor_tool_set` |
+| 仅反转 `required` 顺序 | exit 1（字节 hash 变化），`order-only` + `descriptor_hash`；**不判 semantic** |
+
+### 12.6 保留性证明
+
+- `metadata.yaml` sha256 仍为 `10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982`，与 F-G1 后一致；无 metadata diff。
+- fixture 除 `frozenFacts.toolSchemas` 与 `descriptorProvenance` 的 5 个描述字段外，与刷新前**深度相等**（`positiveCases`、`negativeCases`、`defectOverrides`、`metadataContract`、`exposurePolicy`、`confirmationPolicy`、`redLines`、`sourceStalenessCases`、`frozenFacts` 其余字段均未变）。
+- F-G1 语义未变：`schedule.unfinished.get` 仍 `pending`，exposure.reason / error_contract / confirmation 逐字保留；73 个示例未改。
+- 65 个冻结 schema 与当前 export 的 canonical 语义差为 **0**；生产 Java、公共 Schema、MiniMax/ZCode 树、共享 docs/Obsidian 均未写。
+
+### 12.7 提交
+
+| 提交 | SHA | 内容 |
+| --- | --- | --- |
+| 来源刷新 | `6dc6f80593a0c595db7333573c3cfbbadc08630c` | `agent-service/tests/fixtures/capability-semantics.json`（sha256 `5d53b27c1992be6bc7ab5406b15f28daa7bad8d013f7ddbfe6884f376f07aa7e`） |
+| 报告 | 本报告的 md-only 后续提交（SHA 见最终回复） | `docs/verification/harness/h02-deepseek.md` |
+
+均为本地提交，未 push/merge/deploy；未调用模型、未进入 H03。
+
+### 12.8 停点
+
+本端 READY_FOR_CODEX 后停止；等待 Codex 复验当前导出来源与纯顺序变化判断。
