@@ -1,6 +1,6 @@
 # H02 个人证据报告：业务语义元数据与语义正反例
 
-日期：2026-10-08（初版）；F-G1 最终治理整改：2026-10-20；工作区迁移跟进：2026-10-21；来源规范化跟进：2026-10-21
+日期：2026-10-08（初版）；F-G1 最终治理整改：2026-10-20；工作区迁移跟进：2026-10-21；来源规范化跟进：2026-10-21；来源提交指针更正：2026-10-21
 执行端：本机 DeepSeek Harness（H02 分包：业务语义元数据及语义正反例）
 Owner 文件：`contracts/agent-capabilities/metadata.yaml`、`agent-service/tests/fixtures/capability-semantics.json`、`scripts/harness/capability-semantics*`、本文档
 
@@ -668,6 +668,8 @@ MATCH  frozen H02 facts match the live Java source and descriptor export
 
 ## 12. 当前 MiniMax 规范化导出的来源刷新（2026-10-21）
 
+> **更正（2026-10-21，见 §13）**：MiniMax 随后以可达的两阶段提交重写该来源：`0bc6b15`（canonical descriptors，sha256 `14471f9e…`）与 `62a35d4`（manifest `sources.commit` → `0bc6b15`）。本节当时记录的 `sourceCommit = 8df39b12…` 已被 §13 更正为 `0bc6b15`；fixture 的 descriptor 字节、schema 与语义未变。
+
 ### 12.1 回执（本轮进入时）
 
 | 项 | 实测 |
@@ -711,7 +713,7 @@ exit 1
 ### 12.4 改动（仅 fixture）
 
 - `frozenFacts.toolSchemas`：65 个工具（含 `navigation.resolve`）的 `inputSchema`/`outputSchema` 更新为当前 export 的精确字节（canonical 键序 + required 排序）；`frozenFacts.tools[].handler` 同步回填，经核对 0 变化。
-- `frozenFacts.descriptorProvenance`：`artifactSha256` → `14471f9ee…`；`manifestSchemaSha256` 保持 `73d6b5a3…`；`sourceCommit` → `8df39b12b25c0445e76fc19c70473df14b27da59`；`implementationCommit` 保留 `4cc217692e4436abc3c7433ce941efc703fd5368`（`8df39b1` 未改生产 Java，仅导出测试/生成物）；`note` 记明纯顺序变化、manifest `sources.commit` 是编译输入 HEAD。
+- `frozenFacts.descriptorProvenance`：`artifactSha256` → `14471f9ee…`；`manifestSchemaSha256` 保持 `73d6b5a3…`；`sourceCommit` → `8df39b12b25c0445e76fc19c70473df14b27da59`（后被 §13 更正为可达的 `0bc6b15`）；`implementationCommit` 保留 `4cc217692e4436abc3c7433ce941efc703fd5368`（`8df39b1` 未改生产 Java，仅导出测试/生成物）；`note` 记明纯顺序变化、manifest `sources.commit` 是编译输入 HEAD。
 - 未改 `contracts/agent-capabilities/metadata.yaml`（sha256 仍 `10ac20ea…`）、typed examples（73 条）、governance（allowed 27 / disabled 33 / pending 5）、tool facts、负例/策略/契约。
 
 ### 12.5 GREEN 与负向控制
@@ -761,3 +763,75 @@ exit 0（无 order-only NOTE）
 ### 12.8 停点
 
 本端 READY_FOR_CODEX 后停止；等待 Codex 复验当前导出来源与纯顺序变化判断。
+
+---
+
+## 13. 来源提交指针更正（2026-10-21）
+
+### 13.1 回执（本轮进入时）
+
+| 项 | 实测 |
+| --- | --- |
+| 实际 cwd | `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek` |
+| 分支 | `codex/harness-h02-deepseek` |
+| 进入 HEAD | `d2511d296f71619270c0e370702d4a8e09f40b1b`（上一轮报告提交） |
+| 进入时脏状态 | 仅 `M backend/mvnw.cmd`（已知 CRLF 快照工件；不修改/不暂存/不提交） |
+| 本轮目标 | 只改 fixture 的 `descriptorProvenance.sourceCommit` / `note` 与本文档，使来源指向 MiniMax 可达交付提交 `0bc6b15`；descriptor 字节、schema、typed examples、metadata、validator 行为均不变 |
+| 迟到提交核对 | 本树无 `d2511d2` 之后提交；MiniMax 当前 HEAD `62a35d4…`、ZCode 仍 `c92f901…` |
+
+### 13.2 MiniMax 两阶段提交核验
+
+| 项 | 实测 |
+| --- | --- |
+| 当前 MiniMax HEAD | `62a35d47d723fe56020dcadc4b31a12b4aee6e7a` |
+| stage 1：canonical descriptors | `0bc6b157a3a8494f45d449c0be3646add536c135` |
+| stage 1 的 descriptor 字节 | `git show 0bc6b15:contracts/agent-capabilities/generated/descriptors.json \| sha256sum` = `14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3`（工作树同名文件亦为 `14471f9e…`） |
+| stage 2：manifest 指向 stage 1 | `git show 62a35d4:…/manifest.json` 的 `sources.commit` = `0bc6b157a3a8494f45d449c0be3646add536c135`；`sources.descriptors_hash` = `14471f9e…`；`metadata_hash` = `10ac20ea…`；65 工具，exposure 27/33/5 |
+| 可达性 | `git merge-base --is-ancestor 0bc6b15 HEAD` = 0；`git merge-base --is-ancestor 62a35d4 HEAD` = 0 |
+| 旧指针 | 上一轮 fixture 的 `sourceCommit = 8df39b12…`；该提交只存在于 MiniMax reflog、无 ref 包含、且不是 HEAD 祖先（`merge-base --is-ancestor 8df39b1 HEAD` = 1）。虽然其 dangling tree 的 descriptor blob 也是 `14471f9e…`，但作为来源指针不可达，必须更正 |
+
+### 13.3 RED / GREEN
+
+**RED**：fixture 原 `sourceCommit = 8df39b12b25c0445e76fc19c70473df14b27da59`；`git merge-base --is-ancestor 8df39b1 HEAD` 返回 1；`git log --all` 无该提交（仅 reflog）。即冻结来源指向被重写、当前不可达的提交。
+
+**GREEN**：fixture `sourceCommit = 0bc6b157a3a8494f45d449c0be3646add536c135`；`git merge-base --is-ancestor 0bc6b15 HEAD` 返回 0；`git show 0bc6b15:…/descriptors.json | sha256sum` 与 `artifactSha256` 一致（`14471f9e…`）；显式 current-source `--check` MATCH；`node --test` 73/73。
+
+### 13.4 改动（fixture 仅 2 行 + 本文档）
+
+- `frozenFacts.descriptorProvenance.sourceCommit`：`8df39b12…` → `0bc6b157a3a8494f45d449c0be3646add536c135`。
+- `frozenFacts.descriptorProvenance.note`：改为两阶段来源说明——`0bc6b15` 为 stage 1 canonical descriptors（sha256 `14471f9e…`），`62a35d4` 为 stage 2 Manifest 且 `sources.commit` 指向 `0bc6b15`；旧 `8df39b1` 已被重写、不是当前 MiniMax HEAD 祖先；`implementationCommit = 4cc2176…` 仍为未改的生产 Java 实现。
+- **未改**：`frozenFacts.toolSchemas` 字节、65 个 schema、typed examples、`metadata.yaml`（sha256 `10ac20ea…`）、F-G1 语义、governance、负例/策略与 validator 行为。
+
+### 13.5 验证
+
+```
+$ node --test scripts/harness/capability-semantics.test.mjs
+ℹ tests 73   ℹ pass 73   ℹ fail 0   ℹ skipped 0
+
+$ node scripts/harness/capability-semantics.mjs
+PASS  65 metadata entries (allowed 27, disabled 33, pending 5)
+      confirmations: 11 always, 10 conditional
+      274 authoritative facts, 73 examples
+      negative fixtures 55/55 rejected with the expected code
+
+$ node scripts/harness/capability-semantics.mjs --check \
+    --descriptors /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/generated/descriptors.json \
+    --manifest-schema /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/manifest.schema.json
+MATCH  frozen H02 facts match the live Java source and descriptor export
+exit 0
+```
+
+fixture 新 sha256：`6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3`；相对上一提交仅 `sourceCommit` 与 `note` 两行变化。`metadata.yaml` 仍 `10ac20ea…`，`backend/mvnw.cmd` 仍为进入时工件。
+
+### 13.6 提交
+
+| 提交 | SHA | 内容 |
+| --- | --- | --- |
+| 指针更正 | `31c8992b49dc91de273c8b92d4fb740ba417c84a` | `agent-service/tests/fixtures/capability-semantics.json`（仅 2 行；sha256 `6c467e69…`） |
+| 报告 | 本报告的 md-only 后续提交（SHA 见最终回复） | `docs/verification/harness/h02-deepseek.md` |
+
+均为本地提交，未 push/merge/deploy；未调用模型、未进入 H03，未写其他 owner/main 文件。
+
+### 13.7 停点
+
+本端 READY_FOR_CODEX 后停止；等待 Codex 复验可达来源指针、73 测试与显式 `--check`。
