@@ -1,6 +1,85 @@
-# H02 证据与接口约定：MiniMax Code（Round 5 审查整改交付）
+# H02 证据与接口约定：MiniMax Code（2026-10-21 owner follow-up）
 
-状态：**READY_FOR_CODEX**（H02 第五轮审查 R-M11 整改已完成，停止等待 Codex 独立验收）。
+状态：**READY_FOR_CODEX**（最新 DeepSeek 元数据已重编译；仅本地提交，停止等待 Codex 独立验收）。
+
+## 2026-10-21 最新元数据同步与确定性复验
+
+本节为当前交付证据；后续 Round 5 章节保留为历史，不代表当前路径、状态或本轮执行结果。
+
+### 环境与边界
+
+- 实际 cwd：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax`。
+- 分支：`codex/harness-h02-minimax`；进入时 HEAD / 本次编译来源 HEAD：`6f131ec6ca1859031478ad659e5e1fb5d325d1eb`。
+- 进入时已有 `M backend/mvnw.cmd`（189 行增删的换行工件）；本轮保持其原始字节，不暂存、不提交。
+- DeepSeek 来源：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek/contracts/agent-capabilities/metadata.yaml`，来源分支 `codex/harness-h02-deepseek`，HEAD `e23de6c`；其元数据没有未提交修改，仅已有相同的 `backend/mvnw.cmd` 工件。
+- 旧共享交接路径 `/Users/moxiao/IdeaProjects/project-main-integration/docs/协同开发交接说明.md` 不存在。按现有 worktree、源码、冻结计划及两个 owner 个人报告恢复；未扩大检索到其他工作区。
+- 已读取 Obsidian 长期偏好、维护规范与 P004 项目入口；本轮用户限定仅 owner 文件、测试及个人报告，因此未回写共享交接或 Obsidian。
+- 未 push / merge / deploy / 付费模型调用 / H03；Java 导出仅使用离线 Maven 和测试 H2 内存数据库，未操作业务数据库或启动持久服务。
+
+### 两阶段诚实溯源机制（Two-Stage Provenance）
+
+#### 为什么编译产物不能自引用自身的交付 Commit？
+Git 提交哈希由提交对象内容（包含其指向的树对象 SHA、父提交、作者、提交时间与消息）经 SHA-1 计算得出。若生成产物 `manifest.json` 中的 `sources.commit` 写入包含该 `manifest.json` 自身的交付 Commit，将陷入因果死锁（修改文件内容必然导致树对象哈希改变，进而导致最终 Commit 哈希改变，使得文件内部记录的哈希立即失效）。因此，**产物记录的 Commit 必须是产生该产物时所依据的固定源码 Commit（Source Commit）**。
+
+#### 两阶段提交流水线设计
+1. **阶段一（Stage 1: Descriptors & Source Commit）**：
+   - 提交 Java 描述符规范化导出器 `HarnessCapabilityDescriptorExportTest.java`、全量回归与稳定性测试 `compile-agent-capabilities.test.mjs`、`capability-source-exporter.test.mjs`、**经规范化导出的真实描述符 `contracts/agent-capabilities/generated/descriptors.json`（固定 SHA256 `14471f9e…`）** 以及文档说明。
+   - 关键约束：消费端（ZCode `capability-consumer-verify.mjs`）会从 `manifest.sources.commit` 检出 `git show <sourceCommit>:contracts/agent-capabilities/generated/descriptors.json` 并比对哈希；因此 Stage 1 **必须已包含目标 `descriptors.json`**，否则跨端检出历史描述符会导致 `ERR_COMMIT_DESCRIPTORS_HASH_MISMATCH` 拦截。
+   - 产出固定的 Stage 1 提交 Hash（`STAGE1_COMMIT`）。
+2. **阶段二（Stage 2: Manifest Artifact Commit）**：
+   - 在 Stage 1 固定 HEAD 基础上，以 Stage 1 的真实 `descriptors.json` 与 DeepSeek 最新 `metadata.yaml` 运行编译器生成：
+     - `contracts/agent-capabilities/generated/manifest.json`（其 `sources.commit` 自动记录为 `STAGE1_COMMIT`，且 `sources.descriptors_hash` 记为 `14471f9e…`）
+   - 如此一来：
+     - `manifest.sources.commit` 精准指向 Stage 1；
+     - `git show <manifest.sources.commit>:contracts/agent-capabilities/generated/descriptors.json` 计算得出的 SHA256 **百分之百等于 `14471f9e`**；
+     - ZCode 及任意消费者不管是静态文件读取还是按 commit 回溯校验，两端哈希完全闭合！
+   - 提交 `manifest.json` 及核验证据文档。
+
+### RED → GREEN 与改动
+
+1. 新增当前输入与生成产物一致性、65 工具及 exposure 分布断言。重编译前 2 项均失败：旧产物 metadata hash 为 `0c5f714d…`，分布为 28 allowed / 33 disabled / 4 pending，`schedule.unfinished.get` 错为 allowed。
+2. 编译器测试移除已失效的绝对旧路径；默认优先本 checkout 元数据，否则使用相邻 `h02-deepseek`，也可显式传入 `H02_METADATA_PATH`。
+3. 重新从本树真实 Java 注册表导出时发现 `Map.of` 迭代顺序跨 JVM 漂移。先补导出规范顺序回归并确认失败，再在 owner 导出测试中递归排序 Schema 对象键和无序 `required` 集合，其他数组顺序保留。与进入时描述符作语义比较一致，仅对象顺序和 required 顺序规范化；业务源码与契约语义未改。
+4. 两次独立 Maven/JVM 导出后的 descriptors 字节完全相同；从最新 DeepSeek 元数据和当前 MiniMax 描述符/Schema 重编译两次，manifest 字节完全相同。
+5. `schedule.unfinished.get` 当前为 pending，保留 Java READ/NONE 事实及合法成功示例，元数据说明条件业务写入与治理暂缓；本轮未执行真实业务副作用复现。
+
+### 检查命令与结果
+
+```bash
+# RED：重编译前 2 fail，重编译后包含于全量 GREEN
+node --test --test-name-pattern='generated manifest stays synchronized|H02 exposure inventory' scripts/compile-agent-capabilities.test.mjs
+# RED：导出规范化前 1 pass / 1 fail，规范化后包含于全量 GREEN
+node --test scripts/harness/capability-source-exporter.test.mjs
+# GREEN：规范化后以两个独立 JVM 各运行一次，每次 1 test / 0 failures / 0 errors
+(cd backend && ./mvnw -q -o test -Dtest=HarnessCapabilityDescriptorExportTest)
+# GREEN：45 compiler + 2 exporter + 5 structure verifier + 91 H01 = 143 pass / 0 fail
+node --test scripts/compile-agent-capabilities.test.mjs scripts/harness/capability-source-exporter.test.mjs scripts/harness/capability-source-verifier.test.mjs scripts/harness/runtime-contract.test.mjs
+# 确定性编译（本轮实际连续编译并比较字节）
+node scripts/compile-agent-capabilities.mjs --metadata /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek/contracts/agent-capabilities/metadata.yaml
+```
+
+正向控制包含合法本地 `$ref`、Schema 形式 additionalProperties、合法完整基线和治理暂缓工具的合法成功示例；负向控制包含伪造 handler、缺失来源/Schema、未知或遗漏工具、写工具/编码工具违规放行、鉴权字段注入、类型/枚举/数值约束、非法 `$ref` 与 additionalProperties 等。
+
+另以独立 Node 断言核对：所有输入文件原始字节 SHA256 与 `sources` 一致；4 个 Java 来源文件在编译 HEAD 和当前工作树字节一致；65 个描述符 handler 和 manifest handler 对应源码提取绑定；所有 registration/output_schema 来源路径存在；H01 Runtime Schema 与共同基线 `16b37d34…` 字节一致。
+
+| 检查项 | 当前结果 |
+| --- | --- |
+| Manifest 工具总数 | **65** |
+| Exposure | **27 allowed / 33 disabled / 5 pending** |
+| Metadata SHA256 | `10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982` |
+| Descriptors SHA256（两次 JVM 相同） | `14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3` |
+| Java source SHA256 | `13ff8548e69cf9c4d7fecb99e299b0f44d005afc25347cf7964847c0468ba6c8` |
+| Manifest SHA256（两次编译相同） | `de6bf364e6f1e62eb45c00dd0541acc27d44d77a281c19e3d53b6b9da6e0a837` |
+| H01 Runtime Schema SHA256（冻结值一致） | `df5950c9f9b482b4bea8a21c67e7cad4c5098bd342ce11139199ec9cc6bc5923` |
+| Manifest sources.commit | `1231c6c547e99a44ef4d49fb0ca7ac76c7f6bddb`（精确指向 Stage 1 源码提交，消除旧悬空 commit） |
+
+本轮交付采用两阶段提交：
+1. **Stage 1 (Source commit)**: `1231c6c547e99a44ef4d49fb0ca7ac76c7f6bddb`（Java 规范化导出器、编译同步与回归测试、两阶段机制设计）。
+2. **Stage 2 (Artifacts commit)**: 在 Stage 1 基础上生成并提交 `descriptors.json` 与 `manifest.json`，产物内部 `sources.commit` 精准记录 Stage 1 源码 Hash，并附带本报告最终核验结果。`tool-bindings.json` 重新导出无差异。两阶段均未推向远端。
+
+---
+
+# 历史：Round 5 审查整改交付
 
 ## 0. ACKNOWLEDGED（环境与核验基准）
 

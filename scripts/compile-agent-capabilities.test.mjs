@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { compileCapabilities, parseYaml } from './compile-agent-capabilities.mjs';
 
 const baseDescriptorsPath = 'contracts/agent-capabilities/generated/descriptors.json';
-const baseMetadataPath = '/Users/moxiao/IdeaProjects/project-harness-h02-deepseek/contracts/agent-capabilities/metadata.yaml';
+// An integrated checkout owns metadata locally; isolated owner worktrees use
+// the adjacent DeepSeek worktree. Allow an explicit input for review checkouts.
+const baseMetadataPath = process.env.H02_METADATA_PATH || (
+  existsSync('contracts/agent-capabilities/metadata.yaml')
+    ? 'contracts/agent-capabilities/metadata.yaml'
+    : resolve('../h02-deepseek/contracts/agent-capabilities/metadata.yaml')
+);
 
 const baseDescriptors = JSON.parse(readFileSync(baseDescriptorsPath, 'utf8'));
 const baseMetadata = parseYaml(baseMetadataPath);
@@ -67,6 +73,28 @@ test('compiled manifest.json must exist, be deterministically sorted, and contai
     assert.ok(t.source_provenance.handler, 'source_provenance.handler 必须存在');
     assert.ok(t.source_provenance.output_schema, 'source_provenance.output_schema 必须存在');
   }
+});
+
+test('generated manifest stays synchronized with current metadata, descriptors and schema', () => {
+  const manifest = JSON.parse(readFileSync('contracts/agent-capabilities/generated/manifest.json', 'utf8'));
+  const fresh = compileCapabilities({ descriptorsPath: baseDescriptorsPath, metadataPath: baseMetadataPath });
+  // The artifact records its compilation HEAD, which precedes its delivery commit.
+  assert.match(manifest.sources.commit, /^[0-9a-f]{40}$/);
+  execFileSync('git', ['merge-base', '--is-ancestor', manifest.sources.commit, 'HEAD']);
+  fresh.sources.commit = manifest.sources.commit;
+  assert.deepEqual(manifest, fresh, '生成产物必须逐字段对应当前输入（仅编译时 HEAD 可为祖先提交）');
+});
+
+test('H02 exposure inventory keeps conditional schedule writes pending', () => {
+  const manifest = JSON.parse(readFileSync('contracts/agent-capabilities/generated/manifest.json', 'utf8'));
+  const counts = { allowed: 0, disabled: 0, pending: 0 };
+  for (const tool of manifest.tools) counts[tool.exposure.state]++;
+  assert.equal(manifest.tools.length, 65);
+  assert.deepEqual(counts, { allowed: 27, disabled: 33, pending: 5 });
+  const schedule = manifest.tools.find(t => t.name === 'schedule.unfinished.get');
+  assert.equal(schedule.exposure.state, 'pending');
+  assert.equal(schedule.side_effect.effect, 'READ', 'Java 描述符事实保留，治理状态来自元数据');
+  assert.ok(schedule.examples.some(ex => ex.outcome === 'ok'), '治理暂缓仍保留合法示例');
 });
 
 test('compiler must be deterministic: identical inputs yield identical bytes and hashes', () => {

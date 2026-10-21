@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -64,8 +65,8 @@ class HarnessCapabilityDescriptorExportTest {
             node.put("riskLevel", d.riskLevel().name());
             node.put("requiredScope", d.requiredScope());
             node.put("idempotencyRequired", d.idempotencyRequired());
-            node.set("inputSchema", d.inputSchema());
-            node.set("outputSchema", d.outputSchema());
+            node.set("inputSchema", canonicalSchema(d.inputSchema(), null));
+            node.set("outputSchema", canonicalSchema(d.outputSchema(), null));
             node.put("timeoutMillis", d.timeoutMillis());
 
             // 严格验证必须存在真实源码提取的 handler
@@ -82,6 +83,29 @@ class HarnessCapabilityDescriptorExportTest {
 
         assertTrue(Files.exists(targetFile));
         assertEquals(65, array.size());
+    }
+
+    // Map.of iteration order is randomized between JVMs. Canonicalize schema
+    // objects and the unordered required set; preserve all other array ordering.
+    private JsonNode canonicalSchema(JsonNode value, String keyword) {
+        if (value.isObject()) {
+            ObjectNode result = objectMapper.createObjectNode();
+            Map<String, JsonNode> sorted = new TreeMap<>();
+            value.properties().forEach(e -> sorted.put(e.getKey(), e.getValue()));
+            sorted.forEach((key, child) -> result.set(key, canonicalSchema(child, key)));
+            return result;
+        }
+        if (value.isArray()) {
+            ArrayNode result = objectMapper.createArrayNode();
+            List<JsonNode> children = new java.util.ArrayList<>();
+            value.forEach(children::add);
+            if ("required".equals(keyword)) {
+                children.sort(Comparator.comparing(JsonNode::asText));
+            }
+            children.forEach(child -> result.add(canonicalSchema(child, null)));
+            return result;
+        }
+        return value;
     }
 
     private Map<String, String> extractVerifiedHandlerBindingsFromSource() throws Exception {

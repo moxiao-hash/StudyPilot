@@ -7,48 +7,74 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "artifactId" : {
         "type" : "string"
       }
     },
-    "required" : [ "artifactId" ]
+    "required" : [ "artifactId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
-        "type" : "string"
-      },
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "relativePath" : {
-        "type" : "string"
+      "acceptedAt" : {
+        "type" : [ "string", "null" ]
       },
       "canonicalPath" : {
+        "type" : "string"
+      },
+      "createdAt" : {
         "type" : "string"
       },
       "description" : {
         "type" : "string"
       },
-      "testEvidence" : {
-        "type" : "string"
-      },
       "evaluationMode" : {
         "type" : "string"
       },
-      "status" : {
+      "id" : {
         "type" : "string"
       },
-      "submissionVersion" : {
-        "type" : "integer"
+      "relativePath" : {
+        "type" : "string"
+      },
+      "reviewHistory" : {
+        "items" : {
+          "additionalProperties" : false,
+          "properties" : {
+            "createdAt" : {
+              "type" : "string"
+            },
+            "details" : {
+              "type" : [ "string", "null" ]
+            },
+            "eventType" : {
+              "type" : "string"
+            },
+            "fromStatus" : {
+              "type" : [ "string", "null" ]
+            },
+            "id" : {
+              "type" : "string"
+            },
+            "rubricBreakdownJson" : {
+              "type" : [ "string", "null" ]
+            },
+            "score" : {
+              "type" : [ "integer", "null" ]
+            },
+            "toStatus" : {
+              "type" : "string"
+            }
+          },
+          "required" : [ "createdAt", "eventType", "id", "toStatus" ],
+          "type" : "object"
+        },
+        "type" : "array"
       },
       "roadmapNode" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
           "id" : {
@@ -57,75 +83,49 @@
           "moduleId" : {
             "type" : "string"
           },
-          "stageId" : {
-            "type" : "string"
-          },
-          "title" : {
-            "type" : "string"
-          },
           "moduleTitle" : {
             "type" : [ "string", "null" ]
           },
+          "stageId" : {
+            "type" : "string"
+          },
           "stageTitle" : {
             "type" : [ "string", "null" ]
+          },
+          "title" : {
+            "type" : "string"
           }
         },
-        "required" : [ "id", "moduleId", "stageId", "title" ]
+        "required" : [ "id", "moduleId", "stageId", "title" ],
+        "type" : [ "object", "null" ]
       },
-      "reviewHistory" : {
-        "type" : "array",
-        "items" : {
-          "type" : "object",
-          "additionalProperties" : false,
-          "properties" : {
-            "id" : {
-              "type" : "string"
-            },
-            "fromStatus" : {
-              "type" : [ "string", "null" ]
-            },
-            "toStatus" : {
-              "type" : "string"
-            },
-            "eventType" : {
-              "type" : "string"
-            },
-            "details" : {
-              "type" : [ "string", "null" ]
-            },
-            "score" : {
-              "type" : [ "integer", "null" ]
-            },
-            "rubricBreakdownJson" : {
-              "type" : [ "string", "null" ]
-            },
-            "createdAt" : {
-              "type" : "string"
-            }
-          },
-          "required" : [ "id", "toStatus", "eventType", "createdAt" ]
-        }
+      "rubricFeedback" : {
+        "type" : [ "string", "null" ]
       },
       "rubricScore" : {
         "type" : [ "integer", "null" ]
       },
-      "rubricFeedback" : {
+      "sensitiveFindings" : {
         "type" : [ "string", "null" ]
       },
       "sensitiveScanPassed" : {
         "type" : [ "boolean", "null" ]
       },
-      "sensitiveFindings" : {
-        "type" : [ "string", "null" ]
+      "status" : {
+        "type" : "string"
       },
-      "acceptedAt" : {
-        "type" : [ "string", "null" ]
+      "submissionVersion" : {
+        "type" : "integer"
       },
-      "createdAt" : {
+      "testEvidence" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "id", "workspaceId", "relativePath", "canonicalPath", "description", "testEvidence", "evaluationMode", "status", "submissionVersion", "reviewHistory", "createdAt" ]
+    "required" : [ "canonicalPath", "createdAt", "description", "evaluationMode", "id", "relativePath", "reviewHistory", "status", "submissionVersion", "testEvidence", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapArtifactService.evaluate"
@@ -138,48 +138,74 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "artifactId" : {
         "type" : "string"
       }
     },
-    "required" : [ "artifactId" ]
+    "required" : [ "artifactId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
-        "type" : "string"
-      },
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "relativePath" : {
-        "type" : "string"
+      "acceptedAt" : {
+        "type" : [ "string", "null" ]
       },
       "canonicalPath" : {
+        "type" : "string"
+      },
+      "createdAt" : {
         "type" : "string"
       },
       "description" : {
         "type" : "string"
       },
-      "testEvidence" : {
-        "type" : "string"
-      },
       "evaluationMode" : {
         "type" : "string"
       },
-      "status" : {
+      "id" : {
         "type" : "string"
       },
-      "submissionVersion" : {
-        "type" : "integer"
+      "relativePath" : {
+        "type" : "string"
+      },
+      "reviewHistory" : {
+        "items" : {
+          "additionalProperties" : false,
+          "properties" : {
+            "createdAt" : {
+              "type" : "string"
+            },
+            "details" : {
+              "type" : [ "string", "null" ]
+            },
+            "eventType" : {
+              "type" : "string"
+            },
+            "fromStatus" : {
+              "type" : [ "string", "null" ]
+            },
+            "id" : {
+              "type" : "string"
+            },
+            "rubricBreakdownJson" : {
+              "type" : [ "string", "null" ]
+            },
+            "score" : {
+              "type" : [ "integer", "null" ]
+            },
+            "toStatus" : {
+              "type" : "string"
+            }
+          },
+          "required" : [ "createdAt", "eventType", "id", "toStatus" ],
+          "type" : "object"
+        },
+        "type" : "array"
       },
       "roadmapNode" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
           "id" : {
@@ -188,75 +214,49 @@
           "moduleId" : {
             "type" : "string"
           },
-          "stageId" : {
-            "type" : "string"
-          },
-          "title" : {
-            "type" : "string"
-          },
           "moduleTitle" : {
             "type" : [ "string", "null" ]
           },
+          "stageId" : {
+            "type" : "string"
+          },
           "stageTitle" : {
             "type" : [ "string", "null" ]
+          },
+          "title" : {
+            "type" : "string"
           }
         },
-        "required" : [ "id", "moduleId", "stageId", "title" ]
+        "required" : [ "id", "moduleId", "stageId", "title" ],
+        "type" : [ "object", "null" ]
       },
-      "reviewHistory" : {
-        "type" : "array",
-        "items" : {
-          "type" : "object",
-          "additionalProperties" : false,
-          "properties" : {
-            "id" : {
-              "type" : "string"
-            },
-            "fromStatus" : {
-              "type" : [ "string", "null" ]
-            },
-            "toStatus" : {
-              "type" : "string"
-            },
-            "eventType" : {
-              "type" : "string"
-            },
-            "details" : {
-              "type" : [ "string", "null" ]
-            },
-            "score" : {
-              "type" : [ "integer", "null" ]
-            },
-            "rubricBreakdownJson" : {
-              "type" : [ "string", "null" ]
-            },
-            "createdAt" : {
-              "type" : "string"
-            }
-          },
-          "required" : [ "id", "toStatus", "eventType", "createdAt" ]
-        }
+      "rubricFeedback" : {
+        "type" : [ "string", "null" ]
       },
       "rubricScore" : {
         "type" : [ "integer", "null" ]
       },
-      "rubricFeedback" : {
+      "sensitiveFindings" : {
         "type" : [ "string", "null" ]
       },
       "sensitiveScanPassed" : {
         "type" : [ "boolean", "null" ]
       },
-      "sensitiveFindings" : {
-        "type" : [ "string", "null" ]
+      "status" : {
+        "type" : "string"
       },
-      "acceptedAt" : {
-        "type" : [ "string", "null" ]
+      "submissionVersion" : {
+        "type" : "integer"
       },
-      "createdAt" : {
+      "testEvidence" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "id", "workspaceId", "relativePath", "canonicalPath", "description", "testEvidence", "evaluationMode", "status", "submissionVersion", "reviewHistory", "createdAt" ]
+    "required" : [ "canonicalPath", "createdAt", "description", "evaluationMode", "id", "relativePath", "reviewHistory", "status", "submissionVersion", "testEvidence", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapArtifactService.artifact"
@@ -269,46 +269,71 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
-        "id" : {
-          "type" : "string"
-        },
-        "workspaceId" : {
-          "type" : "string"
-        },
-        "relativePath" : {
-          "type" : "string"
+        "acceptedAt" : {
+          "type" : [ "string", "null" ]
         },
         "canonicalPath" : {
+          "type" : "string"
+        },
+        "createdAt" : {
           "type" : "string"
         },
         "description" : {
           "type" : "string"
         },
-        "testEvidence" : {
-          "type" : "string"
-        },
         "evaluationMode" : {
           "type" : "string"
         },
-        "status" : {
+        "id" : {
           "type" : "string"
         },
-        "submissionVersion" : {
-          "type" : "integer"
+        "relativePath" : {
+          "type" : "string"
+        },
+        "reviewHistory" : {
+          "items" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "createdAt" : {
+                "type" : "string"
+              },
+              "details" : {
+                "type" : [ "string", "null" ]
+              },
+              "eventType" : {
+                "type" : "string"
+              },
+              "fromStatus" : {
+                "type" : [ "string", "null" ]
+              },
+              "id" : {
+                "type" : "string"
+              },
+              "rubricBreakdownJson" : {
+                "type" : [ "string", "null" ]
+              },
+              "score" : {
+                "type" : [ "integer", "null" ]
+              },
+              "toStatus" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "createdAt", "eventType", "id", "toStatus" ],
+            "type" : "object"
+          },
+          "type" : "array"
         },
         "roadmapNode" : {
-          "type" : [ "object", "null" ],
           "additionalProperties" : false,
           "properties" : {
             "id" : {
@@ -317,76 +342,51 @@
             "moduleId" : {
               "type" : "string"
             },
-            "stageId" : {
-              "type" : "string"
-            },
-            "title" : {
-              "type" : "string"
-            },
             "moduleTitle" : {
               "type" : [ "string", "null" ]
             },
+            "stageId" : {
+              "type" : "string"
+            },
             "stageTitle" : {
               "type" : [ "string", "null" ]
+            },
+            "title" : {
+              "type" : "string"
             }
           },
-          "required" : [ "id", "moduleId", "stageId", "title" ]
+          "required" : [ "id", "moduleId", "stageId", "title" ],
+          "type" : [ "object", "null" ]
         },
-        "reviewHistory" : {
-          "type" : "array",
-          "items" : {
-            "type" : "object",
-            "additionalProperties" : false,
-            "properties" : {
-              "id" : {
-                "type" : "string"
-              },
-              "fromStatus" : {
-                "type" : [ "string", "null" ]
-              },
-              "toStatus" : {
-                "type" : "string"
-              },
-              "eventType" : {
-                "type" : "string"
-              },
-              "details" : {
-                "type" : [ "string", "null" ]
-              },
-              "score" : {
-                "type" : [ "integer", "null" ]
-              },
-              "rubricBreakdownJson" : {
-                "type" : [ "string", "null" ]
-              },
-              "createdAt" : {
-                "type" : "string"
-              }
-            },
-            "required" : [ "id", "toStatus", "eventType", "createdAt" ]
-          }
+        "rubricFeedback" : {
+          "type" : [ "string", "null" ]
         },
         "rubricScore" : {
           "type" : [ "integer", "null" ]
         },
-        "rubricFeedback" : {
+        "sensitiveFindings" : {
           "type" : [ "string", "null" ]
         },
         "sensitiveScanPassed" : {
           "type" : [ "boolean", "null" ]
         },
-        "sensitiveFindings" : {
-          "type" : [ "string", "null" ]
+        "status" : {
+          "type" : "string"
         },
-        "acceptedAt" : {
-          "type" : [ "string", "null" ]
+        "submissionVersion" : {
+          "type" : "integer"
         },
-        "createdAt" : {
+        "testEvidence" : {
+          "type" : "string"
+        },
+        "workspaceId" : {
           "type" : "string"
         }
       },
-      "required" : [ "id", "workspaceId", "relativePath", "canonicalPath", "description", "testEvidence", "evaluationMode", "status", "submissionVersion", "reviewHistory", "createdAt" ]
-    }
+      "required" : [ "canonicalPath", "createdAt", "description", "evaluationMode", "id", "relativePath", "reviewHistory", "status", "submissionVersion", "testEvidence", "workspaceId" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapArtifactService.artifacts"
@@ -399,60 +399,86 @@
   "requiredScope" : "ARTIFACT_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "testEvidence" : {
-        "type" : "string"
-      },
       "description" : {
         "type" : "string"
       },
       "relativePath" : {
-        "type" : "string"
-      },
-      "workspaceId" : {
         "type" : "string"
       },
       "roadmapNodeId" : {
         "type" : "string"
-      }
-    },
-    "required" : [ "testEvidence", "description", "relativePath", "workspaceId", "roadmapNodeId" ]
-  },
-  "outputSchema" : {
-    "type" : "object",
-    "additionalProperties" : false,
-    "properties" : {
-      "id" : {
+      },
+      "testEvidence" : {
         "type" : "string"
       },
       "workspaceId" : {
         "type" : "string"
-      },
-      "relativePath" : {
-        "type" : "string"
+      }
+    },
+    "required" : [ "description", "relativePath", "roadmapNodeId", "testEvidence", "workspaceId" ],
+    "type" : "object"
+  },
+  "outputSchema" : {
+    "additionalProperties" : false,
+    "properties" : {
+      "acceptedAt" : {
+        "type" : [ "string", "null" ]
       },
       "canonicalPath" : {
         "type" : "string"
       },
-      "description" : {
+      "createdAt" : {
         "type" : "string"
       },
-      "testEvidence" : {
+      "description" : {
         "type" : "string"
       },
       "evaluationMode" : {
         "type" : "string"
       },
-      "status" : {
+      "id" : {
         "type" : "string"
       },
-      "submissionVersion" : {
-        "type" : "integer"
+      "relativePath" : {
+        "type" : "string"
+      },
+      "reviewHistory" : {
+        "items" : {
+          "additionalProperties" : false,
+          "properties" : {
+            "createdAt" : {
+              "type" : "string"
+            },
+            "details" : {
+              "type" : [ "string", "null" ]
+            },
+            "eventType" : {
+              "type" : "string"
+            },
+            "fromStatus" : {
+              "type" : [ "string", "null" ]
+            },
+            "id" : {
+              "type" : "string"
+            },
+            "rubricBreakdownJson" : {
+              "type" : [ "string", "null" ]
+            },
+            "score" : {
+              "type" : [ "integer", "null" ]
+            },
+            "toStatus" : {
+              "type" : "string"
+            }
+          },
+          "required" : [ "createdAt", "eventType", "id", "toStatus" ],
+          "type" : "object"
+        },
+        "type" : "array"
       },
       "roadmapNode" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
           "id" : {
@@ -461,75 +487,49 @@
           "moduleId" : {
             "type" : "string"
           },
-          "stageId" : {
-            "type" : "string"
-          },
-          "title" : {
-            "type" : "string"
-          },
           "moduleTitle" : {
             "type" : [ "string", "null" ]
           },
+          "stageId" : {
+            "type" : "string"
+          },
           "stageTitle" : {
             "type" : [ "string", "null" ]
+          },
+          "title" : {
+            "type" : "string"
           }
         },
-        "required" : [ "id", "moduleId", "stageId", "title" ]
+        "required" : [ "id", "moduleId", "stageId", "title" ],
+        "type" : [ "object", "null" ]
       },
-      "reviewHistory" : {
-        "type" : "array",
-        "items" : {
-          "type" : "object",
-          "additionalProperties" : false,
-          "properties" : {
-            "id" : {
-              "type" : "string"
-            },
-            "fromStatus" : {
-              "type" : [ "string", "null" ]
-            },
-            "toStatus" : {
-              "type" : "string"
-            },
-            "eventType" : {
-              "type" : "string"
-            },
-            "details" : {
-              "type" : [ "string", "null" ]
-            },
-            "score" : {
-              "type" : [ "integer", "null" ]
-            },
-            "rubricBreakdownJson" : {
-              "type" : [ "string", "null" ]
-            },
-            "createdAt" : {
-              "type" : "string"
-            }
-          },
-          "required" : [ "id", "toStatus", "eventType", "createdAt" ]
-        }
+      "rubricFeedback" : {
+        "type" : [ "string", "null" ]
       },
       "rubricScore" : {
         "type" : [ "integer", "null" ]
       },
-      "rubricFeedback" : {
+      "sensitiveFindings" : {
         "type" : [ "string", "null" ]
       },
       "sensitiveScanPassed" : {
         "type" : [ "boolean", "null" ]
       },
-      "sensitiveFindings" : {
-        "type" : [ "string", "null" ]
+      "status" : {
+        "type" : "string"
       },
-      "acceptedAt" : {
-        "type" : [ "string", "null" ]
+      "submissionVersion" : {
+        "type" : "integer"
       },
-      "createdAt" : {
+      "testEvidence" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "id", "workspaceId", "relativePath", "canonicalPath", "description", "testEvidence", "evaluationMode", "status", "submissionVersion", "reviewHistory", "createdAt" ]
+    "required" : [ "canonicalPath", "createdAt", "description", "evaluationMode", "id", "relativePath", "reviewHistory", "status", "submissionVersion", "testEvidence", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RoadmapArtifactService.submit"
@@ -542,17 +542,16 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "attemptId" : {
         "type" : "string"
       }
     },
-    "required" : [ "attemptId" ]
+    "required" : [ "attemptId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "id" : {
@@ -561,79 +560,69 @@
       "quizId" : {
         "type" : "string"
       },
-      "score" : {
-        "type" : "number"
-      },
-      "status" : {
-        "type" : "string"
-      },
-      "warning" : {
-        "type" : [ "string", "null" ]
-      },
       "results" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
-            "questionId" : {
-              "type" : "string"
-            },
-            "type" : {
-              "type" : "string"
-            },
-            "questionText" : {
-              "type" : "string"
-            },
-            "options" : {
-              "type" : [ "array", "null" ],
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "selectedAnswers" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
             "codeAnswer" : {
-              "type" : [ "string", "null" ]
-            },
-            "correctAnswers" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "referenceAnswer" : {
               "type" : [ "string", "null" ]
             },
             "correct" : {
               "type" : "boolean"
             },
-            "knowledgePoint" : {
+            "correctAnswers" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "evaluation" : {
+              "additionalProperties" : { },
+              "type" : [ "object", "null" ]
+            },
+            "evaluationMethod" : {
               "type" : [ "string", "null" ]
             },
             "explanation" : {
               "type" : [ "string", "null" ]
             },
-            "evaluationMethod" : {
+            "knowledgePoint" : {
+              "type" : [ "string", "null" ]
+            },
+            "options" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : [ "array", "null" ]
+            },
+            "questionId" : {
+              "type" : "string"
+            },
+            "questionText" : {
+              "type" : "string"
+            },
+            "referenceAnswer" : {
               "type" : [ "string", "null" ]
             },
             "score" : {
               "type" : [ "number", "null" ]
             },
-            "evaluation" : {
-              "type" : [ "object", "null" ],
-              "additionalProperties" : { }
+            "selectedAnswers" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : {
+              "type" : "string"
             }
           },
-          "required" : [ "questionId", "type", "questionText", "selectedAnswers", "correctAnswers", "correct" ]
-        }
+          "required" : [ "correct", "correctAnswers", "questionId", "questionText", "selectedAnswers", "type" ],
+          "type" : "object"
+        },
+        "type" : "array"
       },
       "reviewProgress" : {
-        "type" : "object",
         "additionalProperties" : false,
         "properties" : {
           "clearedCount" : {
@@ -643,10 +632,21 @@
             "type" : "integer"
           }
         },
-        "required" : [ "clearedCount", "remainingCount" ]
+        "required" : [ "clearedCount", "remainingCount" ],
+        "type" : "object"
+      },
+      "score" : {
+        "type" : "number"
+      },
+      "status" : {
+        "type" : "string"
+      },
+      "warning" : {
+        "type" : [ "string", "null" ]
       }
     },
-    "required" : [ "id", "quizId", "score", "status", "results", "reviewProgress" ]
+    "required" : [ "id", "quizId", "results", "reviewProgress", "score", "status" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "QuizService.getAttempt"
@@ -659,44 +659,44 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
+        "attemptCount" : {
+          "type" : "integer"
+        },
+        "evidenceCount" : {
+          "type" : "integer"
+        },
         "knowledgePoint" : {
           "type" : "string"
+        },
+        "quizScore" : {
+          "type" : [ "number", "null" ]
         },
         "score" : {
           "type" : "number"
         },
-        "quizScore" : {
+        "selfAssessmentScore" : {
           "type" : [ "number", "null" ]
         },
         "taskScore" : {
           "type" : [ "number", "null" ]
         },
-        "selfAssessmentScore" : {
-          "type" : [ "number", "null" ]
-        },
-        "evidenceCount" : {
-          "type" : "integer"
-        },
-        "attemptCount" : {
-          "type" : "integer"
-        },
         "updatedAt" : {
           "type" : "string"
         }
       },
-      "required" : [ "knowledgePoint", "score", "evidenceCount", "attemptCount", "updatedAt" ]
-    }
+      "required" : [ "attemptCount", "evidenceCount", "knowledgePoint", "score", "updatedAt" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "QuizService.listMastery"
@@ -709,52 +709,26 @@
   "requiredScope" : "QUIZ_GENERATION",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "nodeId" : {
         "type" : "string"
       }
     },
-    "required" : [ "nodeId" ]
+    "required" : [ "nodeId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "nodeId" : {
-        "type" : "string"
-      },
-      "status" : {
-        "type" : "string"
-      },
-      "quizId" : {
-        "type" : [ "string", "null" ]
-      },
-      "latestAttemptId" : {
-        "type" : [ "string", "null" ]
-      },
       "generation" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
-          "jobId" : {
-            "type" : "string"
-          },
-          "purpose" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string"
-          },
-          "retrySequence" : {
-            "type" : "integer"
-          },
           "attemptCount" : {
             "type" : "integer"
           },
-          "quizId" : {
-            "type" : [ "string", "null" ]
+          "jobId" : {
+            "type" : "string"
           },
           "lastError" : {
             "type" : [ "string", "null" ]
@@ -762,14 +736,40 @@
           "leaseUntil" : {
             "type" : [ "string", "null" ]
           },
+          "purpose" : {
+            "type" : "string"
+          },
+          "quizId" : {
+            "type" : [ "string", "null" ]
+          },
+          "retrySequence" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
           "updatedAt" : {
             "type" : "string"
           }
         },
-        "required" : [ "jobId", "purpose", "status", "retrySequence", "attemptCount", "updatedAt" ]
+        "required" : [ "attemptCount", "jobId", "purpose", "retrySequence", "status", "updatedAt" ],
+        "type" : [ "object", "null" ]
+      },
+      "latestAttemptId" : {
+        "type" : [ "string", "null" ]
+      },
+      "nodeId" : {
+        "type" : "string"
+      },
+      "quizId" : {
+        "type" : [ "string", "null" ]
+      },
+      "status" : {
+        "type" : "string"
       }
     },
-    "required" : [ "nodeId", "status" ]
+    "required" : [ "nodeId", "status" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RoadmapLearningLoopService.retryQuiz"
@@ -782,52 +782,26 @@
   "requiredScope" : "QUIZ_GENERATION",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "nodeId" : {
         "type" : "string"
       }
     },
-    "required" : [ "nodeId" ]
+    "required" : [ "nodeId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "nodeId" : {
-        "type" : "string"
-      },
-      "status" : {
-        "type" : "string"
-      },
-      "quizId" : {
-        "type" : [ "string", "null" ]
-      },
-      "latestAttemptId" : {
-        "type" : [ "string", "null" ]
-      },
       "generation" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
-          "jobId" : {
-            "type" : "string"
-          },
-          "purpose" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string"
-          },
-          "retrySequence" : {
-            "type" : "integer"
-          },
           "attemptCount" : {
             "type" : "integer"
           },
-          "quizId" : {
-            "type" : [ "string", "null" ]
+          "jobId" : {
+            "type" : "string"
           },
           "lastError" : {
             "type" : [ "string", "null" ]
@@ -835,14 +809,40 @@
           "leaseUntil" : {
             "type" : [ "string", "null" ]
           },
+          "purpose" : {
+            "type" : "string"
+          },
+          "quizId" : {
+            "type" : [ "string", "null" ]
+          },
+          "retrySequence" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
           "updatedAt" : {
             "type" : "string"
           }
         },
-        "required" : [ "jobId", "purpose", "status", "retrySequence", "attemptCount", "updatedAt" ]
+        "required" : [ "attemptCount", "jobId", "purpose", "retrySequence", "status", "updatedAt" ],
+        "type" : [ "object", "null" ]
+      },
+      "latestAttemptId" : {
+        "type" : [ "string", "null" ]
+      },
+      "nodeId" : {
+        "type" : "string"
+      },
+      "quizId" : {
+        "type" : [ "string", "null" ]
+      },
+      "status" : {
+        "type" : "string"
       }
     },
-    "required" : [ "nodeId", "status" ]
+    "required" : [ "nodeId", "status" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RoadmapLearningLoopService.retryQuiz"
@@ -855,52 +855,26 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "nodeId" : {
         "type" : "string"
       }
     },
-    "required" : [ "nodeId" ]
+    "required" : [ "nodeId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "nodeId" : {
-        "type" : "string"
-      },
-      "status" : {
-        "type" : "string"
-      },
-      "quizId" : {
-        "type" : [ "string", "null" ]
-      },
-      "latestAttemptId" : {
-        "type" : [ "string", "null" ]
-      },
       "generation" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
-          "jobId" : {
-            "type" : "string"
-          },
-          "purpose" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string"
-          },
-          "retrySequence" : {
-            "type" : "integer"
-          },
           "attemptCount" : {
             "type" : "integer"
           },
-          "quizId" : {
-            "type" : [ "string", "null" ]
+          "jobId" : {
+            "type" : "string"
           },
           "lastError" : {
             "type" : [ "string", "null" ]
@@ -908,14 +882,40 @@
           "leaseUntil" : {
             "type" : [ "string", "null" ]
           },
+          "purpose" : {
+            "type" : "string"
+          },
+          "quizId" : {
+            "type" : [ "string", "null" ]
+          },
+          "retrySequence" : {
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
           "updatedAt" : {
             "type" : "string"
           }
         },
-        "required" : [ "jobId", "purpose", "status", "retrySequence", "attemptCount", "updatedAt" ]
+        "required" : [ "attemptCount", "jobId", "purpose", "retrySequence", "status", "updatedAt" ],
+        "type" : [ "object", "null" ]
+      },
+      "latestAttemptId" : {
+        "type" : [ "string", "null" ]
+      },
+      "nodeId" : {
+        "type" : "string"
+      },
+      "quizId" : {
+        "type" : [ "string", "null" ]
+      },
+      "status" : {
+        "type" : "string"
       }
     },
-    "required" : [ "nodeId", "status" ]
+    "required" : [ "nodeId", "status" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapLearningLoopService.quiz"
@@ -928,110 +928,110 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "quizId" : {
         "type" : "string"
       }
     },
-    "required" : [ "quizId" ]
+    "required" : [ "quizId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "id" : {
         "type" : "string"
       },
-      "materialId" : {
-        "type" : [ "string", "null" ]
-      },
-      "taskId" : {
-        "type" : [ "string", "null" ]
+      "kind" : {
+        "type" : "string"
       },
       "lessonId" : {
         "type" : [ "string", "null" ]
       },
-      "kind" : {
-        "type" : "string"
-      },
-      "title" : {
-        "type" : "string"
+      "materialId" : {
+        "type" : [ "string", "null" ]
       },
       "modelName" : {
         "type" : [ "string", "null" ]
       },
       "questions" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
-            "id" : {
-              "type" : "string"
-            },
-            "type" : {
-              "type" : "string"
+            "codingKind" : {
+              "type" : [ "string", "null" ]
             },
             "difficulty" : {
               "type" : "string"
             },
-            "codingKind" : {
+            "id" : {
+              "type" : "string"
+            },
+            "knowledgePoint" : {
               "type" : [ "string", "null" ]
             },
             "language" : {
               "type" : [ "string", "null" ]
             },
-            "knowledgePoint" : {
-              "type" : [ "string", "null" ]
+            "options" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : [ "array", "null" ]
             },
             "questionText" : {
               "type" : "string"
             },
-            "options" : {
-              "type" : [ "array", "null" ],
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "starterCode" : {
-              "type" : [ "string", "null" ]
-            },
             "sources" : {
-              "type" : "array",
               "items" : {
-                "type" : "object",
                 "additionalProperties" : false,
                 "properties" : {
-                  "sourceType" : {
-                    "type" : "string"
+                  "locator" : {
+                    "type" : [ "string", "null" ]
                   },
                   "materialId" : {
                     "type" : [ "string", "null" ]
                   },
-                  "webResultId" : {
+                  "snippet" : {
                     "type" : [ "string", "null" ]
+                  },
+                  "sourceType" : {
+                    "type" : "string"
                   },
                   "title" : {
                     "type" : "string"
                   },
-                  "locator" : {
-                    "type" : [ "string", "null" ]
-                  },
-                  "snippet" : {
+                  "webResultId" : {
                     "type" : [ "string", "null" ]
                   }
                 },
-                "required" : [ "sourceType", "title" ]
-              }
+                "required" : [ "sourceType", "title" ],
+                "type" : "object"
+              },
+              "type" : "array"
+            },
+            "starterCode" : {
+              "type" : [ "string", "null" ]
+            },
+            "type" : {
+              "type" : "string"
             }
           },
-          "required" : [ "id", "type", "difficulty", "questionText", "sources" ]
-        }
+          "required" : [ "difficulty", "id", "questionText", "sources", "type" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "taskId" : {
+        "type" : [ "string", "null" ]
+      },
+      "title" : {
+        "type" : "string"
       }
     },
-    "required" : [ "id", "kind", "title", "questions" ]
+    "required" : [ "id", "kind", "questions", "title" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "QuizService.get"
@@ -1044,36 +1044,36 @@
   "requiredScope" : "QUIZ_GENERATION",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "chapterKey" : {
         "type" : "string"
       }
     },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "id" : {
         "type" : "string"
       },
-      "quizId" : {
-        "type" : "string"
-      },
-      "status" : {
-        "type" : "string"
-      },
       "questionCount" : {
         "type" : "integer"
       },
+      "quizId" : {
+        "type" : "string"
+      },
       "remainingCount" : {
         "type" : "integer"
+      },
+      "status" : {
+        "type" : "string"
       }
     },
-    "required" : [ "id", "quizId", "status", "questionCount", "remainingCount" ]
+    "required" : [ "id", "questionCount", "quizId", "remainingCount", "status" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "WrongQuestionReviewService.create"
@@ -1086,133 +1086,133 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "page" : {
-        "type" : "integer"
-      },
       "chapterKey" : {
         "type" : "string"
       },
-      "status" : {
-        "type" : "string"
+      "page" : {
+        "type" : "integer"
       },
       "size" : {
         "type" : "integer"
+      },
+      "status" : {
+        "type" : "string"
       }
     },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
-        "id" : {
-          "type" : "string"
-        },
-        "status" : {
-          "type" : "string"
-        },
         "chapterKey" : {
           "type" : "string"
         },
         "chapterTitle" : {
           "type" : "string"
         },
-        "type" : {
-          "type" : "string"
+        "codingKind" : {
+          "type" : [ "string", "null" ]
+        },
+        "correctAnswers" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
         },
         "difficulty" : {
           "type" : "string"
         },
-        "codingKind" : {
+        "explanation" : {
+          "type" : [ "string", "null" ]
+        },
+        "firstWrongAt" : {
+          "type" : "string"
+        },
+        "id" : {
+          "type" : "string"
+        },
+        "knowledgePoint" : {
           "type" : [ "string", "null" ]
         },
         "language" : {
           "type" : [ "string", "null" ]
         },
-        "knowledgePoint" : {
-          "type" : [ "string", "null" ]
-        },
-        "questionText" : {
+        "lastWrongAt" : {
           "type" : "string"
-        },
-        "options" : {
-          "type" : [ "array", "null" ],
-          "items" : {
-            "type" : "string"
-          }
-        },
-        "latestSelectedAnswers" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          }
         },
         "latestCodeAnswer" : {
           "type" : [ "string", "null" ]
         },
-        "correctAnswers" : {
-          "type" : "array",
+        "latestSelectedAnswers" : {
           "items" : {
             "type" : "string"
-          }
+          },
+          "type" : "array"
         },
-        "referenceAnswer" : {
+        "masteredAt" : {
           "type" : [ "string", "null" ]
         },
-        "explanation" : {
-          "type" : [ "string", "null" ]
-        },
-        "sources" : {
-          "type" : "array",
+        "options" : {
           "items" : {
-            "type" : "object",
-            "additionalProperties" : false,
-            "properties" : {
-              "sourceType" : {
-                "type" : "string"
-              },
-              "materialId" : {
-                "type" : [ "string", "null" ]
-              },
-              "webResultId" : {
-                "type" : [ "string", "null" ]
-              },
-              "title" : {
-                "type" : "string"
-              },
-              "locator" : {
-                "type" : [ "string", "null" ]
-              },
-              "snippet" : {
-                "type" : [ "string", "null" ]
-              }
-            },
-            "required" : [ "sourceType", "title" ]
-          }
+            "type" : "string"
+          },
+          "type" : [ "array", "null" ]
         },
-        "wrongCount" : {
-          "type" : "integer"
+        "questionText" : {
+          "type" : "string"
         },
         "redoCount" : {
           "type" : "integer"
         },
-        "firstWrongAt" : {
-          "type" : "string"
-        },
-        "lastWrongAt" : {
-          "type" : "string"
-        },
-        "masteredAt" : {
+        "referenceAnswer" : {
           "type" : [ "string", "null" ]
+        },
+        "sources" : {
+          "items" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "locator" : {
+                "type" : [ "string", "null" ]
+              },
+              "materialId" : {
+                "type" : [ "string", "null" ]
+              },
+              "snippet" : {
+                "type" : [ "string", "null" ]
+              },
+              "sourceType" : {
+                "type" : "string"
+              },
+              "title" : {
+                "type" : "string"
+              },
+              "webResultId" : {
+                "type" : [ "string", "null" ]
+              }
+            },
+            "required" : [ "sourceType", "title" ],
+            "type" : "object"
+          },
+          "type" : "array"
+        },
+        "status" : {
+          "type" : "string"
+        },
+        "type" : {
+          "type" : "string"
+        },
+        "wrongCount" : {
+          "type" : "integer"
         }
       },
-      "required" : [ "id", "status", "chapterKey", "chapterTitle", "type", "difficulty", "questionText", "latestSelectedAnswers", "correctAnswers", "sources", "wrongCount", "redoCount", "firstWrongAt", "lastWrongAt" ]
-    }
+      "required" : [ "chapterKey", "chapterTitle", "correctAnswers", "difficulty", "firstWrongAt", "id", "lastWrongAt", "latestSelectedAnswers", "questionText", "redoCount", "sources", "status", "type", "wrongCount" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "WrongQuestionService.list"
@@ -1225,67 +1225,67 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "activeCount" : {
         "type" : "integer"
       },
-      "masteredCount" : {
-        "type" : "integer"
-      },
       "chapters" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
+            "activeCount" : {
+              "type" : "integer"
+            },
             "chapterKey" : {
               "type" : "string"
             },
             "chapterTitle" : {
               "type" : "string"
             },
-            "activeCount" : {
-              "type" : "integer"
-            },
             "masteredCount" : {
               "type" : "integer"
             }
           },
-          "required" : [ "chapterKey", "chapterTitle", "activeCount", "masteredCount" ]
-        }
+          "required" : [ "activeCount", "chapterKey", "chapterTitle", "masteredCount" ],
+          "type" : "object"
+        },
+        "type" : "array"
       },
       "currentReview" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
           "id" : {
             "type" : "string"
           },
-          "quizId" : {
-            "type" : "string"
-          },
-          "status" : {
-            "type" : "string"
-          },
           "questionCount" : {
             "type" : "integer"
           },
+          "quizId" : {
+            "type" : "string"
+          },
           "remainingCount" : {
             "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
           }
         },
-        "required" : [ "id", "quizId", "status", "questionCount", "remainingCount" ]
+        "required" : [ "id", "questionCount", "quizId", "remainingCount", "status" ],
+        "type" : [ "object", "null" ]
+      },
+      "masteredCount" : {
+        "type" : "integer"
       }
     },
-    "required" : [ "activeCount", "masteredCount", "chapters" ]
+    "required" : [ "activeCount", "chapters", "masteredCount" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WrongQuestionService.summary"
@@ -1298,21 +1298,28 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
+        "createdAt" : {
+          "type" : "string"
+        },
         "id" : {
           "type" : "string"
         },
-        "type" : {
+        "localTime" : {
+          "type" : "string"
+        },
+        "requiredScope" : {
+          "type" : "string"
+        },
+        "riskLevel" : {
           "type" : "string"
         },
         "status" : {
@@ -1321,24 +1328,17 @@
         "timezone" : {
           "type" : "string"
         },
-        "localTime" : {
-          "type" : "string"
-        },
-        "riskLevel" : {
-          "type" : "string"
-        },
-        "requiredScope" : {
-          "type" : "string"
-        },
-        "createdAt" : {
+        "type" : {
           "type" : "string"
         },
         "updatedAt" : {
           "type" : "string"
         }
       },
-      "required" : [ "id", "type", "status", "timezone", "localTime", "riskLevel", "requiredScope", "createdAt", "updatedAt" ]
-    }
+      "required" : [ "createdAt", "id", "localTime", "requiredScope", "riskLevel", "status", "timezone", "type", "updatedAt" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "AssistantAutomationService.list"
@@ -1351,13 +1351,12 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "paused" : {
@@ -1367,7 +1366,8 @@
         "type" : "string"
       }
     },
-    "required" : [ "paused", "updatedAt" ]
+    "required" : [ "paused", "updatedAt" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "AssistantAutomationService.settings"
@@ -1380,7 +1380,6 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "q" : {
@@ -1390,39 +1389,40 @@
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "q" ]
+    "required" : [ "q", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "query" : {
-        "type" : "string"
-      },
       "matches" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
-            "relativePath" : {
+            "lineContent" : {
               "type" : "string"
             },
             "lineNumber" : {
               "type" : "integer"
             },
-            "lineContent" : {
+            "relativePath" : {
               "type" : "string"
             }
           },
-          "required" : [ "relativePath", "lineNumber", "lineContent" ]
-        }
+          "required" : [ "lineContent", "lineNumber", "relativePath" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "query" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "query", "matches" ]
+    "required" : [ "matches", "query", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.searchCode"
@@ -1435,7 +1435,6 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "path" : {
@@ -1445,19 +1444,16 @@
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "path" ]
+    "required" : [ "path", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
+      "content" : {
         "type" : "string"
       },
       "relativePath" : {
-        "type" : "string"
-      },
-      "content" : {
         "type" : "string"
       },
       "sizeBytes" : {
@@ -1465,9 +1461,13 @@
       },
       "truncated" : {
         "type" : "boolean"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "relativePath", "content", "sizeBytes", "truncated" ]
+    "required" : [ "content", "relativePath", "sizeBytes", "truncated", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.readFile"
@@ -1480,49 +1480,49 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId" ]
+    "required" : [ "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "rootPath" : {
-        "type" : "string"
-      },
       "entries" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
-            "relativePath" : {
-              "type" : "string"
+            "directory" : {
+              "type" : "boolean"
             },
             "name" : {
               "type" : "string"
             },
-            "directory" : {
-              "type" : "boolean"
+            "relativePath" : {
+              "type" : "string"
             },
             "sizeBytes" : {
               "type" : "integer"
             }
           },
-          "required" : [ "relativePath", "name", "directory", "sizeBytes" ]
-        }
+          "required" : [ "directory", "name", "relativePath", "sizeBytes" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "rootPath" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "rootPath", "entries" ]
+    "required" : [ "entries", "rootPath", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.getFileTree"
@@ -1535,13 +1535,15 @@
   "requiredScope" : "DEVELOPER_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "changeFingerprint" : {
+        "type" : "string"
+      },
       "expectedHead" : {
         "type" : "string"
       },
-      "changeFingerprint" : {
+      "message" : {
         "type" : "string"
       },
       "paths" : {
@@ -1549,37 +1551,35 @@
       },
       "workspaceId" : {
         "type" : "string"
-      },
-      "message" : {
-        "type" : "string"
       }
     },
-    "required" : [ "expectedHead", "changeFingerprint", "paths", "workspaceId", "message" ]
+    "required" : [ "changeFingerprint", "expectedHead", "message", "paths", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
+      "commitId" : {
         "type" : "string"
       },
-      "commitId" : {
+      "committedAt" : {
         "type" : "string"
       },
       "message" : {
         "type" : "string"
       },
       "paths" : {
-        "type" : "array",
         "items" : {
           "type" : "string"
-        }
+        },
+        "type" : "array"
       },
-      "committedAt" : {
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "commitId", "message", "paths", "committedAt" ]
+    "required" : [ "commitId", "committedAt", "message", "paths", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "WorkspaceDeveloperService.commitConfirmed"
@@ -1592,48 +1592,48 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
+      "message" : {
         "type" : "string"
       },
       "paths" : {
         "type" : "array"
       },
-      "message" : {
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "paths", "message" ]
+    "required" : [ "message", "paths", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
       "branch" : {
-        "type" : "string"
-      },
-      "expectedHead" : {
         "type" : "string"
       },
       "changeFingerprint" : {
         "type" : "string"
       },
-      "paths" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
+      "expectedHead" : {
+        "type" : "string"
       },
       "message" : {
         "type" : "string"
+      },
+      "paths" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "branch", "expectedHead", "changeFingerprint", "paths", "message" ]
+    "required" : [ "branch", "changeFingerprint", "expectedHead", "message", "paths", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.previewGitCommit"
@@ -1646,30 +1646,30 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId" ]
+    "required" : [ "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
       "content" : {
         "type" : "string"
       },
       "truncated" : {
         "type" : "boolean"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "content", "truncated" ]
+    "required" : [ "content", "truncated", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.getGitDiff"
@@ -1682,7 +1682,6 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "limit" : {
@@ -1692,23 +1691,24 @@
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId" ]
+    "required" : [ "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
       "content" : {
         "type" : "string"
       },
       "truncated" : {
         "type" : "boolean"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "content", "truncated" ]
+    "required" : [ "content", "truncated", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.getGitLog"
@@ -1721,25 +1721,9 @@
   "requiredScope" : "DEVELOPER_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "branch" : {
-        "type" : "string"
-      },
-      "remoteName" : {
-        "type" : "string"
-      },
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "timeoutSeconds" : {
-        "type" : "integer"
-      },
-      "remoteUrlDigest" : {
-        "type" : "string"
-      },
-      "expectedRemoteRefCommit" : {
         "type" : "string"
       },
       "expectedHead" : {
@@ -1747,31 +1731,47 @@
       },
       "expectedRemoteRef" : {
         "type" : "string"
-      }
-    },
-    "required" : [ "branch", "remoteName", "workspaceId", "timeoutSeconds", "remoteUrlDigest", "expectedRemoteRefCommit", "expectedHead", "expectedRemoteRef" ]
-  },
-  "outputSchema" : {
-    "type" : "object",
-    "additionalProperties" : false,
-    "properties" : {
-      "workspaceId" : {
+      },
+      "expectedRemoteRefCommit" : {
         "type" : "string"
       },
       "remoteName" : {
         "type" : "string"
       },
+      "remoteUrlDigest" : {
+        "type" : "string"
+      },
+      "timeoutSeconds" : {
+        "type" : "integer"
+      },
+      "workspaceId" : {
+        "type" : "string"
+      }
+    },
+    "required" : [ "branch", "expectedHead", "expectedRemoteRef", "expectedRemoteRefCommit", "remoteName", "remoteUrlDigest", "timeoutSeconds", "workspaceId" ],
+    "type" : "object"
+  },
+  "outputSchema" : {
+    "additionalProperties" : false,
+    "properties" : {
       "branch" : {
+        "type" : "string"
+      },
+      "pushedAt" : {
         "type" : "string"
       },
       "pushedCommit" : {
         "type" : "string"
       },
-      "pushedAt" : {
+      "remoteName" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "remoteName", "branch", "pushedCommit", "pushedAt" ]
+    "required" : [ "branch", "pushedAt", "pushedCommit", "remoteName", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "WorkspaceDeveloperService.pushConfirmed"
@@ -1784,27 +1784,20 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId" ]
+    "required" : [ "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "remoteName" : {
-        "type" : "string"
-      },
-      "remoteUrlDigest" : {
-        "type" : "string"
+      "aheadCount" : {
+        "type" : "integer"
       },
       "branch" : {
         "type" : "string"
@@ -1818,14 +1811,21 @@
       "expectedRemoteRefCommit" : {
         "type" : "string"
       },
-      "aheadCount" : {
-        "type" : "integer"
+      "remoteName" : {
+        "type" : "string"
+      },
+      "remoteUrlDigest" : {
+        "type" : "string"
       },
       "timeoutSeconds" : {
         "type" : "integer"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "remoteName", "remoteUrlDigest", "branch", "expectedHead", "expectedRemoteRef", "expectedRemoteRefCommit", "aheadCount", "timeoutSeconds" ]
+    "required" : [ "aheadCount", "branch", "expectedHead", "expectedRemoteRef", "expectedRemoteRefCommit", "remoteName", "remoteUrlDigest", "timeoutSeconds", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.previewGitPush"
@@ -1838,48 +1838,48 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId" ]
+    "required" : [ "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "gitRepository" : {
-        "type" : "boolean"
-      },
       "branch" : {
-        "type" : [ "string", "null" ]
-      },
-      "currentCommit" : {
         "type" : [ "string", "null" ]
       },
       "clean" : {
         "type" : "boolean"
       },
+      "currentCommit" : {
+        "type" : [ "string", "null" ]
+      },
+      "gitRepository" : {
+        "type" : "boolean"
+      },
       "modifiedFiles" : {
-        "type" : "array",
         "items" : {
           "type" : "string"
-        }
+        },
+        "type" : "array"
       },
       "untrackedFiles" : {
-        "type" : "array",
         "items" : {
           "type" : "string"
-        }
+        },
+        "type" : "array"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "gitRepository", "clean", "modifiedFiles", "untrackedFiles" ]
+    "required" : [ "clean", "gitRepository", "modifiedFiles", "untrackedFiles", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.getGitStatus"
@@ -1892,45 +1892,44 @@
   "requiredScope" : "DEVELOPER_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "actionKey" : {
+        "type" : "string"
+      },
       "businessApiAvailable" : {
         "type" : "boolean"
       },
-      "targetKey" : {
-        "type" : "string"
-      },
       "channel" : {
         "type" : "string"
       },
-      "actionKey" : {
+      "targetKey" : {
         "type" : "string"
       }
     },
-    "required" : [ "businessApiAvailable", "targetKey", "channel", "actionKey" ]
+    "required" : [ "actionKey", "businessApiAvailable", "channel", "targetKey" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "channel" : {
-        "type" : "string"
-      },
       "actionKey" : {
         "type" : "string"
-      },
-      "targetKey" : {
-        "type" : "string"
-      },
-      "localAdapterInvoked" : {
-        "type" : "boolean"
       },
       "adapter" : {
         "type" : [ "string", "null" ]
       },
-      "targetDigest" : {
+      "channel" : {
+        "type" : "string"
+      },
+      "finishedAt" : {
         "type" : [ "string", "null" ]
+      },
+      "localAdapterInvoked" : {
+        "type" : "boolean"
+      },
+      "message" : {
+        "type" : "string"
       },
       "receiptStatus" : {
         "type" : [ "string", "null" ]
@@ -1938,14 +1937,15 @@
       "startedAt" : {
         "type" : [ "string", "null" ]
       },
-      "finishedAt" : {
+      "targetDigest" : {
         "type" : [ "string", "null" ]
       },
-      "message" : {
+      "targetKey" : {
         "type" : "string"
       }
     },
-    "required" : [ "channel", "actionKey", "targetKey", "localAdapterInvoked", "message" ]
+    "required" : [ "actionKey", "channel", "localAdapterInvoked", "message", "targetKey" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "LocalInterfaceFallbackService.execute"
@@ -1958,35 +1958,31 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "actionKey" : {
+        "type" : "string"
+      },
       "businessApiAvailable" : {
         "type" : "boolean"
       },
-      "targetKey" : {
-        "type" : "string"
-      },
       "channel" : {
         "type" : "string"
       },
-      "actionKey" : {
+      "targetKey" : {
         "type" : "string"
       }
     },
-    "required" : [ "businessApiAvailable", "targetKey", "channel", "actionKey" ]
+    "required" : [ "actionKey", "businessApiAvailable", "channel", "targetKey" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "channel" : {
-        "type" : "string"
-      },
       "actionKey" : {
         "type" : "string"
       },
-      "targetKey" : {
+      "channel" : {
         "type" : "string"
       },
       "fallbackRequired" : {
@@ -1994,9 +1990,13 @@
       },
       "reason" : {
         "type" : "string"
+      },
+      "targetKey" : {
+        "type" : "string"
       }
     },
-    "required" : [ "channel", "actionKey", "targetKey", "fallbackRequired", "reason" ]
+    "required" : [ "actionKey", "channel", "fallbackRequired", "reason", "targetKey" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "InterfaceFallbackPolicy.preview"
@@ -2009,33 +2009,13 @@
   "requiredScope" : "DEVELOPER_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "targetFile" : {
-        "type" : "string"
-      },
-      "unifiedDiff" : {
-        "type" : "string"
-      },
       "expectedSha256" : {
-        "type" : "string"
-      },
-      "workspaceId" : {
         "type" : "string"
       },
       "explanation" : {
         "type" : "string"
-      }
-    },
-    "required" : [ "workspaceId", "unifiedDiff", "targetFile", "expectedSha256" ]
-  },
-  "outputSchema" : {
-    "type" : "object",
-    "additionalProperties" : false,
-    "properties" : {
-      "workspaceId" : {
-        "type" : "string"
       },
       "targetFile" : {
         "type" : "string"
@@ -2043,11 +2023,21 @@
       "unifiedDiff" : {
         "type" : "string"
       },
-      "expectedSha256" : {
+      "workspaceId" : {
         "type" : "string"
-      },
-      "resultSha256" : {
-        "type" : [ "string", "null" ]
+      }
+    },
+    "required" : [ "expectedSha256", "targetFile", "unifiedDiff", "workspaceId" ],
+    "type" : "object"
+  },
+  "outputSchema" : {
+    "additionalProperties" : false,
+    "properties" : {
+      "affectedLines" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
       },
       "conflict" : {
         "type" : "boolean"
@@ -2055,17 +2045,27 @@
       "conflictReason" : {
         "type" : [ "string", "null" ]
       },
-      "affectedLines" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
+      "expectedSha256" : {
+        "type" : "string"
+      },
+      "resultSha256" : {
+        "type" : [ "string", "null" ]
       },
       "safeToApply" : {
         "type" : "boolean"
+      },
+      "targetFile" : {
+        "type" : "string"
+      },
+      "unifiedDiff" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "targetFile", "unifiedDiff", "expectedSha256", "conflict", "affectedLines", "safeToApply" ]
+    "required" : [ "affectedLines", "conflict", "expectedSha256", "safeToApply", "targetFile", "unifiedDiff", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "WorkspaceDeveloperService.applyConfirmedPatch"
@@ -2078,39 +2078,29 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
+      "diff" : {
         "type" : "string"
       },
       "targetFile" : {
         "type" : "string"
       },
-      "diff" : {
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "targetFile", "diff" ]
+    "required" : [ "diff", "targetFile", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "targetFile" : {
-        "type" : "string"
-      },
-      "unifiedDiff" : {
-        "type" : "string"
-      },
-      "expectedSha256" : {
-        "type" : "string"
-      },
-      "resultSha256" : {
-        "type" : [ "string", "null" ]
+      "affectedLines" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
       },
       "conflict" : {
         "type" : "boolean"
@@ -2118,17 +2108,27 @@
       "conflictReason" : {
         "type" : [ "string", "null" ]
       },
-      "affectedLines" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
+      "expectedSha256" : {
+        "type" : "string"
+      },
+      "resultSha256" : {
+        "type" : [ "string", "null" ]
       },
       "safeToApply" : {
         "type" : "boolean"
+      },
+      "targetFile" : {
+        "type" : "string"
+      },
+      "unifiedDiff" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "targetFile", "unifiedDiff", "expectedSha256", "conflict", "affectedLines", "safeToApply" ]
+    "required" : [ "affectedLines", "conflict", "expectedSha256", "safeToApply", "targetFile", "unifiedDiff", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.previewPatch"
@@ -2141,7 +2141,6 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "changedFiles" : {
@@ -2151,25 +2150,14 @@
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "changedFiles" ]
+    "required" : [ "changedFiles", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "templates" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
       "executions" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
             "templateType" : {
@@ -2179,20 +2167,32 @@
               "type" : "string"
             }
           },
-          "required" : [ "templateType", "workingDirectory" ]
-        }
+          "required" : [ "templateType", "workingDirectory" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "reasons" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
       },
       "requiresDependencyPreparation" : {
         "type" : "boolean"
       },
-      "reasons" : {
-        "type" : "array",
+      "templates" : {
         "items" : {
           "type" : "string"
-        }
+        },
+        "type" : "array"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "templates", "executions", "requiresDependencyPreparation", "reasons" ]
+    "required" : [ "executions", "reasons", "requiresDependencyPreparation", "templates", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "WorkspaceDeveloperService.recommendTests"
@@ -2205,38 +2205,38 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
-        "id" : {
-          "type" : "integer"
-        },
         "action" : {
           "type" : "string"
         },
-        "targetType" : {
+        "createdAt" : {
           "type" : "string"
-        },
-        "targetId" : {
-          "type" : [ "string", "null" ]
         },
         "details" : {
           "type" : [ "string", "null" ]
         },
-        "createdAt" : {
+        "id" : {
+          "type" : "integer"
+        },
+        "targetId" : {
+          "type" : [ "string", "null" ]
+        },
+        "targetType" : {
           "type" : "string"
         }
       },
-      "required" : [ "id", "action", "targetType", "createdAt" ]
-    }
+      "required" : [ "action", "createdAt", "id", "targetType" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "AgentGovernanceService.listAuditLogs"
@@ -2249,33 +2249,52 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
+        "completionTokens" : {
+          "type" : [ "integer", "null" ]
+        },
+        "createdAt" : {
+          "type" : "string"
+        },
+        "errorMessage" : {
+          "type" : [ "string", "null" ]
+        },
+        "estimatedCost" : {
+          "type" : [ "number", "null" ]
+        },
+        "executionType" : {
+          "type" : "string"
+        },
         "id" : {
           "type" : "string"
         },
         "idempotencyKey" : {
           "type" : [ "string", "null" ]
         },
-        "executionType" : {
-          "type" : "string"
+        "latencyMs" : {
+          "type" : [ "integer", "null" ]
         },
-        "triggerType" : {
-          "type" : "string"
+        "modelName" : {
+          "type" : [ "string", "null" ]
         },
-        "riskLevel" : {
-          "type" : "string"
+        "promptTokens" : {
+          "type" : [ "integer", "null" ]
         },
         "requiredScope" : {
+          "type" : "string"
+        },
+        "resultSummary" : {
+          "type" : [ "string", "null" ]
+        },
+        "riskLevel" : {
           "type" : "string"
         },
         "status" : {
@@ -2284,33 +2303,14 @@
         "summary" : {
           "type" : "string"
         },
-        "resultSummary" : {
-          "type" : [ "string", "null" ]
-        },
-        "errorMessage" : {
-          "type" : [ "string", "null" ]
-        },
-        "modelName" : {
-          "type" : [ "string", "null" ]
-        },
-        "promptTokens" : {
-          "type" : [ "integer", "null" ]
-        },
-        "completionTokens" : {
-          "type" : [ "integer", "null" ]
-        },
-        "latencyMs" : {
-          "type" : [ "integer", "null" ]
-        },
-        "estimatedCost" : {
-          "type" : [ "number", "null" ]
-        },
-        "createdAt" : {
+        "triggerType" : {
           "type" : "string"
         }
       },
-      "required" : [ "id", "executionType", "triggerType", "riskLevel", "requiredScope", "status", "summary", "createdAt" ]
-    }
+      "required" : [ "createdAt", "executionType", "id", "requiredScope", "riskLevel", "status", "summary", "triggerType" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "AgentGovernanceService.listExecutions"
@@ -2323,53 +2323,53 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "totalExecutions" : {
-        "type" : "integer"
-      },
-      "successfulExecutions" : {
-        "type" : "integer"
-      },
-      "failedExecutions" : {
-        "type" : "integer"
-      },
-      "successRate" : {
-        "type" : "number"
-      },
-      "promptTokens" : {
+      "averageLatencyMs" : {
         "type" : "integer"
       },
       "completionTokens" : {
         "type" : "integer"
       },
+      "costSamples" : {
+        "type" : "integer"
+      },
       "estimatedCost" : {
         "type" : "number"
       },
-      "averageLatencyMs" : {
+      "failedExecutions" : {
+        "type" : "integer"
+      },
+      "latencySamples" : {
         "type" : "integer"
       },
       "pendingConfirmations" : {
         "type" : "integer"
       },
-      "costSamples" : {
+      "promptTokens" : {
+        "type" : "integer"
+      },
+      "successRate" : {
+        "type" : "number"
+      },
+      "successfulExecutions" : {
         "type" : "integer"
       },
       "tokenSamples" : {
         "type" : "integer"
       },
-      "latencySamples" : {
+      "totalExecutions" : {
         "type" : "integer"
       }
     },
-    "required" : [ "totalExecutions", "successfulExecutions", "failedExecutions", "successRate", "promptTokens", "completionTokens", "estimatedCost", "averageLatencyMs", "pendingConfirmations", "costSamples", "tokenSamples", "latencySamples" ]
+    "required" : [ "averageLatencyMs", "completionTokens", "costSamples", "estimatedCost", "failedExecutions", "latencySamples", "pendingConfirmations", "promptTokens", "successRate", "successfulExecutions", "tokenSamples", "totalExecutions" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "AssistantHealthService.summarize"
@@ -2382,264 +2382,279 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "generatedAt" : {
         "type" : "string"
       },
       "learning" : {
-        "type" : "object",
         "additionalProperties" : false,
         "properties" : {
-          "timeZone" : {
-            "type" : "string"
-          },
           "goals" : {
-            "type" : "array",
             "items" : {
-              "type" : "object",
               "additionalProperties" : false,
               "properties" : {
                 "id" : {
                   "type" : "string"
                 },
-                "title" : {
+                "status" : {
                   "type" : "string"
                 },
                 "targetDate" : {
                   "type" : "string"
                 },
+                "title" : {
+                  "type" : "string"
+                },
                 "weeklyStudyHours" : {
                   "type" : "integer"
-                },
-                "status" : {
-                  "type" : "string"
                 }
               },
-              "required" : [ "id", "title", "targetDate", "weeklyStudyHours", "status" ]
-            }
+              "required" : [ "id", "status", "targetDate", "title", "weeklyStudyHours" ],
+              "type" : "object"
+            },
+            "type" : "array"
           },
-          "plans" : {
-            "type" : "array",
+          "mastery" : {
             "items" : {
-              "type" : "object",
               "additionalProperties" : false,
               "properties" : {
-                "id" : {
-                  "type" : "string"
-                },
-                "goalId" : {
-                  "type" : "string"
-                },
-                "title" : {
-                  "type" : "string"
-                },
-                "startDate" : {
-                  "type" : "string"
-                },
-                "endDate" : {
-                  "type" : "string"
-                },
-                "status" : {
-                  "type" : "string"
-                },
-                "version" : {
-                  "type" : "integer"
-                }
-              },
-              "required" : [ "id", "goalId", "title", "startDate", "endDate", "status", "version" ]
-            }
-          },
-          "tasks" : {
-            "type" : "array",
-            "items" : {
-              "type" : "object",
-              "additionalProperties" : false,
-              "properties" : {
-                "id" : {
-                  "type" : "string"
-                },
-                "planId" : {
-                  "type" : [ "string", "null" ]
-                },
-                "title" : {
-                  "type" : "string"
-                },
-                "scheduledDate" : {
-                  "type" : "string"
-                },
-                "estimatedMinutes" : {
+                "attemptCount" : {
                   "type" : "integer"
                 },
-                "status" : {
-                  "type" : "string"
-                },
-                "version" : {
+                "evidenceCount" : {
                   "type" : "integer"
-                },
-                "completedAt" : {
-                  "type" : [ "string", "null" ]
-                },
-                "actualMinutes" : {
-                  "type" : [ "integer", "null" ]
-                },
-                "taskKind" : {
-                  "type" : [ "string", "null" ]
                 },
                 "knowledgePoint" : {
-                  "type" : [ "string", "null" ]
+                  "type" : "string"
                 },
-                "sourceAttemptId" : {
-                  "type" : [ "string", "null" ]
+                "quizScore" : {
+                  "type" : [ "number", "null" ]
+                },
+                "score" : {
+                  "type" : "number"
+                },
+                "selfAssessmentScore" : {
+                  "type" : [ "number", "null" ]
+                },
+                "taskScore" : {
+                  "type" : [ "number", "null" ]
+                },
+                "updatedAt" : {
+                  "type" : "string"
                 }
               },
-              "required" : [ "id", "title", "scheduledDate", "estimatedMinutes", "status", "version" ]
-            }
+              "required" : [ "attemptCount", "evidenceCount", "knowledgePoint", "score", "updatedAt" ],
+              "type" : "object"
+            },
+            "type" : "array"
           },
           "materials" : {
-            "type" : "array",
             "items" : {
-              "type" : "object",
               "additionalProperties" : false,
               "properties" : {
-                "id" : {
-                  "type" : "string"
-                },
-                "title" : {
-                  "type" : "string"
-                },
-                "materialType" : {
-                  "type" : "string"
-                },
                 "category" : {
                   "type" : "string"
                 },
-                "privacyLevel" : {
-                  "type" : "string"
-                },
-                "sourceUrl" : {
-                  "type" : [ "string", "null" ]
-                },
-                "originalFilename" : {
-                  "type" : [ "string", "null" ]
-                },
-                "mediaType" : {
-                  "type" : [ "string", "null" ]
-                },
                 "contentLength" : {
                   "type" : [ "integer", "null" ]
-                },
-                "processingStatus" : {
-                  "type" : "string"
-                },
-                "summary" : {
-                  "type" : [ "string", "null" ]
-                },
-                "tags" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "knowledgePoints" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
-                },
-                "processingWarnings" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "string"
-                  }
                 },
                 "contentReference" : {
                   "type" : [ "string", "null" ]
                 },
                 "failureReason" : {
                   "type" : [ "string", "null" ]
+                },
+                "id" : {
+                  "type" : "string"
+                },
+                "knowledgePoints" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "materialType" : {
+                  "type" : "string"
+                },
+                "mediaType" : {
+                  "type" : [ "string", "null" ]
+                },
+                "originalFilename" : {
+                  "type" : [ "string", "null" ]
+                },
+                "privacyLevel" : {
+                  "type" : "string"
+                },
+                "processingStatus" : {
+                  "type" : "string"
+                },
+                "processingWarnings" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "sourceUrl" : {
+                  "type" : [ "string", "null" ]
+                },
+                "summary" : {
+                  "type" : [ "string", "null" ]
+                },
+                "tags" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                },
+                "title" : {
+                  "type" : "string"
                 }
               },
-              "required" : [ "id", "title", "materialType", "category", "privacyLevel", "processingStatus", "tags", "knowledgePoints", "processingWarnings" ]
-            }
+              "required" : [ "category", "id", "knowledgePoints", "materialType", "privacyLevel", "processingStatus", "processingWarnings", "tags", "title" ],
+              "type" : "object"
+            },
+            "type" : "array"
           },
-          "mastery" : {
-            "type" : "array",
+          "plans" : {
             "items" : {
-              "type" : "object",
               "additionalProperties" : false,
               "properties" : {
-                "knowledgePoint" : {
+                "endDate" : {
                   "type" : "string"
                 },
-                "score" : {
-                  "type" : "number"
-                },
-                "quizScore" : {
-                  "type" : [ "number", "null" ]
-                },
-                "taskScore" : {
-                  "type" : [ "number", "null" ]
-                },
-                "selfAssessmentScore" : {
-                  "type" : [ "number", "null" ]
-                },
-                "evidenceCount" : {
-                  "type" : "integer"
-                },
-                "attemptCount" : {
-                  "type" : "integer"
-                },
-                "updatedAt" : {
+                "goalId" : {
                   "type" : "string"
+                },
+                "id" : {
+                  "type" : "string"
+                },
+                "startDate" : {
+                  "type" : "string"
+                },
+                "status" : {
+                  "type" : "string"
+                },
+                "title" : {
+                  "type" : "string"
+                },
+                "version" : {
+                  "type" : "integer"
                 }
               },
-              "required" : [ "knowledgePoint", "score", "evidenceCount", "attemptCount", "updatedAt" ]
-            }
+              "required" : [ "endDate", "goalId", "id", "startDate", "status", "title", "version" ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "tasks" : {
+            "items" : {
+              "additionalProperties" : false,
+              "properties" : {
+                "actualMinutes" : {
+                  "type" : [ "integer", "null" ]
+                },
+                "completedAt" : {
+                  "type" : [ "string", "null" ]
+                },
+                "estimatedMinutes" : {
+                  "type" : "integer"
+                },
+                "id" : {
+                  "type" : "string"
+                },
+                "knowledgePoint" : {
+                  "type" : [ "string", "null" ]
+                },
+                "planId" : {
+                  "type" : [ "string", "null" ]
+                },
+                "scheduledDate" : {
+                  "type" : "string"
+                },
+                "sourceAttemptId" : {
+                  "type" : [ "string", "null" ]
+                },
+                "status" : {
+                  "type" : "string"
+                },
+                "taskKind" : {
+                  "type" : [ "string", "null" ]
+                },
+                "title" : {
+                  "type" : "string"
+                },
+                "version" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ "estimatedMinutes", "id", "scheduledDate", "status", "title", "version" ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "timeZone" : {
+            "type" : "string"
           }
         },
-        "required" : [ "timeZone", "goals", "plans", "tasks", "materials", "mastery" ]
+        "required" : [ "goals", "mastery", "materials", "plans", "tasks", "timeZone" ],
+        "type" : "object"
+      },
+      "pendingConfirmationCount" : {
+        "type" : "integer"
       },
       "roadmap" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
+          "completedRequiredNodes" : {
+            "type" : "integer"
+          },
           "enrollmentId" : {
             "type" : "string"
           },
           "roadmapCode" : {
             "type" : "string"
           },
-          "templateVersion" : {
-            "type" : "integer"
-          },
-          "title" : {
-            "type" : "string"
-          },
-          "completedRequiredNodes" : {
-            "type" : "integer"
-          },
-          "totalRequiredNodes" : {
-            "type" : "integer"
-          },
           "stages" : {
-            "type" : "array",
             "items" : {
-              "type" : "object",
               "additionalProperties" : false,
               "properties" : {
+                "code" : {
+                  "type" : "string"
+                },
+                "completedRequiredNodes" : {
+                  "type" : "integer"
+                },
                 "id" : {
                   "type" : "string"
                 },
-                "code" : {
-                  "type" : "string"
+                "nodes" : {
+                  "items" : {
+                    "additionalProperties" : false,
+                    "properties" : {
+                      "code" : {
+                        "type" : "string"
+                      },
+                      "displayStatus" : {
+                        "type" : "string"
+                      },
+                      "id" : {
+                        "type" : "string"
+                      },
+                      "title" : {
+                        "type" : "string"
+                      }
+                    },
+                    "required" : [ "code", "displayStatus", "id", "title" ],
+                    "type" : "object"
+                  },
+                  "type" : "array"
                 },
                 "order" : {
                   "type" : "integer"
@@ -2647,110 +2662,44 @@
                 "title" : {
                   "type" : "string"
                 },
-                "completedRequiredNodes" : {
-                  "type" : "integer"
-                },
                 "totalRequiredNodes" : {
                   "type" : "integer"
-                },
-                "nodes" : {
-                  "type" : "array",
-                  "items" : {
-                    "type" : "object",
-                    "additionalProperties" : false,
-                    "properties" : {
-                      "id" : {
-                        "type" : "string"
-                      },
-                      "code" : {
-                        "type" : "string"
-                      },
-                      "title" : {
-                        "type" : "string"
-                      },
-                      "displayStatus" : {
-                        "type" : "string"
-                      }
-                    },
-                    "required" : [ "id", "code", "title", "displayStatus" ]
-                  }
                 }
               },
-              "required" : [ "id", "code", "order", "title", "completedRequiredNodes", "totalRequiredNodes", "nodes" ]
-            }
-          }
-        },
-        "required" : [ "enrollmentId", "roadmapCode", "templateVersion", "title", "completedRequiredNodes", "totalRequiredNodes", "stages" ]
-      },
-      "wrongQuestions" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "activeCount" : {
-            "type" : "integer"
-          },
-          "masteredCount" : {
-            "type" : "integer"
-          },
-          "chapters" : {
-            "type" : "array",
-            "items" : {
-              "type" : "object",
-              "additionalProperties" : false,
-              "properties" : {
-                "chapterKey" : {
-                  "type" : "string"
-                },
-                "chapterTitle" : {
-                  "type" : "string"
-                },
-                "activeCount" : {
-                  "type" : "integer"
-                },
-                "masteredCount" : {
-                  "type" : "integer"
-                }
-              },
-              "required" : [ "chapterKey", "chapterTitle", "activeCount", "masteredCount" ]
-            }
-          },
-          "currentReview" : {
-            "type" : [ "object", "null" ],
-            "additionalProperties" : false,
-            "properties" : {
-              "id" : {
-                "type" : "string"
-              },
-              "quizId" : {
-                "type" : "string"
-              },
-              "status" : {
-                "type" : "string"
-              },
-              "questionCount" : {
-                "type" : "integer"
-              },
-              "remainingCount" : {
-                "type" : "integer"
-              }
+              "required" : [ "code", "completedRequiredNodes", "id", "nodes", "order", "title", "totalRequiredNodes" ],
+              "type" : "object"
             },
-            "required" : [ "id", "quizId", "status", "questionCount", "remainingCount" ]
+            "type" : "array"
+          },
+          "templateVersion" : {
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "totalRequiredNodes" : {
+            "type" : "integer"
           }
         },
-        "required" : [ "activeCount", "masteredCount", "chapters" ]
+        "required" : [ "completedRequiredNodes", "enrollmentId", "roadmapCode", "stages", "templateVersion", "title", "totalRequiredNodes" ],
+        "type" : [ "object", "null" ]
       },
       "unreadNotificationCount" : {
         "type" : "integer"
       },
-      "pendingConfirmationCount" : {
-        "type" : "integer"
+      "warnings" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
       },
       "workspaces" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
+            "createdAt" : {
+              "type" : "string"
+            },
             "id" : {
               "type" : "string"
             },
@@ -2762,22 +2711,73 @@
             },
             "status" : {
               "type" : "string"
-            },
-            "createdAt" : {
-              "type" : "string"
             }
           },
-          "required" : [ "id", "name", "rootPath", "status", "createdAt" ]
-        }
+          "required" : [ "createdAt", "id", "name", "rootPath", "status" ],
+          "type" : "object"
+        },
+        "type" : "array"
       },
-      "warnings" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
+      "wrongQuestions" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "activeCount" : {
+            "type" : "integer"
+          },
+          "chapters" : {
+            "items" : {
+              "additionalProperties" : false,
+              "properties" : {
+                "activeCount" : {
+                  "type" : "integer"
+                },
+                "chapterKey" : {
+                  "type" : "string"
+                },
+                "chapterTitle" : {
+                  "type" : "string"
+                },
+                "masteredCount" : {
+                  "type" : "integer"
+                }
+              },
+              "required" : [ "activeCount", "chapterKey", "chapterTitle", "masteredCount" ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "currentReview" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "id" : {
+                "type" : "string"
+              },
+              "questionCount" : {
+                "type" : "integer"
+              },
+              "quizId" : {
+                "type" : "string"
+              },
+              "remainingCount" : {
+                "type" : "integer"
+              },
+              "status" : {
+                "type" : "string"
+              }
+            },
+            "required" : [ "id", "questionCount", "quizId", "remainingCount", "status" ],
+            "type" : [ "object", "null" ]
+          },
+          "masteredCount" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [ "activeCount", "chapters", "masteredCount" ],
+        "type" : "object"
       }
     },
-    "required" : [ "generatedAt", "learning", "wrongQuestions", "unreadNotificationCount", "pendingConfirmationCount", "workspaces", "warnings" ]
+    "required" : [ "generatedAt", "learning", "pendingConfirmationCount", "unreadNotificationCount", "warnings", "workspaces", "wrongQuestions" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "AgentLearningContextService.get"
@@ -2790,42 +2790,42 @@
   "requiredScope" : "LEARNING_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "targetDate" : {
+        "type" : "string"
+      },
       "title" : {
         "type" : "string"
       },
       "weeklyStudyHours" : {
         "type" : "integer"
-      },
-      "targetDate" : {
-        "type" : "string"
       }
     },
-    "required" : [ "title", "weeklyStudyHours", "targetDate" ]
+    "required" : [ "targetDate", "title", "weeklyStudyHours" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "id" : {
         "type" : "string"
       },
-      "title" : {
+      "status" : {
         "type" : "string"
       },
       "targetDate" : {
         "type" : "string"
       },
+      "title" : {
+        "type" : "string"
+      },
       "weeklyStudyHours" : {
         "type" : "integer"
-      },
-      "status" : {
-        "type" : "string"
       }
     },
-    "required" : [ "id", "title", "targetDate", "weeklyStudyHours", "status" ]
+    "required" : [ "id", "status", "targetDate", "title", "weeklyStudyHours" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "CreateLearningGoalService.create"
@@ -2838,35 +2838,35 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
         "id" : {
           "type" : "string"
         },
-        "title" : {
+        "status" : {
           "type" : "string"
         },
         "targetDate" : {
           "type" : "string"
         },
+        "title" : {
+          "type" : "string"
+        },
         "weeklyStudyHours" : {
           "type" : "integer"
-        },
-        "status" : {
-          "type" : "string"
         }
       },
-      "required" : [ "id", "title", "targetDate", "weeklyStudyHours", "status" ]
-    }
+      "required" : [ "id", "status", "targetDate", "title", "weeklyStudyHours" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "CreateLearningGoalService.list"
@@ -2879,51 +2879,51 @@
   "requiredScope" : "PLAN_GENERATION",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "title" : {
+      "endDate" : {
         "type" : "string"
       },
       "goalId" : {
         "type" : "string"
       },
-      "endDate" : {
+      "startDate" : {
         "type" : "string"
       },
-      "startDate" : {
+      "title" : {
         "type" : "string"
       }
     },
-    "required" : [ "title", "goalId", "endDate", "startDate" ]
+    "required" : [ "endDate", "goalId", "startDate", "title" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
+      "endDate" : {
         "type" : "string"
       },
       "goalId" : {
         "type" : "string"
       },
-      "title" : {
+      "id" : {
         "type" : "string"
       },
       "startDate" : {
         "type" : "string"
       },
-      "endDate" : {
+      "status" : {
         "type" : "string"
       },
-      "status" : {
+      "title" : {
         "type" : "string"
       },
       "version" : {
         "type" : "integer"
       }
     },
-    "required" : [ "id", "goalId", "title", "startDate", "endDate", "status", "version" ]
+    "required" : [ "endDate", "goalId", "id", "startDate", "status", "title", "version" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "LearningPlanService.create"
@@ -2936,42 +2936,42 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "planId" : {
         "type" : "string"
       }
     },
-    "required" : [ "planId" ]
+    "required" : [ "planId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
+      "endDate" : {
         "type" : "string"
       },
       "goalId" : {
         "type" : "string"
       },
-      "title" : {
+      "id" : {
         "type" : "string"
       },
       "startDate" : {
         "type" : "string"
       },
-      "endDate" : {
+      "status" : {
         "type" : "string"
       },
-      "status" : {
+      "title" : {
         "type" : "string"
       },
       "version" : {
         "type" : "integer"
       }
     },
-    "required" : [ "id", "goalId", "title", "startDate", "endDate", "status", "version" ]
+    "required" : [ "endDate", "goalId", "id", "startDate", "status", "title", "version" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "LearningPlanService.requireOwnedPlan"
@@ -2984,41 +2984,41 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
-        "id" : {
+        "endDate" : {
           "type" : "string"
         },
         "goalId" : {
           "type" : "string"
         },
-        "title" : {
+        "id" : {
           "type" : "string"
         },
         "startDate" : {
           "type" : "string"
         },
-        "endDate" : {
+        "status" : {
           "type" : "string"
         },
-        "status" : {
+        "title" : {
           "type" : "string"
         },
         "version" : {
           "type" : "integer"
         }
       },
-      "required" : [ "id", "goalId", "title", "startDate", "endDate", "status", "version" ]
-    }
+      "required" : [ "endDate", "goalId", "id", "startDate", "status", "title", "version" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "LearningPlanService.list"
@@ -3031,72 +3031,72 @@
   "requiredScope" : "TASK_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "reason" : {
-        "type" : "string"
+      "actualMinutes" : {
+        "type" : "integer"
       },
       "expectedVersion" : {
         "type" : "integer"
+      },
+      "reason" : {
+        "type" : "string"
       },
       "scheduledDate" : {
         "type" : "string"
       },
       "status" : {
         "type" : "string"
-      },
-      "actualMinutes" : {
-        "type" : "integer"
       },
       "taskId" : {
         "type" : "string"
       }
     },
-    "required" : [ "status", "taskId", "expectedVersion" ]
+    "required" : [ "expectedVersion", "status", "taskId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "actualMinutes" : {
+        "type" : [ "integer", "null" ]
+      },
+      "completedAt" : {
+        "type" : [ "string", "null" ]
+      },
+      "estimatedMinutes" : {
+        "type" : "integer"
+      },
       "id" : {
         "type" : "string"
       },
+      "knowledgePoint" : {
+        "type" : [ "string", "null" ]
+      },
       "planId" : {
+        "type" : [ "string", "null" ]
+      },
+      "scheduledDate" : {
+        "type" : "string"
+      },
+      "sourceAttemptId" : {
+        "type" : [ "string", "null" ]
+      },
+      "status" : {
+        "type" : "string"
+      },
+      "taskKind" : {
         "type" : [ "string", "null" ]
       },
       "title" : {
         "type" : "string"
       },
-      "scheduledDate" : {
-        "type" : "string"
-      },
-      "estimatedMinutes" : {
-        "type" : "integer"
-      },
-      "status" : {
-        "type" : "string"
-      },
       "version" : {
         "type" : "integer"
-      },
-      "completedAt" : {
-        "type" : [ "string", "null" ]
-      },
-      "actualMinutes" : {
-        "type" : [ "integer", "null" ]
-      },
-      "taskKind" : {
-        "type" : [ "string", "null" ]
-      },
-      "knowledgePoint" : {
-        "type" : [ "string", "null" ]
-      },
-      "sourceAttemptId" : {
-        "type" : [ "string", "null" ]
       }
     },
-    "required" : [ "id", "title", "scheduledDate", "estimatedMinutes", "status", "version" ]
+    "required" : [ "estimatedMinutes", "id", "scheduledDate", "status", "title", "version" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "LearningTaskService.changeStatusIdempotently"
@@ -3109,60 +3109,60 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "date" : {
         "type" : "string"
       }
     },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
+        "actualMinutes" : {
+          "type" : [ "integer", "null" ]
+        },
+        "completedAt" : {
+          "type" : [ "string", "null" ]
+        },
+        "estimatedMinutes" : {
+          "type" : "integer"
+        },
         "id" : {
           "type" : "string"
         },
+        "knowledgePoint" : {
+          "type" : [ "string", "null" ]
+        },
         "planId" : {
+          "type" : [ "string", "null" ]
+        },
+        "scheduledDate" : {
+          "type" : "string"
+        },
+        "sourceAttemptId" : {
+          "type" : [ "string", "null" ]
+        },
+        "status" : {
+          "type" : "string"
+        },
+        "taskKind" : {
           "type" : [ "string", "null" ]
         },
         "title" : {
           "type" : "string"
         },
-        "scheduledDate" : {
-          "type" : "string"
-        },
-        "estimatedMinutes" : {
-          "type" : "integer"
-        },
-        "status" : {
-          "type" : "string"
-        },
         "version" : {
           "type" : "integer"
-        },
-        "completedAt" : {
-          "type" : [ "string", "null" ]
-        },
-        "actualMinutes" : {
-          "type" : [ "integer", "null" ]
-        },
-        "taskKind" : {
-          "type" : [ "string", "null" ]
-        },
-        "knowledgePoint" : {
-          "type" : [ "string", "null" ]
-        },
-        "sourceAttemptId" : {
-          "type" : [ "string", "null" ]
         }
       },
-      "required" : [ "id", "title", "scheduledDate", "estimatedMinutes", "status", "version" ]
-    }
+      "required" : [ "estimatedMinutes", "id", "scheduledDate", "status", "title", "version" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "LearningTaskService.list"
@@ -3175,78 +3175,78 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "materialId" : {
         "type" : "string"
       }
     },
-    "required" : [ "materialId" ]
+    "required" : [ "materialId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
-        "type" : "string"
-      },
-      "title" : {
-        "type" : "string"
-      },
-      "materialType" : {
-        "type" : "string"
-      },
       "category" : {
         "type" : "string"
       },
-      "privacyLevel" : {
-        "type" : "string"
-      },
-      "sourceUrl" : {
-        "type" : [ "string", "null" ]
-      },
-      "originalFilename" : {
-        "type" : [ "string", "null" ]
-      },
-      "mediaType" : {
-        "type" : [ "string", "null" ]
-      },
       "contentLength" : {
         "type" : [ "integer", "null" ]
-      },
-      "processingStatus" : {
-        "type" : "string"
-      },
-      "summary" : {
-        "type" : [ "string", "null" ]
-      },
-      "tags" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "knowledgePoints" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "processingWarnings" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
       },
       "contentReference" : {
         "type" : [ "string", "null" ]
       },
       "failureReason" : {
         "type" : [ "string", "null" ]
+      },
+      "id" : {
+        "type" : "string"
+      },
+      "knowledgePoints" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "materialType" : {
+        "type" : "string"
+      },
+      "mediaType" : {
+        "type" : [ "string", "null" ]
+      },
+      "originalFilename" : {
+        "type" : [ "string", "null" ]
+      },
+      "privacyLevel" : {
+        "type" : "string"
+      },
+      "processingStatus" : {
+        "type" : "string"
+      },
+      "processingWarnings" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "sourceUrl" : {
+        "type" : [ "string", "null" ]
+      },
+      "summary" : {
+        "type" : [ "string", "null" ]
+      },
+      "tags" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "title" : {
+        "type" : "string"
       }
     },
-    "required" : [ "id", "title", "materialType", "category", "privacyLevel", "processingStatus", "tags", "knowledgePoints", "processingWarnings" ]
+    "required" : [ "category", "id", "knowledgePoints", "materialType", "privacyLevel", "processingStatus", "processingWarnings", "tags", "title" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "MaterialService.get"
@@ -3259,77 +3259,77 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
-        "id" : {
-          "type" : "string"
-        },
-        "title" : {
-          "type" : "string"
-        },
-        "materialType" : {
-          "type" : "string"
-        },
         "category" : {
           "type" : "string"
         },
-        "privacyLevel" : {
-          "type" : "string"
-        },
-        "sourceUrl" : {
-          "type" : [ "string", "null" ]
-        },
-        "originalFilename" : {
-          "type" : [ "string", "null" ]
-        },
-        "mediaType" : {
-          "type" : [ "string", "null" ]
-        },
         "contentLength" : {
           "type" : [ "integer", "null" ]
-        },
-        "processingStatus" : {
-          "type" : "string"
-        },
-        "summary" : {
-          "type" : [ "string", "null" ]
-        },
-        "tags" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          }
-        },
-        "knowledgePoints" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          }
-        },
-        "processingWarnings" : {
-          "type" : "array",
-          "items" : {
-            "type" : "string"
-          }
         },
         "contentReference" : {
           "type" : [ "string", "null" ]
         },
         "failureReason" : {
           "type" : [ "string", "null" ]
+        },
+        "id" : {
+          "type" : "string"
+        },
+        "knowledgePoints" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "materialType" : {
+          "type" : "string"
+        },
+        "mediaType" : {
+          "type" : [ "string", "null" ]
+        },
+        "originalFilename" : {
+          "type" : [ "string", "null" ]
+        },
+        "privacyLevel" : {
+          "type" : "string"
+        },
+        "processingStatus" : {
+          "type" : "string"
+        },
+        "processingWarnings" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "sourceUrl" : {
+          "type" : [ "string", "null" ]
+        },
+        "summary" : {
+          "type" : [ "string", "null" ]
+        },
+        "tags" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "title" : {
+          "type" : "string"
         }
       },
-      "required" : [ "id", "title", "materialType", "category", "privacyLevel", "processingStatus", "tags", "knowledgePoints", "processingWarnings" ]
-    }
+      "required" : [ "category", "id", "knowledgePoints", "materialType", "privacyLevel", "processingStatus", "processingWarnings", "tags", "title" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "MaterialService.list"
@@ -3342,87 +3342,87 @@
   "requiredScope" : "MATERIAL_PROCESSING",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "title" : {
-        "type" : "string"
-      },
       "category" : {
-        "type" : "string"
-      },
-      "privacyLevel" : {
         "type" : "string"
       },
       "content" : {
         "type" : "string"
-      }
-    },
-    "required" : [ "title", "category", "privacyLevel", "content" ]
-  },
-  "outputSchema" : {
-    "type" : "object",
-    "additionalProperties" : false,
-    "properties" : {
-      "id" : {
-        "type" : "string"
-      },
-      "title" : {
-        "type" : "string"
-      },
-      "materialType" : {
-        "type" : "string"
-      },
-      "category" : {
-        "type" : "string"
       },
       "privacyLevel" : {
         "type" : "string"
       },
-      "sourceUrl" : {
-        "type" : [ "string", "null" ]
-      },
-      "originalFilename" : {
-        "type" : [ "string", "null" ]
-      },
-      "mediaType" : {
-        "type" : [ "string", "null" ]
+      "title" : {
+        "type" : "string"
+      }
+    },
+    "required" : [ "category", "content", "privacyLevel", "title" ],
+    "type" : "object"
+  },
+  "outputSchema" : {
+    "additionalProperties" : false,
+    "properties" : {
+      "category" : {
+        "type" : "string"
       },
       "contentLength" : {
         "type" : [ "integer", "null" ]
-      },
-      "processingStatus" : {
-        "type" : "string"
-      },
-      "summary" : {
-        "type" : [ "string", "null" ]
-      },
-      "tags" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "knowledgePoints" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "processingWarnings" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
       },
       "contentReference" : {
         "type" : [ "string", "null" ]
       },
       "failureReason" : {
         "type" : [ "string", "null" ]
+      },
+      "id" : {
+        "type" : "string"
+      },
+      "knowledgePoints" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "materialType" : {
+        "type" : "string"
+      },
+      "mediaType" : {
+        "type" : [ "string", "null" ]
+      },
+      "originalFilename" : {
+        "type" : [ "string", "null" ]
+      },
+      "privacyLevel" : {
+        "type" : "string"
+      },
+      "processingStatus" : {
+        "type" : "string"
+      },
+      "processingWarnings" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "sourceUrl" : {
+        "type" : [ "string", "null" ]
+      },
+      "summary" : {
+        "type" : [ "string", "null" ]
+      },
+      "tags" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "title" : {
+        "type" : "string"
       }
     },
-    "required" : [ "id", "title", "materialType", "category", "privacyLevel", "processingStatus", "tags", "knowledgePoints", "processingWarnings" ]
+    "required" : [ "category", "id", "knowledgePoints", "materialType", "privacyLevel", "processingStatus", "processingWarnings", "tags", "title" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "MaterialService.createText"
@@ -3435,12 +3435,8 @@
   "requiredScope" : "MATERIAL_PROCESSING",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "title" : {
-        "type" : "string"
-      },
       "category" : {
         "type" : "string"
       },
@@ -3448,74 +3444,78 @@
         "type" : "string"
       },
       "sourceUrl" : {
+        "type" : "string"
+      },
+      "title" : {
         "type" : "string"
       }
     },
-    "required" : [ "title", "category", "privacyLevel", "sourceUrl" ]
+    "required" : [ "category", "privacyLevel", "sourceUrl", "title" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
-        "type" : "string"
-      },
-      "title" : {
-        "type" : "string"
-      },
-      "materialType" : {
-        "type" : "string"
-      },
       "category" : {
         "type" : "string"
       },
-      "privacyLevel" : {
-        "type" : "string"
-      },
-      "sourceUrl" : {
-        "type" : [ "string", "null" ]
-      },
-      "originalFilename" : {
-        "type" : [ "string", "null" ]
-      },
-      "mediaType" : {
-        "type" : [ "string", "null" ]
-      },
       "contentLength" : {
         "type" : [ "integer", "null" ]
-      },
-      "processingStatus" : {
-        "type" : "string"
-      },
-      "summary" : {
-        "type" : [ "string", "null" ]
-      },
-      "tags" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "knowledgePoints" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "processingWarnings" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
       },
       "contentReference" : {
         "type" : [ "string", "null" ]
       },
       "failureReason" : {
         "type" : [ "string", "null" ]
+      },
+      "id" : {
+        "type" : "string"
+      },
+      "knowledgePoints" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "materialType" : {
+        "type" : "string"
+      },
+      "mediaType" : {
+        "type" : [ "string", "null" ]
+      },
+      "originalFilename" : {
+        "type" : [ "string", "null" ]
+      },
+      "privacyLevel" : {
+        "type" : "string"
+      },
+      "processingStatus" : {
+        "type" : "string"
+      },
+      "processingWarnings" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "sourceUrl" : {
+        "type" : [ "string", "null" ]
+      },
+      "summary" : {
+        "type" : [ "string", "null" ]
+      },
+      "tags" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "title" : {
+        "type" : "string"
       }
     },
-    "required" : [ "id", "title", "materialType", "category", "privacyLevel", "processingStatus", "tags", "knowledgePoints", "processingWarnings" ]
+    "required" : [ "category", "id", "knowledgePoints", "materialType", "privacyLevel", "processingStatus", "processingWarnings", "tags", "title" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "MaterialService.createWeb"
@@ -3528,33 +3528,33 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "routeKey" : {
-        "type" : "string"
-      },
       "params" : {
         "type" : "object"
-      }
-    },
-    "required" : [ "routeKey" ]
-  },
-  "outputSchema" : {
-    "type" : "object",
-    "additionalProperties" : false,
-    "properties" : {
+      },
       "routeKey" : {
         "type" : "string"
-      },
-      "params" : {
-        "type" : "object",
-        "additionalProperties" : {
-          "type" : "string"
-        }
       }
     },
-    "required" : [ "routeKey", "params" ]
+    "required" : [ "routeKey" ],
+    "type" : "object"
+  },
+  "outputSchema" : {
+    "additionalProperties" : false,
+    "properties" : {
+      "params" : {
+        "additionalProperties" : {
+          "type" : "string"
+        },
+        "type" : "object"
+      },
+      "routeKey" : {
+        "type" : "string"
+      }
+    },
+    "required" : [ "params", "routeKey" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "NavigationToolHandler.invoke"
@@ -3567,41 +3567,41 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
-        "id" : {
-          "type" : "string"
-        },
-        "type" : {
-          "type" : "string"
-        },
-        "title" : {
-          "type" : "string"
-        },
         "content" : {
+          "type" : "string"
+        },
+        "createdAt" : {
+          "type" : "string"
+        },
+        "id" : {
           "type" : "string"
         },
         "read" : {
           "type" : "boolean"
         },
-        "createdAt" : {
-          "type" : "string"
-        },
         "readAt" : {
           "type" : [ "string", "null" ]
+        },
+        "title" : {
+          "type" : "string"
+        },
+        "type" : {
+          "type" : "string"
         }
       },
-      "required" : [ "id", "type", "title", "content", "read", "createdAt" ]
-    }
+      "required" : [ "content", "createdAt", "id", "read", "title", "type" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "NotificationService.list"
@@ -3614,42 +3614,42 @@
   "requiredScope" : "NOTIFICATION_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "notificationId" : {
         "type" : "string"
       }
     },
-    "required" : [ "notificationId" ]
+    "required" : [ "notificationId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
-        "type" : "string"
-      },
-      "type" : {
-        "type" : "string"
-      },
-      "title" : {
-        "type" : "string"
-      },
       "content" : {
+        "type" : "string"
+      },
+      "createdAt" : {
+        "type" : "string"
+      },
+      "id" : {
         "type" : "string"
       },
       "read" : {
         "type" : "boolean"
       },
-      "createdAt" : {
-        "type" : "string"
-      },
       "readAt" : {
         "type" : [ "string", "null" ]
+      },
+      "title" : {
+        "type" : "string"
+      },
+      "type" : {
+        "type" : "string"
       }
     },
-    "required" : [ "id", "type", "title", "content", "read", "createdAt" ]
+    "required" : [ "content", "createdAt", "id", "read", "title", "type" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "NotificationService.markRead"
@@ -3662,44 +3662,57 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : [ "object", "null" ],
     "additionalProperties" : false,
     "properties" : {
+      "completedRequiredNodes" : {
+        "type" : "integer"
+      },
       "enrollmentId" : {
         "type" : "string"
       },
       "roadmapCode" : {
         "type" : "string"
       },
-      "templateVersion" : {
-        "type" : "integer"
-      },
-      "title" : {
-        "type" : "string"
-      },
-      "completedRequiredNodes" : {
-        "type" : "integer"
-      },
-      "totalRequiredNodes" : {
-        "type" : "integer"
-      },
       "stages" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
+            "code" : {
+              "type" : "string"
+            },
+            "completedRequiredNodes" : {
+              "type" : "integer"
+            },
             "id" : {
               "type" : "string"
             },
-            "code" : {
-              "type" : "string"
+            "nodes" : {
+              "items" : {
+                "additionalProperties" : false,
+                "properties" : {
+                  "code" : {
+                    "type" : "string"
+                  },
+                  "displayStatus" : {
+                    "type" : "string"
+                  },
+                  "id" : {
+                    "type" : "string"
+                  },
+                  "title" : {
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "code", "displayStatus", "id", "title" ],
+                "type" : "object"
+              },
+              "type" : "array"
             },
             "order" : {
               "type" : "integer"
@@ -3707,40 +3720,27 @@
             "title" : {
               "type" : "string"
             },
-            "completedRequiredNodes" : {
-              "type" : "integer"
-            },
             "totalRequiredNodes" : {
               "type" : "integer"
-            },
-            "nodes" : {
-              "type" : "array",
-              "items" : {
-                "type" : "object",
-                "additionalProperties" : false,
-                "properties" : {
-                  "id" : {
-                    "type" : "string"
-                  },
-                  "code" : {
-                    "type" : "string"
-                  },
-                  "title" : {
-                    "type" : "string"
-                  },
-                  "displayStatus" : {
-                    "type" : "string"
-                  }
-                },
-                "required" : [ "id", "code", "title", "displayStatus" ]
-              }
             }
           },
-          "required" : [ "id", "code", "order", "title", "completedRequiredNodes", "totalRequiredNodes", "nodes" ]
-        }
+          "required" : [ "code", "completedRequiredNodes", "id", "nodes", "order", "title", "totalRequiredNodes" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "templateVersion" : {
+        "type" : "integer"
+      },
+      "title" : {
+        "type" : "string"
+      },
+      "totalRequiredNodes" : {
+        "type" : "integer"
       }
     },
-    "required" : [ "enrollmentId", "roadmapCode", "templateVersion", "title", "completedRequiredNodes", "totalRequiredNodes", "stages" ]
+    "required" : [ "completedRequiredNodes", "enrollmentId", "roadmapCode", "stages", "templateVersion", "title", "totalRequiredNodes" ],
+    "type" : [ "object", "null" ]
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapQueryService.currentMapIfPresent"
@@ -3753,26 +3753,31 @@
   "requiredScope" : "ROADMAP_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "templateVersion" : {
-        "type" : "integer"
-      },
       "roadmapCode" : {
         "type" : "string"
+      },
+      "templateVersion" : {
+        "type" : "integer"
       }
     },
-    "required" : [ "roadmapCode", "templateVersion" ]
+    "required" : [ "roadmapCode", "templateVersion" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "enrolledAt" : {
+        "type" : "string"
+      },
       "id" : {
         "type" : "string"
       },
       "roadmapCode" : {
+        "type" : "string"
+      },
+      "status" : {
         "type" : "string"
       },
       "templateVersion" : {
@@ -3780,15 +3785,10 @@
       },
       "title" : {
         "type" : "string"
-      },
-      "status" : {
-        "type" : "string"
-      },
-      "enrolledAt" : {
-        "type" : "string"
       }
     },
-    "required" : [ "id", "roadmapCode", "templateVersion", "title", "status", "enrolledAt" ]
+    "required" : [ "enrolledAt", "id", "roadmapCode", "status", "templateVersion", "title" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RoadmapEnrollmentService.enroll"
@@ -3801,118 +3801,53 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "moduleId" : {
         "type" : "string"
       }
     },
-    "required" : [ "moduleId" ]
+    "required" : [ "moduleId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
-        "type" : "string"
-      },
-      "stageId" : {
-        "type" : "string"
-      },
       "code" : {
         "type" : "string"
-      },
-      "order" : {
-        "type" : "integer"
-      },
-      "title" : {
-        "type" : "string"
-      },
-      "description" : {
-        "type" : [ "string", "null" ]
       },
       "completedRequiredNodes" : {
         "type" : "integer"
       },
-      "totalRequiredNodes" : {
-        "type" : "integer"
+      "description" : {
+        "type" : [ "string", "null" ]
       },
       "displayStatus" : {
         "type" : "string"
       },
+      "id" : {
+        "type" : "string"
+      },
       "milestoneNode" : {
-        "type" : [ "object", "null" ],
         "additionalProperties" : false,
         "properties" : {
-          "id" : {
+          "artifactStatus" : {
             "type" : "string"
-          },
-          "code" : {
-            "type" : "string"
-          },
-          "order" : {
-            "type" : "integer"
-          },
-          "title" : {
-            "type" : "string"
-          },
-          "objectives" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          },
-          "highFrequency" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          },
-          "commonMistakes" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          },
-          "searchKeywords" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          },
-          "estimatedMinutes" : {
-            "type" : "integer"
-          },
-          "practiceMinutes" : {
-            "type" : "integer"
-          },
-          "difficulty" : {
-            "type" : "string"
-          },
-          "required" : {
-            "type" : "boolean"
-          },
-          "prerequisiteCodes" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
           },
           "availabilityStatus" : {
-            "type" : "string"
-          },
-          "learningStatus" : {
             "type" : "string"
           },
           "checkInStatus" : {
             "type" : "string"
           },
-          "quizStatus" : {
+          "code" : {
             "type" : "string"
           },
-          "artifactStatus" : {
-            "type" : "string"
+          "commonMistakes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "completionStatus" : {
             "type" : "string"
@@ -3920,89 +3855,88 @@
           "diagnosticMastered" : {
             "type" : "boolean"
           },
+          "difficulty" : {
+            "type" : "string"
+          },
           "displayStatus" : {
+            "type" : "string"
+          },
+          "estimatedMinutes" : {
+            "type" : "integer"
+          },
+          "highFrequency" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "learningStatus" : {
+            "type" : "string"
+          },
+          "objectives" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "order" : {
+            "type" : "integer"
+          },
+          "practiceMinutes" : {
+            "type" : "integer"
+          },
+          "prerequisiteCodes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "quizStatus" : {
+            "type" : "string"
+          },
+          "required" : {
+            "type" : "boolean"
+          },
+          "searchKeywords" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "title" : {
             "type" : "string"
           },
           "version" : {
             "type" : "integer"
           }
         },
-        "required" : [ "id", "code", "order", "title", "objectives", "highFrequency", "commonMistakes", "searchKeywords", "estimatedMinutes", "practiceMinutes", "difficulty", "required", "prerequisiteCodes", "availabilityStatus", "learningStatus", "checkInStatus", "quizStatus", "artifactStatus", "completionStatus", "diagnosticMastered", "displayStatus", "version" ]
+        "required" : [ "artifactStatus", "availabilityStatus", "checkInStatus", "code", "commonMistakes", "completionStatus", "diagnosticMastered", "difficulty", "displayStatus", "estimatedMinutes", "highFrequency", "id", "learningStatus", "objectives", "order", "practiceMinutes", "prerequisiteCodes", "quizStatus", "required", "searchKeywords", "title", "version" ],
+        "type" : [ "object", "null" ]
       },
       "nodes" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
-            "id" : {
+            "artifactStatus" : {
               "type" : "string"
-            },
-            "code" : {
-              "type" : "string"
-            },
-            "order" : {
-              "type" : "integer"
-            },
-            "title" : {
-              "type" : "string"
-            },
-            "objectives" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "highFrequency" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "commonMistakes" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "searchKeywords" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "estimatedMinutes" : {
-              "type" : "integer"
-            },
-            "practiceMinutes" : {
-              "type" : "integer"
-            },
-            "difficulty" : {
-              "type" : "string"
-            },
-            "required" : {
-              "type" : "boolean"
-            },
-            "prerequisiteCodes" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
             },
             "availabilityStatus" : {
-              "type" : "string"
-            },
-            "learningStatus" : {
               "type" : "string"
             },
             "checkInStatus" : {
               "type" : "string"
             },
-            "quizStatus" : {
+            "code" : {
               "type" : "string"
             },
-            "artifactStatus" : {
-              "type" : "string"
+            "commonMistakes" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
             },
             "completionStatus" : {
               "type" : "string"
@@ -4010,18 +3944,84 @@
             "diagnosticMastered" : {
               "type" : "boolean"
             },
+            "difficulty" : {
+              "type" : "string"
+            },
             "displayStatus" : {
+              "type" : "string"
+            },
+            "estimatedMinutes" : {
+              "type" : "integer"
+            },
+            "highFrequency" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "id" : {
+              "type" : "string"
+            },
+            "learningStatus" : {
+              "type" : "string"
+            },
+            "objectives" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "order" : {
+              "type" : "integer"
+            },
+            "practiceMinutes" : {
+              "type" : "integer"
+            },
+            "prerequisiteCodes" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "quizStatus" : {
+              "type" : "string"
+            },
+            "required" : {
+              "type" : "boolean"
+            },
+            "searchKeywords" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "title" : {
               "type" : "string"
             },
             "version" : {
               "type" : "integer"
             }
           },
-          "required" : [ "id", "code", "order", "title", "objectives", "highFrequency", "commonMistakes", "searchKeywords", "estimatedMinutes", "practiceMinutes", "difficulty", "required", "prerequisiteCodes", "availabilityStatus", "learningStatus", "checkInStatus", "quizStatus", "artifactStatus", "completionStatus", "diagnosticMastered", "displayStatus", "version" ]
-        }
+          "required" : [ "artifactStatus", "availabilityStatus", "checkInStatus", "code", "commonMistakes", "completionStatus", "diagnosticMastered", "difficulty", "displayStatus", "estimatedMinutes", "highFrequency", "id", "learningStatus", "objectives", "order", "practiceMinutes", "prerequisiteCodes", "quizStatus", "required", "searchKeywords", "title", "version" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "order" : {
+        "type" : "integer"
+      },
+      "stageId" : {
+        "type" : "string"
+      },
+      "title" : {
+        "type" : "string"
+      },
+      "totalRequiredNodes" : {
+        "type" : "integer"
       }
     },
-    "required" : [ "id", "stageId", "code", "order", "title", "completedRequiredNodes", "totalRequiredNodes", "displayStatus", "nodes" ]
+    "required" : [ "code", "completedRequiredNodes", "displayStatus", "id", "nodes", "order", "stageId", "title", "totalRequiredNodes" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapQueryService.currentModule"
@@ -4034,87 +4034,35 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "nodeId" : {
         "type" : "string"
       }
     },
-    "required" : [ "nodeId" ]
+    "required" : [ "nodeId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
+      "artifactStatus" : {
         "type" : "string"
-      },
-      "code" : {
-        "type" : "string"
-      },
-      "order" : {
-        "type" : "integer"
-      },
-      "title" : {
-        "type" : "string"
-      },
-      "objectives" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "highFrequency" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "commonMistakes" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "searchKeywords" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "estimatedMinutes" : {
-        "type" : "integer"
-      },
-      "practiceMinutes" : {
-        "type" : "integer"
-      },
-      "difficulty" : {
-        "type" : "string"
-      },
-      "required" : {
-        "type" : "boolean"
-      },
-      "prerequisiteCodes" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
       },
       "availabilityStatus" : {
-        "type" : "string"
-      },
-      "learningStatus" : {
         "type" : "string"
       },
       "checkInStatus" : {
         "type" : "string"
       },
-      "quizStatus" : {
+      "code" : {
         "type" : "string"
       },
-      "artifactStatus" : {
-        "type" : "string"
+      "commonMistakes" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
       },
       "completionStatus" : {
         "type" : "string"
@@ -4122,14 +4070,66 @@
       "diagnosticMastered" : {
         "type" : "boolean"
       },
+      "difficulty" : {
+        "type" : "string"
+      },
       "displayStatus" : {
+        "type" : "string"
+      },
+      "estimatedMinutes" : {
+        "type" : "integer"
+      },
+      "highFrequency" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "id" : {
+        "type" : "string"
+      },
+      "learningStatus" : {
+        "type" : "string"
+      },
+      "objectives" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "order" : {
+        "type" : "integer"
+      },
+      "practiceMinutes" : {
+        "type" : "integer"
+      },
+      "prerequisiteCodes" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "quizStatus" : {
+        "type" : "string"
+      },
+      "required" : {
+        "type" : "boolean"
+      },
+      "searchKeywords" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "title" : {
         "type" : "string"
       },
       "version" : {
         "type" : "integer"
       }
     },
-    "required" : [ "id", "code", "order", "title", "objectives", "highFrequency", "commonMistakes", "searchKeywords", "estimatedMinutes", "practiceMinutes", "difficulty", "required", "prerequisiteCodes", "availabilityStatus", "learningStatus", "checkInStatus", "quizStatus", "artifactStatus", "completionStatus", "diagnosticMastered", "displayStatus", "version" ]
+    "required" : [ "artifactStatus", "availabilityStatus", "checkInStatus", "code", "commonMistakes", "completionStatus", "diagnosticMastered", "difficulty", "displayStatus", "estimatedMinutes", "highFrequency", "id", "learningStatus", "objectives", "order", "practiceMinutes", "prerequisiteCodes", "quizStatus", "required", "searchKeywords", "title", "version" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapQueryService.currentNode"
@@ -4142,30 +4142,23 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "stageId" : {
         "type" : "string"
       }
     },
-    "required" : [ "stageId" ]
+    "required" : [ "stageId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "id" : {
-        "type" : "string"
-      },
       "code" : {
         "type" : "string"
       },
-      "order" : {
+      "completedRequiredNodes" : {
         "type" : "integer"
-      },
-      "title" : {
-        "type" : "string"
       },
       "description" : {
         "type" : [ "string", "null" ]
@@ -4173,63 +4166,33 @@
       "graduationProjectTitle" : {
         "type" : [ "string", "null" ]
       },
-      "completedRequiredNodes" : {
-        "type" : "integer"
-      },
-      "totalRequiredNodes" : {
-        "type" : "integer"
+      "id" : {
+        "type" : "string"
       },
       "modules" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
-            "id" : {
-              "type" : "string"
-            },
             "code" : {
               "type" : "string"
-            },
-            "order" : {
-              "type" : "integer"
-            },
-            "title" : {
-              "type" : "string"
-            },
-            "description" : {
-              "type" : [ "string", "null" ]
             },
             "completedRequiredNodes" : {
               "type" : "integer"
             },
-            "totalRequiredNodes" : {
-              "type" : "integer"
-            },
-            "milestoneNodeId" : {
-              "type" : [ "string", "null" ]
-            },
-            "milestoneNodeCode" : {
+            "description" : {
               "type" : [ "string", "null" ]
             },
             "displayStatus" : {
               "type" : "string"
-            }
-          },
-          "required" : [ "id", "code", "order", "title", "completedRequiredNodes", "totalRequiredNodes", "displayStatus" ]
-        }
-      },
-      "nodes" : {
-        "type" : "array",
-        "items" : {
-          "type" : "object",
-          "additionalProperties" : false,
-          "properties" : {
+            },
             "id" : {
               "type" : "string"
             },
-            "code" : {
-              "type" : "string"
+            "milestoneNodeCode" : {
+              "type" : [ "string", "null" ]
+            },
+            "milestoneNodeId" : {
+              "type" : [ "string", "null" ]
             },
             "order" : {
               "type" : "integer"
@@ -4237,62 +4200,36 @@
             "title" : {
               "type" : "string"
             },
-            "objectives" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "highFrequency" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "commonMistakes" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "searchKeywords" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "estimatedMinutes" : {
+            "totalRequiredNodes" : {
               "type" : "integer"
-            },
-            "practiceMinutes" : {
-              "type" : "integer"
-            },
-            "difficulty" : {
+            }
+          },
+          "required" : [ "code", "completedRequiredNodes", "displayStatus", "id", "order", "title", "totalRequiredNodes" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "nodes" : {
+        "items" : {
+          "additionalProperties" : false,
+          "properties" : {
+            "artifactStatus" : {
               "type" : "string"
-            },
-            "required" : {
-              "type" : "boolean"
-            },
-            "prerequisiteCodes" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
             },
             "availabilityStatus" : {
-              "type" : "string"
-            },
-            "learningStatus" : {
               "type" : "string"
             },
             "checkInStatus" : {
               "type" : "string"
             },
-            "quizStatus" : {
+            "code" : {
               "type" : "string"
             },
-            "artifactStatus" : {
-              "type" : "string"
+            "commonMistakes" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
             },
             "completionStatus" : {
               "type" : "string"
@@ -4300,18 +4237,81 @@
             "diagnosticMastered" : {
               "type" : "boolean"
             },
+            "difficulty" : {
+              "type" : "string"
+            },
             "displayStatus" : {
+              "type" : "string"
+            },
+            "estimatedMinutes" : {
+              "type" : "integer"
+            },
+            "highFrequency" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "id" : {
+              "type" : "string"
+            },
+            "learningStatus" : {
+              "type" : "string"
+            },
+            "objectives" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "order" : {
+              "type" : "integer"
+            },
+            "practiceMinutes" : {
+              "type" : "integer"
+            },
+            "prerequisiteCodes" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "quizStatus" : {
+              "type" : "string"
+            },
+            "required" : {
+              "type" : "boolean"
+            },
+            "searchKeywords" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "title" : {
               "type" : "string"
             },
             "version" : {
               "type" : "integer"
             }
           },
-          "required" : [ "id", "code", "order", "title", "objectives", "highFrequency", "commonMistakes", "searchKeywords", "estimatedMinutes", "practiceMinutes", "difficulty", "required", "prerequisiteCodes", "availabilityStatus", "learningStatus", "checkInStatus", "quizStatus", "artifactStatus", "completionStatus", "diagnosticMastered", "displayStatus", "version" ]
-        }
+          "required" : [ "artifactStatus", "availabilityStatus", "checkInStatus", "code", "commonMistakes", "completionStatus", "diagnosticMastered", "difficulty", "displayStatus", "estimatedMinutes", "highFrequency", "id", "learningStatus", "objectives", "order", "practiceMinutes", "prerequisiteCodes", "quizStatus", "required", "searchKeywords", "title", "version" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "order" : {
+        "type" : "integer"
+      },
+      "title" : {
+        "type" : "string"
+      },
+      "totalRequiredNodes" : {
+        "type" : "integer"
       }
     },
-    "required" : [ "id", "code", "order", "title", "completedRequiredNodes", "totalRequiredNodes", "modules", "nodes" ]
+    "required" : [ "code", "completedRequiredNodes", "id", "modules", "nodes", "order", "title", "totalRequiredNodes" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapQueryService.currentStage"
@@ -4324,66 +4324,66 @@
   "requiredScope" : "ROADMAP_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "upgradeId" : {
         "type" : "string"
       }
     },
-    "required" : [ "upgradeId" ]
+    "required" : [ "upgradeId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "addedModuleCount" : {
+        "type" : "integer"
+      },
+      "addedNodeCodes" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "changedModuleCount" : {
+        "type" : "integer"
+      },
       "id" : {
         "type" : "string"
       },
-      "sourceVersion" : {
+      "manualReviewNodeCodes" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "removedModuleCount" : {
         "type" : "integer"
       },
-      "targetVersion" : {
+      "removedNodeCodes" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "sourceVersion" : {
         "type" : "integer"
       },
       "status" : {
         "type" : "string"
       },
+      "targetVersion" : {
+        "type" : "integer"
+      },
       "unchangedNodeCodes" : {
-        "type" : "array",
         "items" : {
           "type" : "string"
-        }
-      },
-      "addedNodeCodes" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "removedNodeCodes" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "manualReviewNodeCodes" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "addedModuleCount" : {
-        "type" : "integer"
-      },
-      "removedModuleCount" : {
-        "type" : "integer"
-      },
-      "changedModuleCount" : {
-        "type" : "integer"
+        },
+        "type" : "array"
       }
     },
-    "required" : [ "id", "sourceVersion", "targetVersion", "status", "unchangedNodeCodes", "addedNodeCodes", "removedNodeCodes", "manualReviewNodeCodes", "addedModuleCount", "removedModuleCount", "changedModuleCount" ]
+    "required" : [ "addedModuleCount", "addedNodeCodes", "changedModuleCount", "id", "manualReviewNodeCodes", "removedModuleCount", "removedNodeCodes", "sourceVersion", "status", "targetVersion", "unchangedNodeCodes" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RoadmapUpgradeService.confirm"
@@ -4396,69 +4396,69 @@
   "requiredScope" : "RUNNER_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
+      "idempotencyKey" : {
         "type" : "string"
       },
-      "idempotencyKey" : {
+      "templateType" : {
         "type" : "string"
       },
       "workingDirectory" : {
         "type" : "string"
       },
-      "templateType" : {
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "templateType" ]
+    "required" : [ "templateType", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "executionId" : {
-        "type" : "string"
-      },
-      "governanceExecutionId" : {
-        "type" : "string"
-      },
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "templateType" : {
-        "type" : "string"
-      },
-      "status" : {
-        "type" : "string"
-      },
-      "exitCode" : {
-        "type" : "integer"
-      },
       "commandTokens" : {
-        "type" : "array",
         "items" : {
           "type" : "string"
-        }
-      },
-      "stdoutSummary" : {
-        "type" : [ "string", "null" ]
-      },
-      "stderrSummary" : {
-        "type" : [ "string", "null" ]
-      },
-      "success" : {
-        "type" : "boolean"
+        },
+        "type" : "array"
       },
       "durationMillis" : {
         "type" : "integer"
       },
       "executedAt" : {
         "type" : "string"
+      },
+      "executionId" : {
+        "type" : "string"
+      },
+      "exitCode" : {
+        "type" : "integer"
+      },
+      "governanceExecutionId" : {
+        "type" : "string"
+      },
+      "status" : {
+        "type" : "string"
+      },
+      "stderrSummary" : {
+        "type" : [ "string", "null" ]
+      },
+      "stdoutSummary" : {
+        "type" : [ "string", "null" ]
+      },
+      "success" : {
+        "type" : "boolean"
+      },
+      "templateType" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "executionId", "governanceExecutionId", "workspaceId", "templateType", "status", "exitCode", "commandTokens", "success", "durationMillis", "executedAt" ]
+    "required" : [ "commandTokens", "durationMillis", "executedAt", "executionId", "exitCode", "governanceExecutionId", "status", "success", "templateType", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RunnerGovernanceService.submitExecution"
@@ -4471,69 +4471,69 @@
   "requiredScope" : "RUNNER_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
+      "idempotencyKey" : {
         "type" : "string"
       },
-      "idempotencyKey" : {
+      "templateType" : {
         "type" : "string"
       },
       "workingDirectory" : {
         "type" : "string"
       },
-      "templateType" : {
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "templateType" ]
+    "required" : [ "templateType", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "executionId" : {
-        "type" : "string"
-      },
-      "governanceExecutionId" : {
-        "type" : "string"
-      },
-      "workspaceId" : {
-        "type" : "string"
-      },
-      "templateType" : {
-        "type" : "string"
-      },
-      "status" : {
-        "type" : "string"
-      },
-      "exitCode" : {
-        "type" : "integer"
-      },
       "commandTokens" : {
-        "type" : "array",
         "items" : {
           "type" : "string"
-        }
-      },
-      "stdoutSummary" : {
-        "type" : [ "string", "null" ]
-      },
-      "stderrSummary" : {
-        "type" : [ "string", "null" ]
-      },
-      "success" : {
-        "type" : "boolean"
+        },
+        "type" : "array"
       },
       "durationMillis" : {
         "type" : "integer"
       },
       "executedAt" : {
         "type" : "string"
+      },
+      "executionId" : {
+        "type" : "string"
+      },
+      "exitCode" : {
+        "type" : "integer"
+      },
+      "governanceExecutionId" : {
+        "type" : "string"
+      },
+      "status" : {
+        "type" : "string"
+      },
+      "stderrSummary" : {
+        "type" : [ "string", "null" ]
+      },
+      "stdoutSummary" : {
+        "type" : [ "string", "null" ]
+      },
+      "success" : {
+        "type" : "boolean"
+      },
+      "templateType" : {
+        "type" : "string"
+      },
+      "workspaceId" : {
+        "type" : "string"
       }
     },
-    "required" : [ "executionId", "governanceExecutionId", "workspaceId", "templateType", "status", "exitCode", "commandTokens", "success", "durationMillis", "executedAt" ]
+    "required" : [ "commandTokens", "durationMillis", "executedAt", "executionId", "exitCode", "governanceExecutionId", "status", "success", "templateType", "workspaceId" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RunnerGovernanceService.submitExecution"
@@ -4546,28 +4546,57 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "workspaceId" : {
+      "idempotencyKey" : {
         "type" : "string"
       },
-      "idempotencyKey" : {
+      "templateType" : {
         "type" : "string"
       },
       "workingDirectory" : {
         "type" : "string"
       },
-      "templateType" : {
+      "workspaceId" : {
         "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "templateType", "idempotencyKey" ]
+    "required" : [ "idempotencyKey", "templateType", "workspaceId" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "commandTokens" : {
+        "items" : {
+          "type" : "string"
+        },
+        "type" : "array"
+      },
+      "confirmationRequired" : {
+        "type" : "boolean"
+      },
+      "explanation" : {
+        "type" : [ "string", "null" ]
+      },
+      "renderedCommand" : {
+        "type" : "string"
+      },
+      "riskLevel" : {
+        "type" : "string"
+      },
+      "templateDescription" : {
+        "type" : "string"
+      },
+      "templateType" : {
+        "type" : "string"
+      },
+      "timeoutSeconds" : {
+        "type" : "integer"
+      },
+      "workingDirectory" : {
+        "type" : "string"
+      },
       "workspaceId" : {
         "type" : "string"
       },
@@ -4576,39 +4605,10 @@
       },
       "workspacePath" : {
         "type" : "string"
-      },
-      "templateType" : {
-        "type" : "string"
-      },
-      "templateDescription" : {
-        "type" : "string"
-      },
-      "riskLevel" : {
-        "type" : "string"
-      },
-      "commandTokens" : {
-        "type" : "array",
-        "items" : {
-          "type" : "string"
-        }
-      },
-      "renderedCommand" : {
-        "type" : "string"
-      },
-      "timeoutSeconds" : {
-        "type" : "integer"
-      },
-      "confirmationRequired" : {
-        "type" : "boolean"
-      },
-      "explanation" : {
-        "type" : [ "string", "null" ]
-      },
-      "workingDirectory" : {
-        "type" : "string"
       }
     },
-    "required" : [ "workspaceId", "workspaceName", "workspacePath", "templateType", "templateDescription", "riskLevel", "commandTokens", "renderedCommand", "timeoutSeconds", "confirmationRequired", "workingDirectory" ]
+    "required" : [ "commandTokens", "confirmationRequired", "renderedCommand", "riskLevel", "templateDescription", "templateType", "timeoutSeconds", "workingDirectory", "workspaceId", "workspaceName", "workspacePath" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RunnerGovernanceService.preview"
@@ -4621,62 +4621,42 @@
   "requiredScope" : "SMALL_PLAN_ADJUSTMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "to" : {
+      "from" : {
         "type" : "string"
       },
-      "from" : {
+      "to" : {
         "type" : "string"
       }
     },
-    "required" : [ "from", "to" ]
+    "required" : [ "from", "to" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "scheduleId" : {
-        "type" : "string"
-      },
-      "timeZone" : {
-        "type" : "string"
-      },
       "dailyCapacityMinutes" : {
         "type" : "integer"
       },
-      "weekendsEnabled" : {
-        "type" : "boolean"
-      },
       "days" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
             "date" : {
               "type" : "string"
             },
-            "plannedMinutes" : {
-              "type" : "integer"
-            },
             "items" : {
-              "type" : "array",
               "items" : {
-                "type" : "object",
                 "additionalProperties" : false,
                 "properties" : {
                   "id" : {
                     "type" : "string"
                   },
-                  "nodeId" : {
-                    "type" : "string"
-                  },
                   "nodeCode" : {
                     "type" : "string"
                   },
-                  "title" : {
+                  "nodeId" : {
                     "type" : "string"
                   },
                   "plannedMinutes" : {
@@ -4684,17 +4664,37 @@
                   },
                   "status" : {
                     "type" : "string"
+                  },
+                  "title" : {
+                    "type" : "string"
                   }
                 },
-                "required" : [ "id", "nodeId", "nodeCode", "title", "plannedMinutes", "status" ]
-              }
+                "required" : [ "id", "nodeCode", "nodeId", "plannedMinutes", "status", "title" ],
+                "type" : "object"
+              },
+              "type" : "array"
+            },
+            "plannedMinutes" : {
+              "type" : "integer"
             }
           },
-          "required" : [ "date", "plannedMinutes", "items" ]
-        }
+          "required" : [ "date", "items", "plannedMinutes" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "scheduleId" : {
+        "type" : "string"
+      },
+      "timeZone" : {
+        "type" : "string"
+      },
+      "weekendsEnabled" : {
+        "type" : "boolean"
       }
     },
-    "required" : [ "scheduleId", "timeZone", "dailyCapacityMinutes", "weekendsEnabled", "days" ]
+    "required" : [ "dailyCapacityMinutes", "days", "scheduleId", "timeZone", "weekendsEnabled" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RoadmapScheduleService.refresh"
@@ -4707,59 +4707,39 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "date" : {
         "type" : "string"
       }
     },
-    "required" : [ "date" ]
+    "required" : [ "date" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "scheduleId" : {
-        "type" : "string"
-      },
-      "timeZone" : {
-        "type" : "string"
-      },
       "dailyCapacityMinutes" : {
         "type" : "integer"
       },
-      "weekendsEnabled" : {
-        "type" : "boolean"
-      },
       "days" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
             "date" : {
               "type" : "string"
             },
-            "plannedMinutes" : {
-              "type" : "integer"
-            },
             "items" : {
-              "type" : "array",
               "items" : {
-                "type" : "object",
                 "additionalProperties" : false,
                 "properties" : {
                   "id" : {
                     "type" : "string"
                   },
-                  "nodeId" : {
-                    "type" : "string"
-                  },
                   "nodeCode" : {
                     "type" : "string"
                   },
-                  "title" : {
+                  "nodeId" : {
                     "type" : "string"
                   },
                   "plannedMinutes" : {
@@ -4767,17 +4747,37 @@
                   },
                   "status" : {
                     "type" : "string"
+                  },
+                  "title" : {
+                    "type" : "string"
                   }
                 },
-                "required" : [ "id", "nodeId", "nodeCode", "title", "plannedMinutes", "status" ]
-              }
+                "required" : [ "id", "nodeCode", "nodeId", "plannedMinutes", "status", "title" ],
+                "type" : "object"
+              },
+              "type" : "array"
+            },
+            "plannedMinutes" : {
+              "type" : "integer"
             }
           },
-          "required" : [ "date", "plannedMinutes", "items" ]
-        }
+          "required" : [ "date", "items", "plannedMinutes" ],
+          "type" : "object"
+        },
+        "type" : "array"
+      },
+      "scheduleId" : {
+        "type" : "string"
+      },
+      "timeZone" : {
+        "type" : "string"
+      },
+      "weekendsEnabled" : {
+        "type" : "boolean"
       }
     },
-    "required" : [ "scheduleId", "timeZone", "dailyCapacityMinutes", "weekendsEnabled", "days" ]
+    "required" : [ "dailyCapacityMinutes", "days", "scheduleId", "timeZone", "weekendsEnabled" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapScheduleService.getOrCreate"
@@ -4790,22 +4790,20 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "to" : {
+      "from" : {
         "type" : "string"
       },
-      "from" : {
+      "to" : {
         "type" : "string"
       }
     },
-    "required" : [ "from", "to" ]
+    "required" : [ "from", "to" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
         "date" : {
@@ -4814,15 +4812,17 @@
         "nodeId" : {
           "type" : "string"
         },
-        "title" : {
+        "status" : {
           "type" : "string"
         },
-        "status" : {
+        "title" : {
           "type" : "string"
         }
       },
-      "required" : [ "date", "nodeId", "title", "status" ]
-    }
+      "required" : [ "date", "nodeId", "status", "title" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapScheduleService.getOrCreate"
@@ -4835,64 +4835,63 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "modelProvider" : {
-        "type" : "string"
-      },
-      "modelName" : {
-        "type" : "string"
-      },
       "deepseek" : {
-        "type" : "object",
         "additionalProperties" : false,
         "properties" : {
-          "configured" : {
+          "available" : {
             "type" : "boolean"
           },
-          "source" : {
-            "type" : [ "string", "null" ]
+          "configured" : {
+            "type" : "boolean"
           },
           "maskedSuffix" : {
             "type" : [ "string", "null" ]
           },
-          "available" : {
-            "type" : "boolean"
-          }
-        },
-        "required" : [ "configured", "available" ]
-      },
-      "tavily" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "configured" : {
-            "type" : "boolean"
-          },
           "source" : {
             "type" : [ "string", "null" ]
-          },
-          "maskedSuffix" : {
-            "type" : [ "string", "null" ]
-          },
-          "available" : {
-            "type" : "boolean"
           }
         },
-        "required" : [ "configured", "available" ]
+        "required" : [ "available", "configured" ],
+        "type" : "object"
       },
       "deepseekConfigured" : {
         "type" : "boolean"
       },
       "deepseekMaskedSuffix" : {
         "type" : [ "string", "null" ]
+      },
+      "modelName" : {
+        "type" : "string"
+      },
+      "modelProvider" : {
+        "type" : "string"
+      },
+      "tavily" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "configured" : {
+            "type" : "boolean"
+          },
+          "maskedSuffix" : {
+            "type" : [ "string", "null" ]
+          },
+          "source" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "available", "configured" ],
+        "type" : "object"
       },
       "tavilyConfigured" : {
         "type" : "boolean"
@@ -4904,7 +4903,8 @@
         "type" : [ "string", "null" ]
       }
     },
-    "required" : [ "modelProvider", "modelName", "deepseek", "tavily", "deepseekConfigured", "tavilyConfigured" ]
+    "required" : [ "deepseek", "deepseekConfigured", "modelName", "modelProvider", "tavily", "tavilyConfigured" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "AiCredentialService.settings"
@@ -4917,48 +4917,48 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "timeZone" : {
-        "type" : "string"
-      },
       "dailyStudyLimitMinutes" : {
         "type" : "integer"
-      },
-      "weekendPreference" : {
-        "type" : "string"
       },
       "defaultPrivacyLevel" : {
         "type" : "string"
       },
+      "timeZone" : {
+        "type" : "string"
+      },
+      "weekendPreference" : {
+        "type" : "string"
+      },
       "weeklyAvailability" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
             "dayOfWeek" : {
               "type" : "string"
             },
-            "startTime" : {
+            "endTime" : {
               "type" : "string"
             },
-            "endTime" : {
+            "startTime" : {
               "type" : "string"
             }
           },
-          "required" : [ "dayOfWeek", "startTime", "endTime" ]
-        }
+          "required" : [ "dayOfWeek", "endTime", "startTime" ],
+          "type" : "object"
+        },
+        "type" : "array"
       }
     },
-    "required" : [ "timeZone", "dailyStudyLimitMinutes", "weekendPreference", "defaultPrivacyLevel", "weeklyAvailability" ]
+    "required" : [ "dailyStudyLimitMinutes", "defaultPrivacyLevel", "timeZone", "weekendPreference", "weeklyAvailability" ],
+    "type" : "object"
   },
   "timeoutMillis" : 15000,
   "handler" : "UserSettingsService.get"
@@ -4971,52 +4971,52 @@
   "requiredScope" : "SETTINGS_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "dailyStudyLimitMinutes" : {
         "type" : "integer"
       }
     },
-    "required" : [ "dailyStudyLimitMinutes" ]
+    "required" : [ "dailyStudyLimitMinutes" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
-      "timeZone" : {
-        "type" : "string"
-      },
       "dailyStudyLimitMinutes" : {
         "type" : "integer"
-      },
-      "weekendPreference" : {
-        "type" : "string"
       },
       "defaultPrivacyLevel" : {
         "type" : "string"
       },
+      "timeZone" : {
+        "type" : "string"
+      },
+      "weekendPreference" : {
+        "type" : "string"
+      },
       "weeklyAvailability" : {
-        "type" : "array",
         "items" : {
-          "type" : "object",
           "additionalProperties" : false,
           "properties" : {
             "dayOfWeek" : {
               "type" : "string"
             },
-            "startTime" : {
+            "endTime" : {
               "type" : "string"
             },
-            "endTime" : {
+            "startTime" : {
               "type" : "string"
             }
           },
-          "required" : [ "dayOfWeek", "startTime", "endTime" ]
-        }
+          "required" : [ "dayOfWeek", "endTime", "startTime" ],
+          "type" : "object"
+        },
+        "type" : "array"
       }
     },
-    "required" : [ "timeZone", "dailyStudyLimitMinutes", "weekendPreference", "defaultPrivacyLevel", "weeklyAvailability" ]
+    "required" : [ "dailyStudyLimitMinutes", "defaultPrivacyLevel", "timeZone", "weekendPreference", "weeklyAvailability" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "UserSettingsService.save"
@@ -5029,17 +5029,18 @@
   "requiredScope" : null,
   "idempotencyRequired" : false,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : { },
-    "required" : [ ]
+    "required" : [ ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "array",
     "items" : {
-      "type" : "object",
       "additionalProperties" : false,
       "properties" : {
+        "createdAt" : {
+          "type" : "string"
+        },
         "id" : {
           "type" : "string"
         },
@@ -5051,13 +5052,12 @@
         },
         "status" : {
           "type" : "string"
-        },
-        "createdAt" : {
-          "type" : "string"
         }
       },
-      "required" : [ "id", "name", "rootPath", "status", "createdAt" ]
-    }
+      "required" : [ "createdAt", "id", "name", "rootPath", "status" ],
+      "type" : "object"
+    },
+    "type" : "array"
   },
   "timeoutMillis" : 15000,
   "handler" : "RoadmapArtifactService.workspaces"
@@ -5070,7 +5070,6 @@
   "requiredScope" : "WORKSPACE_MANAGEMENT",
   "idempotencyRequired" : true,
   "inputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
       "name" : {
@@ -5080,12 +5079,15 @@
         "type" : "string"
       }
     },
-    "required" : [ "name", "rootPath" ]
+    "required" : [ "name", "rootPath" ],
+    "type" : "object"
   },
   "outputSchema" : {
-    "type" : "object",
     "additionalProperties" : false,
     "properties" : {
+      "createdAt" : {
+        "type" : "string"
+      },
       "id" : {
         "type" : "string"
       },
@@ -5097,12 +5099,10 @@
       },
       "status" : {
         "type" : "string"
-      },
-      "createdAt" : {
-        "type" : "string"
       }
     },
-    "required" : [ "id", "name", "rootPath", "status", "createdAt" ]
+    "required" : [ "createdAt", "id", "name", "rootPath", "status" ],
+    "type" : "object"
   },
   "timeoutMillis" : 120000,
   "handler" : "RoadmapArtifactService.createWorkspace"
