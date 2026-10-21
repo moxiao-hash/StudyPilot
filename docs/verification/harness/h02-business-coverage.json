@@ -7,27 +7,30 @@
   "cross_contract_provenance": {
     "minimax": {
       "worktree": "/Users/moxiao/IdeaProjects/project-harness-h02-minimax",
-      "head_commit": "da3bae15bbc74978b5cff82ef7b26f357bd50837",
+      "head_commit": "62a35d47d723fe56020dcadc4b31a12b4aee6e7a",
+      "descriptor_commit": "0bc6b157a3a8494f45d449c0be3646add536c135",
       "schema_path": "contracts/agent-capabilities/manifest.schema.json",
       "schema_sha256": "73d6b5a3bcefb413f2598db4ec62a39e2357471da00fd83184c7e13fa01159cb",
       "manifest_path": "contracts/agent-capabilities/generated/manifest.json",
-      "manifest_sha256": "f1fe25dfdd90f2b9cb8abd93b7d9eacc7a246c8aa1dd9fa9006df2db4c761d1c"
+      "manifest_sha256": "0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4",
+      "descriptors_path": "contracts/agent-capabilities/generated/descriptors.json",
+      "descriptors_sha256": "14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3"
     },
     "deepseek": {
       "worktree": "/Users/moxiao/IdeaProjects/project-harness-h02-deepseek",
-      "head_commit": "e92fc157c85f340f6464bc13b0e1c5c7e2207f03",
+      "head_commit": "d2511d296f71619270c0e370702d4a8e09f40b1b",
       "metadata_path": "contracts/agent-capabilities/metadata.yaml",
-      "metadata_sha256": "0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a",
+      "metadata_sha256": "10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982",
       "semantics_path": "agent-service/tests/fixtures/capability-semantics.json",
-      "semantics_sha256": "7ecfe214eee06342c9ccb17301a9777ebef0a0e5734099cf1bc2a2a78a542020"
+      "semantics_sha256": "6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3"
     }
   },
   "coverage_summary": {
     "total_frontend_routes": 31,
     "total_backend_registered_tools": 65,
-    "allowed_tools_count": 28,
+    "allowed_tools_count": 27,
     "disabled_tools_count": 33,
-    "pending_tools_count": 4,
+    "pending_tools_count": 5,
     "user_exclusive_operations_count": 6,
     "authoritative_facts_sources_count": 7
   },

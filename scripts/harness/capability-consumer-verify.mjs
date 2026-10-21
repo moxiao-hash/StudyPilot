@@ -1547,6 +1547,63 @@ if (exposureBreakdown.allowed !== 27 || exposureBreakdown.pending !== 5 || expos
   process.exit(1);
 }
 
+// -----------------------------------------------------------------------------
+// 5.0 [COVERAGE_PROVENANCE] Validate coverage_summary & cross_contract_provenance
+// -----------------------------------------------------------------------------
+if (coverage.coverage_summary) {
+  const cs = coverage.coverage_summary;
+  if (cs.total_backend_registered_tools !== undefined && cs.total_backend_registered_tools !== manifest.tools.length) {
+    console.error(`[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_TOOL_COUNT_MISMATCH: coverage_summary total_backend_registered_tools (${cs.total_backend_registered_tools}) does not match manifest tool count (${manifest.tools.length})`);
+    process.exit(1);
+  }
+  if (cs.allowed_tools_count !== undefined && cs.allowed_tools_count !== exposureBreakdown.allowed) {
+    console.error(`[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_ALLOWED_MISMATCH: coverage_summary allowed_tools_count (${cs.allowed_tools_count}) does not match manifest allowed tools (${exposureBreakdown.allowed})`);
+    process.exit(1);
+  }
+  if (cs.disabled_tools_count !== undefined && cs.disabled_tools_count !== exposureBreakdown.disabled) {
+    console.error(`[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_DISABLED_MISMATCH: coverage_summary disabled_tools_count (${cs.disabled_tools_count}) does not match manifest disabled tools (${exposureBreakdown.disabled})`);
+    process.exit(1);
+  }
+  if (cs.pending_tools_count !== undefined && cs.pending_tools_count !== exposureBreakdown.pending) {
+    console.error(`[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_PENDING_MISMATCH: coverage_summary pending_tools_count (${cs.pending_tools_count}) does not match manifest pending tools (${exposureBreakdown.pending})`);
+    process.exit(1);
+  }
+  assert(true, `Coverage summary strictly matches manifest exposure breakdown (allowed: ${cs.allowed_tools_count}, disabled: ${cs.disabled_tools_count}, pending: ${cs.pending_tools_count})`, 'STRUCTURAL');
+}
+
+if (coverage.cross_contract_provenance) {
+  const prov = coverage.cross_contract_provenance;
+  if (prov.minimax) {
+    if (prov.minimax.manifest_sha256 && prov.minimax.manifest_sha256 !== manifestHash) {
+      console.error(`[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_MANIFEST_MISMATCH: coverage cross_contract_provenance minimax.manifest_sha256 (${prov.minimax.manifest_sha256}) does not match manifest file SHA-256 (${manifestHash})`);
+      process.exit(1);
+    }
+    if (prov.minimax.schema_sha256 && prov.minimax.schema_sha256 !== schemaHash) {
+      console.error(`[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_SCHEMA_MISMATCH: coverage cross_contract_provenance minimax.schema_sha256 (${prov.minimax.schema_sha256}) does not match schema file SHA-256 (${schemaHash})`);
+      process.exit(1);
+    }
+    if (prov.minimax.descriptors_sha256 && prov.minimax.descriptors_sha256 !== commitDescHash) {
+      console.error(`[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_DESCRIPTORS_MISMATCH: coverage cross_contract_provenance minimax.descriptors_sha256 (${prov.minimax.descriptors_sha256}) does not match descriptors SHA-256 (${commitDescHash})`);
+      process.exit(1);
+    }
+  }
+  if (prov.deepseek) {
+    if (prov.deepseek.metadata_sha256 && prov.deepseek.metadata_sha256 !== metadataHash) {
+      console.error(`[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_METADATA_MISMATCH: coverage cross_contract_provenance deepseek.metadata_sha256 (${prov.deepseek.metadata_sha256}) does not match metadata file SHA-256 (${metadataHash})`);
+      process.exit(1);
+    }
+    const semanticsFile = path.resolve(path.dirname(metadataPath), '../../agent-service/tests/fixtures/capability-semantics.json');
+    if (fs.existsSync(semanticsFile) && prov.deepseek.semantics_sha256) {
+      const semanticsHash = sha256(semanticsFile);
+      if (semanticsHash && prov.deepseek.semantics_sha256 !== semanticsHash) {
+        console.error(`[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_SEMANTICS_MISMATCH: coverage cross_contract_provenance deepseek.semantics_sha256 (${prov.deepseek.semantics_sha256}) does not match semantics file SHA-256 (${semanticsHash})`);
+        process.exit(1);
+      }
+    }
+  }
+  assert(true, 'Coverage cross_contract_provenance hashes strictly match explicit manifest, schema, descriptors, and metadata', 'CROSS_CONTRACT');
+}
+
 // Verify authoritative_facts_sources (R-Z10, R-Z11, R-Z12, R-Z13, R-Z14, R-Z15)
 if (!Array.isArray(coverage.authoritative_facts_sources) || coverage.authoritative_facts_sources.length === 0) {
   console.error('[FAIL - STRUCTURAL] ERR_EMPTY_AUTHORITATIVE_FACTS_SOURCES: authoritative_facts_sources must not be empty');

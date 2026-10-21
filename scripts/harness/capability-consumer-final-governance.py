@@ -15,54 +15,41 @@ with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
     shutil.copytree(z / 'scripts/harness', t / 'scripts/harness')
     (t / 'docs/verification/harness').mkdir(parents=True)
 
-    # Use candidate descriptors from fixed commit 6f131ec (hash: 90fa1956...)
-    candidate_desc = t / 'candidate-descriptors.json'
-    with open(candidate_desc, 'wb') as f_desc:
-        subprocess.run(['git', '-C', str(m), 'show', '6f131ec:contracts/agent-capabilities/generated/descriptors.json'], stdout=f_desc, check=True)
-
-    # Deterministically compile a valid manifest using minimax compiler and latest deepseek metadata in temporary directory
-    temp_manifest = t / 'compiled-manifest.json'
-    js_compile = f"""
-    import {{ compileCapabilities }} from '{m}/scripts/compile-agent-capabilities.mjs';
-    compileCapabilities({{
-      descriptorsPath: '{candidate_desc}',
-      metadataPath: '{d}/contracts/agent-capabilities/metadata.yaml',
-      outputPath: '{temp_manifest}',
-      sourceRoot: '{m}'
-    }});
-    """
-    subprocess.run(['node', '--input-type=module', '-e', js_compile], cwd=m, check=True, capture_output=True)
+    committed_manifest = m / 'contracts/agent-capabilities/generated/manifest.json'
+    committed_descriptors = m / 'contracts/agent-capabilities/generated/descriptors.json'
+    committed_schema = m / 'contracts/agent-capabilities/manifest.schema.json'
+    committed_metadata = d / 'contracts/agent-capabilities/metadata.yaml'
 
     coverage = json.loads((z / 'docs/verification/harness/h02-business-coverage.json').read_text())
     results = []
 
-    def check(name, expected='reject', mut_cov=None, mut_man=None, use_stale_manifest=False):
+    def check(name, expected='reject', mut_cov=None, mut_man=None, custom_man_path=None):
         c = json.loads(json.dumps(coverage))
         if mut_cov:
             mut_cov(c)
         cp = t / 'docs/verification/harness/h02-business-coverage.json'
         cp.write_text(json.dumps(c))
 
-        if use_stale_manifest:
-            man_path = str(m / 'contracts/agent-capabilities/generated/manifest.json')
+        if custom_man_path:
+            man_path = custom_man_path
         elif mut_man:
-            mut_m = json.loads(temp_manifest.read_text())
+            mut_m = json.loads(committed_manifest.read_text())
             mut_man(mut_m)
             mut_p = t / f'mut-{len(results)}.json'
             mut_p.write_text(json.dumps(mut_m))
             man_path = str(mut_p)
         else:
-            man_path = str(temp_manifest)
+            man_path = str(committed_manifest)
 
         args = [
             'node',
             str(t / 'scripts/harness/capability-consumer-verify.mjs'),
             '--manifest', man_path,
-            '--schema', str(m / 'contracts/agent-capabilities/manifest.schema.json'),
-            '--metadata', str(d / 'contracts/agent-capabilities/metadata.yaml'),
+            '--schema', str(committed_schema),
+            '--metadata', str(committed_metadata),
             '--coverage', str(cp),
             '--fixtures', str(z / 'scripts/harness/capability-consumer-fixtures.json'),
-            '--descriptors', str(candidate_desc)
+            '--descriptors', str(committed_descriptors)
         ]
         x = subprocess.run(args, cwd=z, text=True, capture_output=True)
         actual = 'accept' if x.returncode == 0 else 'reject'
@@ -78,8 +65,8 @@ with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
         status = 'PASS' if passed else 'FAIL'
         print(f"[{status}] {name} => expected: {expected}, actual: {actual} (exit {x.returncode})", flush=True)
 
-    # 1. Genuine positive baseline with F-G1 governance and F-G2 verified user-exclusive operations
-    check('current exact-source baseline with F-G1/F-G2', 'accept')
+    # 1. Genuine positive baseline with committed MiniMax stage 2 manifest and DeepSeek F-G1 metadata
+    check('current exact-source baseline with committed MiniMax and DeepSeek files', 'accept')
 
     # 2. F-G2 negative controls: Checkin endpoint & handler mutations
     def mut_checkin_ep(c):
@@ -156,14 +143,41 @@ with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
         g['controller'] = tmp_ctrl
     check('swapped endpoint and controller between QUIZ_SUBMISSION and GOVERNANCE_GRANT_APPROVAL', 'reject', mut_cov=mut_swap_actions)
 
-    # 11. F-G1 governance check: uncompiled / stale upstream manifest explicitly blocked
-    check('uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH', 'reject', use_stale_manifest=True)
-
-    # 12. F-G1 governance check: schedule.unfinished.get changed from pending back to allowed (legacy 28/33/4 branch rejected)
+    # 11. F-G1 governance check: schedule.unfinished.get changed from pending back to allowed (legacy 28/33/4 branch rejected)
     def mut_schedule_allowed(m):
-        t = next(x for x in m['tools'] if x['name'] == 'schedule.unfinished.get')
-        t['exposure'] = {'state': 'allowed', 'reason': 'legacy exposure'}
+        tool = next(x for x in m['tools'] if x['name'] == 'schedule.unfinished.get')
+        tool['exposure'] = {'state': 'allowed', 'reason': 'legacy exposure'}
     check('schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)', 'reject', mut_man=mut_schedule_allowed)
+
+    # 12. F-G1/F-G2 coverage_summary negative control: stale allowed_tools_count (28 instead of 27)
+    def mut_stale_allowed_summary(c):
+        c['coverage_summary']['allowed_tools_count'] = 28
+    check('stale coverage_summary allowed_tools_count (28 instead of 27)', 'reject', mut_cov=mut_stale_allowed_summary)
+
+    # 13. F-G1/F-G2 coverage_summary negative control: stale pending_tools_count (4 instead of 5)
+    def mut_stale_pending_summary(c):
+        c['coverage_summary']['pending_tools_count'] = 4
+    check('stale coverage_summary pending_tools_count (4 instead of 5)', 'reject', mut_cov=mut_stale_pending_summary)
+
+    # 14. cross_contract_provenance negative control: stale deepseek metadata hash (0c5f...)
+    def mut_stale_metadata_prov(c):
+        c['cross_contract_provenance']['deepseek']['metadata_sha256'] = '0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a'
+    check('stale cross_contract_provenance deepseek metadata_sha256', 'reject', mut_cov=mut_stale_metadata_prov)
+
+    # 15. cross_contract_provenance negative control: stale minimax manifest hash (f1fe...)
+    def mut_stale_manifest_prov(c):
+        c['cross_contract_provenance']['minimax']['manifest_sha256'] = 'f1fe25dfdd90f2b9cb8abd93b7d9eacc7a246c8aa1dd9fa9006df2db4c761d1c'
+    check('stale cross_contract_provenance minimax manifest_sha256', 'reject', mut_cov=mut_stale_manifest_prov)
+
+    # 16. cross_contract_provenance negative control: stale minimax descriptors hash (90fa...)
+    def mut_stale_descriptors_prov(c):
+        c['cross_contract_provenance']['minimax']['descriptors_sha256'] = '90fa195637ee37c9958d2ccc6d6ab27b6a1dacb22cd8f43c89d014f74502ce9f'
+    check('stale cross_contract_provenance minimax descriptors_sha256', 'reject', mut_cov=mut_stale_descriptors_prov)
+
+    # 17. Stale upstream manifest with old metadata_hash
+    def mut_stale_manifest_metadata_hash(m):
+        m['sources']['metadata_hash'] = '0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a'
+    check('stale manifest sources.metadata_hash blocked with ERR_STALE_SOURCE_HASH', 'reject', mut_man=mut_stale_manifest_metadata_hash)
 
     out.write_text(json.dumps({
         'head': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=z, text=True).strip(),

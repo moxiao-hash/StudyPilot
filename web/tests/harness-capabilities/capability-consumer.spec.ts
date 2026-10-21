@@ -8,6 +8,7 @@ import {
   VERIFIED_HANDLER_BINDINGS,
   validateCapabilityManifest,
   validateUserExclusiveOperations,
+  validateCoverageSummaryAndProvenance,
   verifyReturnDelegation,
   type CapabilityManifest,
   type CapabilityToolEntry,
@@ -341,6 +342,76 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       };
 
       expect(() => validateCapabilityManifest(manifest)).toThrow('ERR_SCHEDULE_UNFINISHED_EXPOSED');
+    });
+
+    it('F-G1/F-G2: coverage.coverage_summary 严格匹配当前批准治理分布 (27 allowed, 33 disabled, 5 pending)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      expect(coverage.coverage_summary).toBeDefined();
+      expect(coverage.coverage_summary.allowed_tools_count).toBe(27);
+      expect(coverage.coverage_summary.disabled_tools_count).toBe(33);
+      expect(coverage.coverage_summary.pending_tools_count).toBe(5);
+      expect(coverage.coverage_summary.total_backend_registered_tools).toBe(65);
+      expect(coverage.coverage_summary.user_exclusive_operations_count).toBe(6);
+      expect(coverage.coverage_summary.authoritative_facts_sources_count).toBe(7);
+    });
+
+    it('F-G1/F-G2: cross_contract_provenance 严格指向最新固化 Commit 与 SHA-256 指纹', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const prov = coverage.cross_contract_provenance;
+      expect(prov).toBeDefined();
+      expect(prov.minimax.head_commit).toBe('62a35d47d723fe56020dcadc4b31a12b4aee6e7a');
+      expect(prov.minimax.descriptor_commit).toBe('0bc6b157a3a8494f45d449c0be3646add536c135');
+      expect(prov.minimax.manifest_sha256).toBe('0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4');
+      expect(prov.minimax.descriptors_sha256).toBe('14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3');
+      expect(prov.minimax.schema_sha256).toBe('73d6b5a3bcefb413f2598db4ec62a39e2357471da00fd83184c7e13fa01159cb');
+
+      expect(prov.deepseek.head_commit).toBe('d2511d296f71619270c0e370702d4a8e09f40b1b');
+      expect(prov.deepseek.metadata_sha256).toBe('10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982');
+      expect(prov.deepseek.semantics_sha256).toBe('6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3');
+    });
+
+    it('RED负例：拒绝陈旧的 coverage_summary (如旧版 28 allowed / 4 pending)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const mutated = JSON.parse(JSON.stringify(coverage));
+      mutated.coverage_summary.allowed_tools_count = 28;
+      mutated.coverage_summary.pending_tools_count = 4;
+
+      const mockManifest = {
+        tools: Array.from(FROZEN_JAVA_REGISTERED_TOOLS).map((name) => {
+          const isDevOrRunner = name.startsWith('developer.') || name.startsWith('runner.');
+          const isWrite = WRITE_TOOLS.has(name);
+          const isDisabled = isWrite || isDevOrRunner;
+          const isPending = [
+            'governance.health.get',
+            'schedule.today.get',
+            'assessment.wrong_questions.list',
+            'artifacts.evaluate',
+            'schedule.unfinished.get'
+          ].includes(name);
+          return {
+            name,
+            exposure: { state: isDisabled ? 'disabled' : isPending ? 'pending' : 'allowed' }
+          };
+        })
+      };
+
+      expect(() => validateCoverageSummaryAndProvenance(mutated, mockManifest as any)).toThrow('ERR_COVERAGE_SUMMARY_ALLOWED_MISMATCH');
+    });
+
+    it('RED负例：拒绝陈旧的 cross_contract_provenance (如旧版元数据哈希 0c5f...)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const mutated = JSON.parse(JSON.stringify(coverage));
+      delete mutated.coverage_summary;
+      mutated.cross_contract_provenance.deepseek.metadata_sha256 = '0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a';
+
+      const mockManifest = { tools: [] };
+      expect(() => validateCoverageSummaryAndProvenance(mutated, mockManifest as any, {
+        metadataHash: '10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982'
+      })).toThrow('ERR_COVERAGE_PROVENANCE_METADATA_MISMATCH');
     });
   });
 

@@ -1,9 +1,9 @@
 {
-  "head": "17e11694f8ba82220f2c6d5155fa0faaddf0dbf0",
+  "head": "751eafa00803b8c7518430af63f0f160bafa9cfe",
   "source_mutations": "isolated disposable Java/manifest copies only, no production files modified",
   "results": [
     {
-      "name": "current exact-source baseline with F-G1/F-G2",
+      "name": "current exact-source baseline with committed MiniMax and DeepSeek files",
       "expected": "accept",
       "actual": "accept",
       "passed": true,
@@ -107,20 +107,60 @@
       "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AUTHORITATIVE_BINDING_MISMATCH: User-exclusive action 'QUIZ_SUBMISSION' falsely bound to operation 'POST /api/agent-grants' (AgentGrantController.create); expected authoritative operation 'POST /api/quizzes/{quizId}/attempts' (QuizController.submit)\n"
     },
     {
-      "name": "uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH",
-      "expected": "reject",
-      "actual": "reject",
-      "passed": true,
-      "exit": 1,
-      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COMMIT_DESCRIPTORS_HASH_MISMATCH: Descriptors in source commit 6f131ec6ca1859031478ad659e5e1fb5d325d1eb has hash 90fa195637ee37c9958d2ccc6d6ab27b6a1dacb22cd8f43c89d014f74502ce9f, which does not match manifest.sources.descriptors_hash 14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3\n"
-    },
-    {
       "name": "schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)",
       "expected": "reject",
       "actual": "reject",
       "passed": true,
       "exit": 1,
       "stderr": "[FAIL - CROSS_CONTRACT] Actual input Manifest failed validation: ERR_SCHEDULE_UNFINISHED_EXPOSED: Boundary breach: Tool schedule.unfinished.get cannot be marked 'allowed'; must be 'pending' due to conditional transactional write in getOrCreate\n"
+    },
+    {
+      "name": "stale coverage_summary allowed_tools_count (28 instead of 27)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_ALLOWED_MISMATCH: coverage_summary allowed_tools_count (28) does not match manifest allowed tools (27)\n"
+    },
+    {
+      "name": "stale coverage_summary pending_tools_count (4 instead of 5)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_PENDING_MISMATCH: coverage_summary pending_tools_count (4) does not match manifest pending tools (5)\n"
+    },
+    {
+      "name": "stale cross_contract_provenance deepseek metadata_sha256",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_METADATA_MISMATCH: coverage cross_contract_provenance deepseek.metadata_sha256 (0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a) does not match metadata file SHA-256 (10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982)\n"
+    },
+    {
+      "name": "stale cross_contract_provenance minimax manifest_sha256",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_MANIFEST_MISMATCH: coverage cross_contract_provenance minimax.manifest_sha256 (f1fe25dfdd90f2b9cb8abd93b7d9eacc7a246c8aa1dd9fa9006df2db4c761d1c) does not match manifest file SHA-256 (0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4)\n"
+    },
+    {
+      "name": "stale cross_contract_provenance minimax descriptors_sha256",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_DESCRIPTORS_MISMATCH: coverage cross_contract_provenance minimax.descriptors_sha256 (90fa195637ee37c9958d2ccc6d6ab27b6a1dacb22cd8f43c89d014f74502ce9f) does not match descriptors SHA-256 (14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3)\n"
+    },
+    {
+      "name": "stale manifest sources.metadata_hash blocked with ERR_STALE_SOURCE_HASH",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_STALE_SOURCE_HASH: Manifest sources.metadata_hash (0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a) does not match current metadata SHA-256 (10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982)\n"
     }
   ]
 }

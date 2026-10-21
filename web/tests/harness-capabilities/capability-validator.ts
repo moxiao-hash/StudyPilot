@@ -184,6 +184,102 @@ export function validateUserExclusiveOperations(
   return { ok: true, count: operations.length };
 }
 
+export interface CoverageSummary {
+  total_frontend_routes?: number;
+  total_backend_registered_tools?: number;
+  allowed_tools_count?: number;
+  disabled_tools_count?: number;
+  pending_tools_count?: number;
+  user_exclusive_operations_count?: number;
+  authoritative_facts_sources_count?: number;
+}
+
+export interface CrossContractProvenance {
+  minimax?: {
+    worktree?: string;
+    head_commit?: string;
+    schema_path?: string;
+    schema_sha256?: string;
+    manifest_path?: string;
+    manifest_sha256?: string;
+    descriptors_path?: string;
+    descriptors_sha256?: string;
+  };
+  deepseek?: {
+    worktree?: string;
+    head_commit?: string;
+    metadata_path?: string;
+    metadata_sha256?: string;
+    semantics_path?: string;
+    semantics_sha256?: string;
+  };
+}
+
+export interface BusinessCoverageData {
+  coverage_summary?: CoverageSummary;
+  cross_contract_provenance?: CrossContractProvenance;
+  [key: string]: unknown;
+}
+
+export function validateCoverageSummaryAndProvenance(
+  coverage: BusinessCoverageData,
+  manifest: CapabilityManifest,
+  hashes?: {
+    manifestHash?: string;
+    schemaHash?: string;
+    metadataHash?: string;
+    descriptorsHash?: string;
+    semanticsHash?: string;
+  }
+): { ok: boolean } {
+  if (coverage.coverage_summary) {
+    const cs = coverage.coverage_summary;
+    const exposureBreakdown = manifest.tools.reduce((acc: Record<string, number>, t) => {
+      const s = t.exposure?.state || 'unknown';
+      acc[s] = (acc[s] || 0) + 1;
+      return acc;
+    }, {});
+
+    if (cs.total_backend_registered_tools !== undefined && cs.total_backend_registered_tools !== manifest.tools.length) {
+      throw new Error(`ERR_COVERAGE_SUMMARY_TOOL_COUNT_MISMATCH: coverage_summary total_backend_registered_tools (${cs.total_backend_registered_tools}) does not match manifest tool count (${manifest.tools.length})`);
+    }
+    if (cs.allowed_tools_count !== undefined && cs.allowed_tools_count !== exposureBreakdown.allowed) {
+      throw new Error(`ERR_COVERAGE_SUMMARY_ALLOWED_MISMATCH: coverage_summary allowed_tools_count (${cs.allowed_tools_count}) does not match manifest allowed tools (${exposureBreakdown.allowed})`);
+    }
+    if (cs.disabled_tools_count !== undefined && cs.disabled_tools_count !== exposureBreakdown.disabled) {
+      throw new Error(`ERR_COVERAGE_SUMMARY_DISABLED_MISMATCH: coverage_summary disabled_tools_count (${cs.disabled_tools_count}) does not match manifest disabled tools (${exposureBreakdown.disabled})`);
+    }
+    if (cs.pending_tools_count !== undefined && cs.pending_tools_count !== exposureBreakdown.pending) {
+      throw new Error(`ERR_COVERAGE_SUMMARY_PENDING_MISMATCH: coverage_summary pending_tools_count (${cs.pending_tools_count}) does not match manifest pending tools (${exposureBreakdown.pending})`);
+    }
+  }
+
+  if (coverage.cross_contract_provenance && hashes) {
+    const prov = coverage.cross_contract_provenance;
+    if (prov.minimax) {
+      if (hashes.manifestHash && prov.minimax.manifest_sha256 && prov.minimax.manifest_sha256 !== hashes.manifestHash) {
+        throw new Error(`ERR_COVERAGE_PROVENANCE_MANIFEST_MISMATCH: coverage cross_contract_provenance minimax.manifest_sha256 (${prov.minimax.manifest_sha256}) does not match manifest file SHA-256 (${hashes.manifestHash})`);
+      }
+      if (hashes.schemaHash && prov.minimax.schema_sha256 && prov.minimax.schema_sha256 !== hashes.schemaHash) {
+        throw new Error(`ERR_COVERAGE_PROVENANCE_SCHEMA_MISMATCH: coverage cross_contract_provenance minimax.schema_sha256 (${prov.minimax.schema_sha256}) does not match schema file SHA-256 (${hashes.schemaHash})`);
+      }
+      if (hashes.descriptorsHash && prov.minimax.descriptors_sha256 && prov.minimax.descriptors_sha256 !== hashes.descriptorsHash) {
+        throw new Error(`ERR_COVERAGE_PROVENANCE_DESCRIPTORS_MISMATCH: coverage cross_contract_provenance minimax.descriptors_sha256 (${prov.minimax.descriptors_sha256}) does not match descriptors SHA-256 (${hashes.descriptorsHash})`);
+      }
+    }
+    if (prov.deepseek) {
+      if (hashes.metadataHash && prov.deepseek.metadata_sha256 && prov.deepseek.metadata_sha256 !== hashes.metadataHash) {
+        throw new Error(`ERR_COVERAGE_PROVENANCE_METADATA_MISMATCH: coverage cross_contract_provenance deepseek.metadata_sha256 (${prov.deepseek.metadata_sha256}) does not match metadata file SHA-256 (${hashes.metadataHash})`);
+      }
+      if (hashes.semanticsHash && prov.deepseek.semantics_sha256 && prov.deepseek.semantics_sha256 !== hashes.semanticsHash) {
+        throw new Error(`ERR_COVERAGE_PROVENANCE_SEMANTICS_MISMATCH: coverage cross_contract_provenance deepseek.semantics_sha256 (${prov.deepseek.semantics_sha256}) does not match semantics file SHA-256 (${hashes.semanticsHash})`);
+      }
+    }
+  }
+
+  return { ok: true };
+}
+
 export const KNOWN_TOOL_KEYS = new Set([
   'name', 'version', 'category', 'description',
   'when_to_use', 'when_not_to_use',
