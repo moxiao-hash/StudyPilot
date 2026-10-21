@@ -1,5 +1,5 @@
 {
-  "head": "c92f9019f7f63c9f3305b825444f2af094738d31",
+  "head": "17e11694f8ba82220f2c6d5155fa0faaddf0dbf0",
   "source_mutations": "isolated disposable Java/manifest copies only, no production files modified",
   "results": [
     {
@@ -99,12 +99,20 @@
       "stderr": "[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler 'QuizController.submit' does not declare @AuthenticationPrincipal AuthenticatedUser in source parameters for user-exclusive operation 'QUIZ_SUBMISSION'\n"
     },
     {
+      "name": "swapped endpoint and controller between QUIZ_SUBMISSION and GOVERNANCE_GRANT_APPROVAL",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AUTHORITATIVE_BINDING_MISMATCH: User-exclusive action 'QUIZ_SUBMISSION' falsely bound to operation 'POST /api/agent-grants' (AgentGrantController.create); expected authoritative operation 'POST /api/quizzes/{quizId}/attempts' (QuizController.submit)\n"
+    },
+    {
       "name": "uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH",
       "expected": "reject",
       "actual": "reject",
       "passed": true,
       "exit": 1,
-      "stderr": "[FAIL - CROSS_CONTRACT] ERR_STALE_SOURCE_HASH: Manifest sources.metadata_hash (0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a) does not match current metadata SHA-256 (10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982)\n"
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COMMIT_DESCRIPTORS_HASH_MISMATCH: Descriptors in source commit 6f131ec6ca1859031478ad659e5e1fb5d325d1eb has hash 90fa195637ee37c9958d2ccc6d6ab27b6a1dacb22cd8f43c89d014f74502ce9f, which does not match manifest.sources.descriptors_hash 14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3\n"
     },
     {
       "name": "schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)",

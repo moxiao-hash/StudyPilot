@@ -272,6 +272,33 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       expect(() => validateUserExclusiveOperations(coverage.user_exclusive_operations, endpointMap)).toThrow('ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE');
     });
 
+    it('F-G2 负例8 (RED)：拒绝在真实操作之间对调端点与处理器 (QUIZ_SUBMISSION 与 GOVERNANCE_GRANT_APPROVAL 对调)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const endpointMap = new Map<string, { controller: string; methodName: string; paramString?: string; body?: string }>([
+        ['POST /api/quizzes/{quizId}/attempts', { controller: 'QuizController', methodName: 'submit', paramString: '@AuthenticationPrincipal AuthenticatedUser user' }],
+        ['POST /api/roadmap-nodes/{nodeId}/check-ins', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn', paramString: '@AuthenticationPrincipal AuthenticatedUser user' }],
+        ['POST /api/roadmap-artifacts/{artifactId}/accept', { controller: 'RoadmapArtifactController', methodName: 'accept', paramString: '@AuthenticationPrincipal AuthenticatedUser user' }],
+        ['POST /api/auth/login', { controller: 'AuthenticationController', methodName: 'login', body: 'authenticationService.login' }],
+        ['POST /api/auth/register', { controller: 'AuthenticationController', methodName: 'register', body: 'authenticationService.register' }],
+        ['POST /api/agent-grants', { controller: 'AgentGrantController', methodName: 'create', paramString: '@AuthenticationPrincipal AuthenticatedUser user' }]
+      ]);
+
+      const mutated = JSON.parse(JSON.stringify(coverage.user_exclusive_operations));
+      const quizOp = mutated.find((o: UserExclusiveOperationEntry) => o.action === 'QUIZ_SUBMISSION');
+      const grantOp = mutated.find((o: UserExclusiveOperationEntry) => o.action === 'GOVERNANCE_GRANT_APPROVAL');
+
+      // Swap endpoint and controller between quiz and grant
+      const tmpEp = quizOp.endpoint;
+      const tmpCtrl = quizOp.controller;
+      quizOp.endpoint = grantOp.endpoint;
+      quizOp.controller = grantOp.controller;
+      grantOp.endpoint = tmpEp;
+      grantOp.controller = tmpCtrl;
+
+      expect(() => validateUserExclusiveOperations(mutated, endpointMap)).toThrow('ERR_USER_EXCLUSIVE_AUTHORITATIVE_BINDING_MISMATCH');
+    });
+
     it('F-G1 负例 (RED)：严格拒绝将 schedule.unfinished.get 从 pending 改回 allowed', () => {
       const manifest: CapabilityManifest = {
         manifest_version: '1.0-draft',

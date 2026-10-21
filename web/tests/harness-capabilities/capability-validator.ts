@@ -59,6 +59,15 @@ export interface UserExclusiveOperationEntry {
   isAgentCallable?: boolean;
 }
 
+export const AUTHORITATIVE_USER_EXCLUSIVE_BINDINGS = new Map<string, { controller: string; methodName: string; endpoint: string }>([
+  ['QUIZ_SUBMISSION', { controller: 'QuizController', methodName: 'submit', endpoint: 'POST /api/quizzes/{quizId}/attempts' }],
+  ['CHECKIN_SUMMARY_SUBMIT', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn', endpoint: 'POST /api/roadmap-nodes/{nodeId}/check-ins' }],
+  ['ACCEPT_ARTIFACT_SUBMISSION', { controller: 'RoadmapArtifactController', methodName: 'accept', endpoint: 'POST /api/roadmap-artifacts/{artifactId}/accept' }],
+  ['AUTH_LOGIN', { controller: 'AuthenticationController', methodName: 'login', endpoint: 'POST /api/auth/login' }],
+  ['AUTH_REGISTER', { controller: 'AuthenticationController', methodName: 'register', endpoint: 'POST /api/auth/register' }],
+  ['GOVERNANCE_GRANT_APPROVAL', { controller: 'AgentGrantController', methodName: 'create', endpoint: 'POST /api/agent-grants' }]
+]);
+
 export function validateUserExclusiveOperations(
   operations: UserExclusiveOperationEntry[],
   endpointMap?: Map<string, { controller: string; methodName: string; paramString?: string; body?: string }>
@@ -143,6 +152,15 @@ export function validateUserExclusiveOperations(
           throw new Error(`ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler '${ep.controller}.${ep.methodName}' does not use AuthenticationService for user-exclusive operation '${op.action}'`);
         }
       }
+    }
+
+    // Check authoritative action-to-operation binding (bind each action to its authoritative operation, not just generic handler existence)
+    const authBinding = AUTHORITATIVE_USER_EXCLUSIVE_BINDINGS.get(op.action);
+    if (!authBinding) {
+      throw new Error(`ERR_UNKNOWN_USER_EXCLUSIVE_ACTION: Action '${op.action}' is not an authoritative user-exclusive action`);
+    }
+    if (op.endpoint !== authBinding.endpoint || ctrlClass !== authBinding.controller || ctrlMethod !== authBinding.methodName) {
+      throw new Error(`ERR_USER_EXCLUSIVE_AUTHORITATIVE_BINDING_MISMATCH: User-exclusive action '${op.action}' falsely bound to operation '${op.endpoint}' (${ctrlClass}.${ctrlMethod}); expected authoritative binding '${authBinding.endpoint}' (${authBinding.controller}.${authBinding.methodName})`);
     }
 
     const forbiddenWireNames = [

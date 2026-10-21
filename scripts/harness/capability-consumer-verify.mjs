@@ -1713,6 +1713,15 @@ const REQUIRED_USER_EXCLUSIVE_ACTIONS = new Set([
   'GOVERNANCE_GRANT_APPROVAL'
 ]);
 
+const AUTHORITATIVE_USER_EXCLUSIVE_BINDINGS = new Map([
+  ['QUIZ_SUBMISSION', { controller: 'QuizController', methodName: 'submit', endpoint: 'POST /api/quizzes/{quizId}/attempts' }],
+  ['CHECKIN_SUMMARY_SUBMIT', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn', endpoint: 'POST /api/roadmap-nodes/{nodeId}/check-ins' }],
+  ['ACCEPT_ARTIFACT_SUBMISSION', { controller: 'RoadmapArtifactController', methodName: 'accept', endpoint: 'POST /api/roadmap-artifacts/{artifactId}/accept' }],
+  ['AUTH_LOGIN', { controller: 'AuthenticationController', methodName: 'login', endpoint: 'POST /api/auth/login' }],
+  ['AUTH_REGISTER', { controller: 'AuthenticationController', methodName: 'register', endpoint: 'POST /api/auth/register' }],
+  ['GOVERNANCE_GRANT_APPROVAL', { controller: 'AgentGrantController', methodName: 'create', endpoint: 'POST /api/agent-grants' }]
+]);
+
 const seenUserExclusiveActions = new Set();
 for (const uo of coverage.user_exclusive_operations) {
   if (seenUserExclusiveActions.has(uo.action)) {
@@ -1723,6 +1732,13 @@ for (const uo of coverage.user_exclusive_operations) {
 
   if (uo.isAgentCallable !== false) {
     console.error(`[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AGENT_CALLABLE: User exclusive action '${uo.action}' must have isAgentCallable strictly set to false`);
+    process.exit(1);
+  }
+
+  // Authoritative action-to-operation binding check (bind each action to its authoritative operation, not just generic handler existence)
+  const authBinding = AUTHORITATIVE_USER_EXCLUSIVE_BINDINGS.get(uo.action);
+  if (!authBinding) {
+    console.error(`[FAIL - STRUCTURAL] ERR_UNKNOWN_USER_EXCLUSIVE_ACTION: Action '${uo.action}' is not an authoritative user-exclusive action`);
     process.exit(1);
   }
 
@@ -1743,6 +1759,11 @@ for (const uo of coverage.user_exclusive_operations) {
 
   if (epInfo.controller !== ctrlClass || epInfo.methodName !== ctrlMethod) {
     console.error(`[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation '${uo.action}' declared handler '${uo.controller}' does not match real handler '${epInfo.controller}.${epInfo.methodName}' for endpoint '${uo.endpoint}'`);
+    process.exit(1);
+  }
+
+  if (uo.endpoint !== authBinding.endpoint || ctrlClass !== authBinding.controller || ctrlMethod !== authBinding.methodName) {
+    console.error(`[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AUTHORITATIVE_BINDING_MISMATCH: User-exclusive action '${uo.action}' falsely bound to operation '${uo.endpoint}' (${ctrlClass}.${ctrlMethod}); expected authoritative operation '${authBinding.endpoint}' (${authBinding.controller}.${authBinding.methodName})`);
     process.exit(1);
   }
 

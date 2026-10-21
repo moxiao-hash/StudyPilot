@@ -58,10 +58,10 @@
 ### 3.1 前端 Vitest 专项与回归测试
 - **专项测试** (`web/tests/harness-capabilities/capability-consumer.spec.ts` & `frontend-baseline.spec.ts`)：
   - 包含 F-G2 全部 6 项真实端点/方法/源码防线正例验证；
-  - 包含 7 项 F-G2 负例（虚构打卡端点/方法、虚构成果物接受方法、虚构测验端点/方法、虚构授权端点/方法、`isAgentCallable: true`、编造 `defenseMechanism` 文本、Java 源码缺失 `@AuthenticationPrincipal`）；
+  - 包含 8 项 F-G2 负例（虚构打卡端点/方法、虚构成果物接受方法、虚构测验端点/方法、虚构授权端点/方法、`isAgentCallable: true`、编造 `defenseMechanism` 文本、Java 源码缺失 `@AuthenticationPrincipal`、真实操作之间对调端点与处理器）；
   - 包含 F-G1 治理正例（27/33/5 组合通过）与 F-G1 负例（将 `schedule.unfinished.get` 改回 `allowed` 严格抛错）；
   - 保持既有全部 R-Z16 工厂方法证明测试；
-  - 实测输出：**84 passed (84)**（69 capability + 15 baseline），零失败。
+  - 实测输出：**85 passed (85)**（70 capability + 15 baseline），零失败。
 - **全量前端回归**：
   - `npm --prefix web test`：**37 test files, 412 passed (412)**，退出码 0。
 - **TypeScript 严格检查**：
@@ -84,10 +84,11 @@
 | 10| `omitted user-exclusive operation` | `reject` | `reject` | `exit: 1` | **PASS** |
 | 11| `user-exclusive action declares fabricated defense text` | `reject` | `reject` | `exit: 1` | **PASS** |
 | 12| `handler missing @AuthenticationPrincipal in Java source` | `reject` | `reject` | `exit: 1` | **PASS** |
-| 13| `uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH` | `reject` | `reject` | `exit: 1` | **PASS** |
-| 14| `schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 13| `swapped endpoint and controller between QUIZ_SUBMISSION and GOVERNANCE_GRANT_APPROVAL` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 14| `uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 15| `schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)` | `reject` | `reject` | `exit: 1` | **PASS** |
 
-实测结果：**14/14 全量通过**。
+实测结果：**15/15 全量通过**。
 
 ---
 

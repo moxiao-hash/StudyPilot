@@ -15,12 +15,17 @@ with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
     shutil.copytree(z / 'scripts/harness', t / 'scripts/harness')
     (t / 'docs/verification/harness').mkdir(parents=True)
 
+    # Use candidate descriptors from fixed commit 6f131ec (hash: 90fa1956...)
+    candidate_desc = t / 'candidate-descriptors.json'
+    with open(candidate_desc, 'wb') as f_desc:
+        subprocess.run(['git', '-C', str(m), 'show', '6f131ec:contracts/agent-capabilities/generated/descriptors.json'], stdout=f_desc, check=True)
+
     # Deterministically compile a valid manifest using minimax compiler and latest deepseek metadata in temporary directory
     temp_manifest = t / 'compiled-manifest.json'
     js_compile = f"""
     import {{ compileCapabilities }} from '{m}/scripts/compile-agent-capabilities.mjs';
     compileCapabilities({{
-      descriptorsPath: '{m}/contracts/agent-capabilities/generated/descriptors.json',
+      descriptorsPath: '{candidate_desc}',
       metadataPath: '{d}/contracts/agent-capabilities/metadata.yaml',
       outputPath: '{temp_manifest}',
       sourceRoot: '{m}'
@@ -57,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
             '--metadata', str(d / 'contracts/agent-capabilities/metadata.yaml'),
             '--coverage', str(cp),
             '--fixtures', str(z / 'scripts/harness/capability-consumer-fixtures.json'),
-            '--descriptors', str(m / 'contracts/agent-capabilities/generated/descriptors.json')
+            '--descriptors', str(candidate_desc)
         ]
         x = subprocess.run(args, cwd=z, text=True, capture_output=True)
         actual = 'accept' if x.returncode == 0 else 'reject'
@@ -139,10 +144,22 @@ with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
     finally:
         quiz_file.write_text(quiz_src)
 
-    # 10. F-G1 governance check: uncompiled / stale upstream manifest explicitly blocked
+    # 10. F-G2 negative controls: swapped endpoint and controller between actions (QUIZ_SUBMISSION and GOVERNANCE_GRANT_APPROVAL)
+    def mut_swap_actions(c):
+        q = next(o for o in c['user_exclusive_operations'] if o['action'] == 'QUIZ_SUBMISSION')
+        g = next(o for o in c['user_exclusive_operations'] if o['action'] == 'GOVERNANCE_GRANT_APPROVAL')
+        tmp_ep = q['endpoint']
+        tmp_ctrl = q['controller']
+        q['endpoint'] = g['endpoint']
+        q['controller'] = g['controller']
+        g['endpoint'] = tmp_ep
+        g['controller'] = tmp_ctrl
+    check('swapped endpoint and controller between QUIZ_SUBMISSION and GOVERNANCE_GRANT_APPROVAL', 'reject', mut_cov=mut_swap_actions)
+
+    # 11. F-G1 governance check: uncompiled / stale upstream manifest explicitly blocked
     check('uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH', 'reject', use_stale_manifest=True)
 
-    # 11. F-G1 governance check: schedule.unfinished.get changed from pending back to allowed (legacy 28/33/4 branch rejected)
+    # 12. F-G1 governance check: schedule.unfinished.get changed from pending back to allowed (legacy 28/33/4 branch rejected)
     def mut_schedule_allowed(m):
         t = next(x for x in m['tools'] if x['name'] == 'schedule.unfinished.get')
         t['exposure'] = {'state': 'allowed', 'reason': 'legacy exposure'}
