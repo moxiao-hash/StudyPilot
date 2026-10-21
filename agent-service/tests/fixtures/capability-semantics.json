@@ -5123,9 +5123,9 @@
       "artifactSha256": "14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3",
       "manifestSchema": "contracts/agent-capabilities/manifest.schema.json",
       "manifestSchemaSha256": "73d6b5a3bcefb413f2598db4ec62a39e2357471da00fd83184c7e13fa01159cb",
-      "sourceCommit": "8df39b12b25c0445e76fc19c70473df14b27da59",
+      "sourceCommit": "0bc6b157a3a8494f45d449c0be3646add536c135",
       "implementationCommit": "4cc217692e4436abc3c7433ce941efc703fd5368",
-      "note": "Schemas and the authoritative handler binding per tool are frozen from MiniMax commit 8df39b12b25c0445e76fc19c70473df14b27da59, whose export canonicalizes schema object keys and unordered required arrays for deterministic descriptor bytes; this refresh is ordering-only (semantic schemas and 65 tool names unchanged). The manifest sources.commit 6f131ec6ca1859031478ad659e5e1fb5d325d1eb is the compilation input HEAD, not the delivery commit; implementationCommit 4cc217692e4436abc3c7433ce941efc703fd5368 is the unchanged Java production implementation. Rebuild via capability-semantics-instances.mjs --descriptors <path>, then --check --descriptors <path> --manifest-schema <path> to detect staleness; a required-ordering/key-ordering-only difference is cosmetic, a semantic difference is a contract change."
+      "note": "Schemas and the authoritative handler binding per tool are frozen from MiniMax commit 0bc6b157a3a8494f45d449c0be3646add536c135 (stage 1: canonical descriptors.json, sha256 14471f9e…), whose export canonicalizes schema object keys and unordered required arrays for deterministic descriptor bytes; this refresh is ordering-only (semantic schemas and 65 tool names unchanged). MiniMax stage 2 commit 62a35d47d723fe56020dcadc4b31a12b4aee6e7a contains the Manifest whose sources.commit points to 0bc6b15; the earlier 8df39b12… commit was rewritten and is not an ancestor of current MiniMax HEAD. implementationCommit 4cc217692e4436abc3c7433ce941efc703fd5368 remains the unchanged Java production implementation. Rebuild via capability-semantics-instances.mjs --descriptors <path>, then --check --descriptors <path> --manifest-schema <path> to detect staleness; a required-ordering/key-ordering-only difference is cosmetic, a semantic difference is a contract change."
     },
     "toolSchemas": {
       "artifacts.evaluate": {
