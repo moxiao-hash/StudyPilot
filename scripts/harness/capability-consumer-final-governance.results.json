@@ -1,0 +1,118 @@
+{
+  "head": "c92f9019f7f63c9f3305b825444f2af094738d31",
+  "source_mutations": "isolated disposable Java/manifest copies only, no production files modified",
+  "results": [
+    {
+      "name": "current exact-source baseline with F-G1/F-G2",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "mismatched checkin endpoint (old fictional POST /api/roadmap/nodes/{id}/checkin)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: User-exclusive operation 'CHECKIN_SUMMARY_SUBMIT' endpoint 'POST /api/roadmap/nodes/{id}/checkin' does not exist in backend Controller sources\n"
+    },
+    {
+      "name": "mismatched checkin handler (old fictional submitCheckin)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'CHECKIN_SUMMARY_SUBMIT' declared handler 'RoadmapLearningLoopController.submitCheckin' does not match real handler 'RoadmapLearningLoopController.checkIn' for endpoint 'POST /api/roadmap-nodes/{nodeId}/check-ins'\n"
+    },
+    {
+      "name": "mismatched artifact accept handler (old fictional acceptArtifact)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'ACCEPT_ARTIFACT_SUBMISSION' declared handler 'RoadmapArtifactController.acceptArtifact' does not match real handler 'RoadmapArtifactController.accept' for endpoint 'POST /api/roadmap-artifacts/{artifactId}/accept'\n"
+    },
+    {
+      "name": "mismatched quiz endpoint (old fictional POST /api/quizzes/{id}/submit)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: User-exclusive operation 'QUIZ_SUBMISSION' endpoint 'POST /api/quizzes/{id}/submit' does not exist in backend Controller sources\n"
+    },
+    {
+      "name": "mismatched quiz handler (old fictional submitQuiz)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'QUIZ_SUBMISSION' declared handler 'QuizController.submitQuiz' does not match real handler 'QuizController.submit' for endpoint 'POST /api/quizzes/{quizId}/attempts'\n"
+    },
+    {
+      "name": "mismatched grant endpoint (old fictional POST /api/agent/grants)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: User-exclusive operation 'GOVERNANCE_GRANT_APPROVAL' endpoint 'POST /api/agent/grants' does not exist in backend Controller sources\n"
+    },
+    {
+      "name": "mismatched grant handler (old fictional approveGrant)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'GOVERNANCE_GRANT_APPROVAL' declared handler 'AgentGrantController.approveGrant' does not match real handler 'AgentGrantController.create' for endpoint 'POST /api/agent-grants'\n"
+    },
+    {
+      "name": "user-exclusive action marked isAgentCallable: true",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AGENT_CALLABLE: User exclusive action 'QUIZ_SUBMISSION' must have isAgentCallable strictly set to false\n"
+    },
+    {
+      "name": "omitted user-exclusive operation",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_COUNT_MISMATCH: user_exclusive_operations count (5) does not match summary count (6)\n"
+    },
+    {
+      "name": "user-exclusive action declares fabricated defense text",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_FABRICATED_DEFENSE_MECHANISM: User-exclusive operation 'QUIZ_SUBMISSION' contains fabricated or placeholder defense text: 'magic token bypasses user authentication'\n"
+    },
+    {
+      "name": "handler missing @AuthenticationPrincipal in Java source",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler 'QuizController.submit' does not declare @AuthenticationPrincipal AuthenticatedUser in source parameters for user-exclusive operation 'QUIZ_SUBMISSION'\n"
+    },
+    {
+      "name": "uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_STALE_SOURCE_HASH: Manifest sources.metadata_hash (0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a) does not match current metadata SHA-256 (10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982)\n"
+    },
+    {
+      "name": "schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] Actual input Manifest failed validation: ERR_SCHEDULE_UNFINISHED_EXPOSED: Boundary breach: Tool schedule.unfinished.get cannot be marked 'allowed'; must be 'pending' due to conditional transactional write in getOrCreate\n"
+    }
+  ]
+}

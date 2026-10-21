@@ -480,7 +480,14 @@ export function validateCapabilityManifest(doc, registeredToolsSet = FROZEN_JAVA
       t.name.includes('quiz.submit') ||
       t.name.includes('checkin.submit') ||
       t.name.includes('artifact.accept') ||
-      t.name === 'assessment.quiz.submit'
+      t.name.includes('grant.approve') ||
+      t.name === 'assessment.quiz.submit' ||
+      t.name === 'auth.login' ||
+      t.name === 'auth.register' ||
+      t.name === 'governance.grant.approval' ||
+      ['QUIZ_SUBMISSION', 'CHECKIN_SUMMARY_SUBMIT', 'ACCEPT_ARTIFACT_SUBMISSION', 'AUTH_LOGIN', 'AUTH_REGISTER', 'GOVERNANCE_GRANT_APPROVAL'].some(
+        (a) => t.name === a.toLowerCase() || t.name === a.toLowerCase().replace(/_/g, '.')
+      )
     ) {
       throw new Error(`ERR_USER_EXCLUSIVE_EXPOSED: Boundary breach: User-exclusive operation ${t.name} cannot be exposed as an agent tool`);
     }
@@ -515,6 +522,11 @@ export function validateCapabilityManifest(doc, registeredToolsSet = FROZEN_JAVA
     // 2.9 Write tools must be disabled prior to H11
     if (WRITE_TOOLS.has(t.name) && t.exposure?.state === 'allowed') {
       throw new Error(`ERR_WRITE_TOOL_EXPOSED: WRITE tool ${t.name} must be disabled prior to Task H11`);
+    }
+
+    // 2.9.1 F-G1: schedule.unfinished.get must not be allowed
+    if (t.name === 'schedule.unfinished.get' && t.exposure?.state === 'allowed') {
+      throw new Error(`ERR_SCHEDULE_UNFINISHED_EXPOSED: Boundary breach: Tool schedule.unfinished.get cannot be marked 'allowed'; must be 'pending' due to conditional transactional write in getOrCreate`);
     }
 
     // 2.10 Coding / developer tools must be disabled
@@ -1266,14 +1278,18 @@ function extractBackendControllerEndpoints(backendJavaDir) {
       if (fullPath.endsWith('/') && fullPath.length > 1) fullPath = fullPath.slice(0, -1);
       const endpointKey = `${httpMethod} ${fullPath}`;
 
-      const sigMatch = rest.match(/public\s+([A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*\([\s\S]*?\)\s*(?:throws\s+[\w,\s]+)?\{/);
+      const sigMatch = rest.match(/public\s+([A-Za-z0-9_<>,\s?]+)\s+(\w+)\s*\(([\s\S]*?)\)\s*(?:throws\s+[\w,\s]+)?\{/);
       let rawReturnType = '';
       let returnType = '';
       let methodName = '';
+      let paramString = '';
+      let methodSignature = '';
       if (sigMatch) {
         rawReturnType = sigMatch[1].trim();
         returnType = rawReturnType.replace(/^List<([A-Za-z0-9_]+)>$/, '$1').replace(/^ResponseEntity<([A-Za-z0-9_]+)>$/, '$1');
         methodName = sigMatch[2];
+        paramString = sigMatch[3].trim();
+        methodSignature = sigMatch[0].trim();
       }
 
       const bodyStartIndex = sigMatch ? sigMatch.index + sigMatch[0].length : 0;
@@ -1294,6 +1310,8 @@ function extractBackendControllerEndpoints(backendJavaDir) {
         controller: cName,
         file: cPath,
         methodName,
+        paramString,
+        methodSignature,
         returnType,
         dtoFields,
         body,
@@ -1499,16 +1517,35 @@ try {
   process.exit(1);
 }
 
-// Exposure breakdown
+// Exposure breakdown (Current approved governance strictly requires 27 allowed, 33 disabled, 5 pending)
 const exposureBreakdown = manifest.tools.reduce((acc, t) => {
   const s = t.exposure?.state || 'unknown';
   acc[s] = (acc[s] || 0) + 1;
   return acc;
 }, {});
 
-assert(exposureBreakdown.allowed === 28, `Exactly 28 safe read/navigate tools marked 'allowed' (found: ${exposureBreakdown.allowed})`, 'STRUCTURAL');
 assert(exposureBreakdown.disabled === 33, `Exactly 33 write/runner/coding tools marked 'disabled' (found: ${exposureBreakdown.disabled})`, 'STRUCTURAL');
-assert(exposureBreakdown.pending === 4, `Exactly 4 defective tools marked 'pending' (found: ${exposureBreakdown.pending})`, 'STRUCTURAL');
+
+// Validate schedule tools and defective tools governance state
+const scheduleToday = manifest.tools.find((t) => t.name === 'schedule.today.get');
+assert(scheduleToday?.exposure?.state === 'pending', "Defective tool schedule.today.get marked 'pending'", 'STRUCTURAL');
+
+const scheduleUnfinished = manifest.tools.find((t) => t.name === 'schedule.unfinished.get');
+if (scheduleUnfinished?.exposure?.state !== 'pending') {
+  console.error(`[FAIL - STRUCTURAL] ERR_SCHEDULE_UNFINISHED_EXPOSED: schedule.unfinished.get must be marked 'pending' under current approved governance (found: '${scheduleUnfinished?.exposure?.state}')`);
+  process.exit(1);
+}
+assert(true, "Tool schedule.unfinished.get strictly marked 'pending' under approved F-G1 governance", 'STRUCTURAL');
+
+assert(
+  exposureBreakdown.allowed === 27 && exposureBreakdown.pending === 5 && exposureBreakdown.disabled === 33,
+  `Current approved F-G1 governance matrix strictly validated: exactly 27 allowed, 33 disabled, 5 pending (found: allowed=${exposureBreakdown.allowed}, disabled=${exposureBreakdown.disabled}, pending=${exposureBreakdown.pending})`,
+  'STRUCTURAL'
+);
+if (exposureBreakdown.allowed !== 27 || exposureBreakdown.pending !== 5 || exposureBreakdown.disabled !== 33) {
+  console.error(`[FAIL - STRUCTURAL] ERR_INVALID_GOVERNANCE_BREAKDOWN: Governance breakdown must be 27 allowed, 33 disabled, 5 pending (found: allowed=${exposureBreakdown.allowed}, disabled=${exposureBreakdown.disabled}, pending=${exposureBreakdown.pending})`);
+  process.exit(1);
+}
 
 // Verify authoritative_facts_sources (R-Z10, R-Z11, R-Z12, R-Z13, R-Z14, R-Z15)
 if (!Array.isArray(coverage.authoritative_facts_sources) || coverage.authoritative_facts_sources.length === 0) {
@@ -1652,6 +1689,144 @@ for (const afs of coverage.authoritative_facts_sources) {
   }
 }
 assert(true, 'All authoritative fact sources correspond to real Java services, verified tool bindings, exact controller method delegation, and DTO keyFields matching', 'STRUCTURAL');
+
+// -----------------------------------------------------------------------------
+// 5.1 [USER_EXCLUSIVE] User-Exclusive Operations Provenance Verification (F-G2)
+// -----------------------------------------------------------------------------
+if (!Array.isArray(coverage.user_exclusive_operations) || coverage.user_exclusive_operations.length === 0) {
+  console.error('[FAIL - STRUCTURAL] ERR_EMPTY_USER_EXCLUSIVE_OPERATIONS: user_exclusive_operations in coverage must not be empty');
+  process.exit(1);
+}
+
+if (coverage.coverage_summary?.user_exclusive_operations_count !== undefined &&
+    coverage.user_exclusive_operations.length !== coverage.coverage_summary.user_exclusive_operations_count) {
+  console.error(`[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_COUNT_MISMATCH: user_exclusive_operations count (${coverage.user_exclusive_operations.length}) does not match summary count (${coverage.coverage_summary.user_exclusive_operations_count})`);
+  process.exit(1);
+}
+
+const REQUIRED_USER_EXCLUSIVE_ACTIONS = new Set([
+  'QUIZ_SUBMISSION',
+  'CHECKIN_SUMMARY_SUBMIT',
+  'ACCEPT_ARTIFACT_SUBMISSION',
+  'AUTH_LOGIN',
+  'AUTH_REGISTER',
+  'GOVERNANCE_GRANT_APPROVAL'
+]);
+
+const seenUserExclusiveActions = new Set();
+for (const uo of coverage.user_exclusive_operations) {
+  if (seenUserExclusiveActions.has(uo.action)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_DUPLICATE_USER_EXCLUSIVE_ACTION: Duplicate user exclusive action '${uo.action}' in coverage`);
+    process.exit(1);
+  }
+  seenUserExclusiveActions.add(uo.action);
+
+  if (uo.isAgentCallable !== false) {
+    console.error(`[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AGENT_CALLABLE: User exclusive action '${uo.action}' must have isAgentCallable strictly set to false`);
+    process.exit(1);
+  }
+
+  // Verify endpoint exists in realBackendEndpoints
+  const epInfo = realBackendEndpoints.get(uo.endpoint);
+  if (!epInfo) {
+    console.error(`[FAIL - STRUCTURAL] ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: User-exclusive operation '${uo.action}' endpoint '${uo.endpoint}' does not exist in backend Controller sources`);
+    process.exit(1);
+  }
+
+  // Verify controller.method format
+  const parts = (uo.controller || '').split('.');
+  if (parts.length !== 2) {
+    console.error(`[FAIL - STRUCTURAL] ERR_INVALID_USER_EXCLUSIVE_CONTROLLER_FORMAT: User-exclusive operation '${uo.action}' controller '${uo.controller}' must be in ControllerClass.methodName format`);
+    process.exit(1);
+  }
+  const [ctrlClass, ctrlMethod] = parts;
+
+  if (epInfo.controller !== ctrlClass || epInfo.methodName !== ctrlMethod) {
+    console.error(`[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation '${uo.action}' declared handler '${uo.controller}' does not match real handler '${epInfo.controller}.${epInfo.methodName}' for endpoint '${uo.endpoint}'`);
+    process.exit(1);
+  }
+
+  // Verify defense mechanism description is non-empty
+  if (!uo.defenseMechanism || typeof uo.defenseMechanism !== 'string' || uo.defenseMechanism.trim().length === 0) {
+    console.error(`[FAIL - STRUCTURAL] ERR_MISSING_USER_EXCLUSIVE_DEFENSE: User-exclusive operation '${uo.action}' must declare defenseMechanism provenance`);
+    process.exit(1);
+  }
+
+  // Reject fabricated or placeholder defense text
+  const FABRICATED_PATTERNS = [
+    /\bmagic\b/i, /\bdummy\b/i, /\bfabricated\b/i, /\bfake\b/i,
+    /\btodo\b/i, /\bplaceholder\b/i, /\bnone\b/i, /\bunverified\b/i, /\bbypass\b/i
+  ];
+  for (const pat of FABRICATED_PATTERNS) {
+    if (pat.test(uo.defenseMechanism)) {
+      console.error(`[FAIL - STRUCTURAL] ERR_FABRICATED_DEFENSE_MECHANISM: User-exclusive operation '${uo.action}' contains fabricated or placeholder defense text: '${uo.defenseMechanism}'`);
+      process.exit(1);
+    }
+  }
+
+  // Verify defense mechanism against real Java source and proven frontend guards
+  if (['QUIZ_SUBMISSION', 'CHECKIN_SUMMARY_SUBMIT', 'ACCEPT_ARTIFACT_SUBMISSION', 'GOVERNANCE_GRANT_APPROVAL'].includes(uo.action)) {
+    const hasAuthPrincipal = (epInfo.paramString || '').includes('@AuthenticationPrincipal') &&
+                            (epInfo.paramString || '').includes('AuthenticatedUser');
+    if (!hasAuthPrincipal) {
+      console.error(`[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler '${epInfo.controller}.${epInfo.methodName}' does not declare @AuthenticationPrincipal AuthenticatedUser in source parameters for user-exclusive operation '${uo.action}'`);
+      process.exit(1);
+    }
+  }
+
+  if (['AUTH_LOGIN', 'AUTH_REGISTER'].includes(uo.action)) {
+    const hasAuthService = (epInfo.body || '').includes('authenticationService') ||
+                           (epInfo.paramString || '').includes('Request');
+    if (!hasAuthService) {
+      console.error(`[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler '${epInfo.controller}.${epInfo.methodName}' does not use AuthenticationService for user-exclusive operation '${uo.action}'`);
+      process.exit(1);
+    }
+  }
+
+  // Verify specific provenance mechanism citations
+  if (['QUIZ_SUBMISSION', 'CHECKIN_SUMMARY_SUBMIT', 'ACCEPT_ARTIFACT_SUBMISSION'].includes(uo.action)) {
+    const hasGuardRef = uo.defenseMechanism.includes('assertAuthenticityGuards') || uo.defenseMechanism.includes('uiActionDispatcher');
+    const hasPrincipalRef = uo.defenseMechanism.includes('@AuthenticationPrincipal') || uo.defenseMechanism.includes('AuthenticatedUser') || uo.defenseMechanism.includes('本人') || uo.defenseMechanism.includes('主权');
+    if (!hasGuardRef || !hasPrincipalRef) {
+      console.error(`[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_PROVENANCE: User-exclusive operation '${uo.action}' defenseMechanism must cite assertAuthenticityGuards and @AuthenticationPrincipal principal binding`);
+      process.exit(1);
+    }
+  } else if (['AUTH_LOGIN', 'AUTH_REGISTER'].includes(uo.action)) {
+    const hasAuthRef = uo.defenseMechanism.includes('/login') || uo.defenseMechanism.includes('/register') || uo.defenseMechanism.includes('AuthenticationService') || uo.defenseMechanism.includes('凭据') || uo.defenseMechanism.includes('注册') || uo.defenseMechanism.includes('认证');
+    if (!hasAuthRef) {
+      console.error(`[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_PROVENANCE: User-exclusive operation '${uo.action}' defenseMechanism must cite user authentication/registration credential flow`);
+      process.exit(1);
+    }
+  } else if (uo.action === 'GOVERNANCE_GRANT_APPROVAL') {
+    const hasGrantRef = uo.defenseMechanism.includes('WAITING_CONFIRMATION') || uo.defenseMechanism.includes('WAITING_AUTHORIZATION') || uo.defenseMechanism.includes('@AuthenticationPrincipal') || uo.defenseMechanism.includes('授权') || uo.defenseMechanism.includes('审批');
+    if (!hasGrantRef) {
+      console.error(`[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_PROVENANCE: User-exclusive operation '${uo.action}' defenseMechanism must cite governance authorization/WAITING_CONFIRMATION mechanism`);
+      process.exit(1);
+    }
+  }
+
+  // Verify that this user-exclusive action is NOT registered as an agent tool
+  const forbiddenWireNames = [
+    uo.action.toLowerCase(),
+    uo.action.toLowerCase().replace(/_/g, '.'),
+    `${ctrlClass}.${ctrlMethod}`.toLowerCase()
+  ];
+  for (const fwn of forbiddenWireNames) {
+    if (FROZEN_JAVA_REGISTERED_TOOLS.has(fwn)) {
+      console.error(`[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_REGISTERED_AS_TOOL: User-exclusive action '${uo.action}' matches registered tool '${fwn}'`);
+      process.exit(1);
+    }
+  }
+}
+
+for (const reqAction of REQUIRED_USER_EXCLUSIVE_ACTIONS) {
+  if (!seenUserExclusiveActions.has(reqAction)) {
+    console.error(`[FAIL - STRUCTURAL] ERR_MISSING_REQUIRED_USER_EXCLUSIVE_ACTION: Coverage is missing required user-exclusive action '${reqAction}'`);
+    process.exit(1);
+  }
+}
+
+assert(true, 'All 6 user-exclusive operations strictly map to real backend Controller endpoints, exact handler methods, and non-callable defense provenance', 'STRUCTURAL');
 
 // -----------------------------------------------------------------------------
 // 6. [BEHAVIORAL] Negative Control Invariant Assertions

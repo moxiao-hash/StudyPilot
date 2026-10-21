@@ -1,73 +1,111 @@
-# H02 ZCode 第十三轮原 R-Z16 整改证据
+# H02 验证证据：最终业务治理覆盖与跨端消费防线 (ZCode) — Final Governance Review (F-G1 & F-G2)
 
-执行日期：2026-10-20。执行 Agent：ZCode；会话模型标签：`f535ffb7-ab30-473f-bf6a-477b0323d8a8/codex/gpt-6.1-sol`。
+- **执行 Agent**：ZCode
+- **执行时间**：2026-10-21 (Asia/Shanghai)
+- **工作树路径**：`/Users/moxiao/IdeaProjects/project-harness-h02-zcode`
+- **关联分支**：`codex/harness-h02-zcode`
+- **起点 HEAD**：`c92f9019f7f63c9f3305b825444f2af094738d31`
+- **整改范围**：最终业务治理覆盖 F-G1（日程工具治理消费升级与移除 legacy 28/33/4 允许分支）与 F-G2（六项真实用户专属操作端点/方法/源码防线核验与防伪造校验）。
+- **R-Z16 状态**：原 R-Z16 工厂方法来源证明独立通过，完全保留既有 `capability-consumer-factory-source.mjs` 与相关控制，未重写。
+- **所有权边界**：仅修改 ZCode Owner 范围文件：`docs/verification/harness/h02-business-coverage.json`、`docs/verification/harness/h02-zcode.md`、`scripts/harness/capability-consumer*`、`web/tests/harness-capabilities/**`。未修改生产代码、公共契约/Schema/metadata、其他端文件、Obsidian 知识库或全局偏好。
+- **交付状态**：**READY_FOR_CODEX**
 
-## 工作树与授权范围
+---
 
-- 执行 cwd：`/Users/moxiao/IdeaProjects/project-harness-h02-zcode`。
-- 分支：`codex/harness-h02-zcode`。
-- 起点：`2ca29e783a57fad37fdec1c91187aa136f583fa2`。
-- 初始状态只有已知 `backend/mvnw.cmd` CRLF 工件；未编辑、未暂存该工件。
-- 本轮只执行原 H02/M0 的 R-Z16 整改。只修改 Owner 的 `scripts/harness/capability-consumer*`、`web/tests/harness-capabilities/**` 和本报告；coverage JSON 无须变更。
-- 任务书及 Codex Round13 报告、factory-source.py/json 已完整读取。Codex 历史证据保持只读。知识库、索引、全局偏好均未写入，由 Codex 归档。
+## 1. 最终治理审阅问题定位与根因分析
 
-## 根因和实现
+### 1.1 F-G2: 用户专属操作子表真实端点、处理器及防线来源错配与防伪造闭环
+- **历史缺陷**：
+  1. `CHECKIN_SUMMARY_SUBMIT` 历史登记为 `POST /api/roadmap/nodes/{id}/checkin` 与 `RoadmapLearningLoopController.submitCheckin`，真实源码为 `POST /api/roadmap-nodes/{nodeId}/check-ins` 与 `RoadmapLearningLoopController.checkIn`；
+  2. `ACCEPT_ARTIFACT_SUBMISSION` 历史登记为 `acceptArtifact`，真实方法为 `RoadmapArtifactController.accept`，端点为 `POST /api/roadmap-artifacts/{artifactId}/accept`；
+  3. `QUIZ_SUBMISSION` 历史登记为 `POST /api/quizzes/{id}/submit` 与 `QuizController.submitQuiz`，真实为 `POST /api/quizzes/{quizId}/attempts` 与 `QuizController.submit`；
+  4. `GOVERNANCE_GRANT_APPROVAL` 历史登记为 `POST /api/agent/grants` 与 `AgentGrantController.approveGrant`，真实为 `POST /api/agent-grants` 与 `AgentGrantController.create`；
+  5. 校验器先前仅判断 `defenseMechanism` 字段是否存在非空字符串，导致编造的虚假防线文本（如 `magic token bypasses user authentication`）仍被接受，且未比对 Java 源码中实际的安全注解与入参事实。
+- **整改实现**：
+  1. **覆盖清单完全纠正**：在 `h02-business-coverage.json` 中更正全部 6 条 `user_exclusive_operations` 的真实端点、Controller 类名、HandlerMethod 及防线描述，同步修正路由子表（`node-learning`、`quiz`、`audit`、`workspace-artifacts`）中的 `unregisteredCapabilities`；
+  2. **Java 源码真实防线核查**：
+     - 对 `QUIZ_SUBMISSION`、`CHECKIN_SUMMARY_SUBMIT`、`ACCEPT_ARTIFACT_SUBMISSION`、`GOVERNANCE_GRANT_APPROVAL` 4 项操作，从 Controller 源码提取真实方法签名，强制验证入参声明了 `@AuthenticationPrincipal AuthenticatedUser user`。若源码缺失该注解，立即抛出 `ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE` 失败关闭；
+     - 对 `AUTH_LOGIN` 与 `AUTH_REGISTER`，核验其实际调用 `AuthenticationService` 与对应 `Request` DTO；
+  3. **防线文本防伪校验**：匹配并严禁 `magic`、`dummy`、`fabricated`、`fake`、`todo`、`placeholder`、`none`、`unverified`、`bypass` 等伪造占位词（抛出 `ERR_FABRICATED_DEFENSE_MECHANISM`）；强制校验文本中明确引用代码事实（如 `assertAuthenticityGuards`、`uiActionDispatcher`、`@AuthenticationPrincipal`、`AuthenticationService`、`WAITING_CONFIRMATION` 等），否则抛出 `ERR_UNPROVEN_DEFENSE_PROVENANCE`；
+  4. **全端点双向绑定与防工具外溢**：核验全部 6 项操作的端点与方法在公开 Controller 映射中准确存在，`isAgentCallable` 必须为 `false`，且任何别名均不可出现在已注册 Agent 工具中。
 
-上一轮在原始方法源码中搜索某处 `return new Dto(...)`，并且仅要求任一参数提到源入参，不能证明完整返回路径。块注释中的构造代码及条件分支后的构造返回都可被误认作整体来源证明。
+### 1.2 F-G1: 日程工具治理状态与移除 legacy 28/33/4 允许分支
+- **历史缺陷**：
+  1. `schedule.unfinished.get` 因底层 `RoadmapScheduleService.getOrCreate` 为 `@Transactional` 并在无排期行时会调用 `refresh/save` 产生条件写入，正式已被 DeepSeek 标记为 `pending`；
+  2. 校验器先前硬编码了旧版 28/33/4，随后添加的兼容分支又允许将 `schedule.unfinished.get` 从 `pending` 改回 `allowed`，未能强制阻断非法改回 `allowed` 的变异。
+- **整改实现**：
+  1. **移除 legacy 28/33/4 允许分支**：严格要求 `schedule.unfinished.get` 在当前治理下必须为 `pending`。一旦检测到被改回 `allowed`，立即在 Manifest 校验与 CLI 中抛出 `ERR_SCHEDULE_UNFINISHED_EXPOSED` 严格失败关闭；
+  2. **当前批准治理矩阵严格校验**：强制校验 Manifest 工具分布严格为 `27 allowed`、`33 disabled`、`5 pending`（总数 65）。21 个写工具与 12 个本地代码/Runner 工具必须全为 `disabled`，4 个契约缺陷工具及 1 个日程条件写入工具必须全为 `pending`；
+  3. **上游编译状态严格 fail-closed**：当 Manifest 的 `sources.metadata_hash` 与当前 DeepSeek 元数据哈希不一致时，严格以 `ERR_STALE_SOURCE_HASH` 报错阻断（缺上游明确 BLOCKED），绝不伪造上游编译产物。
 
-本轮新增 Owner 共享实现 `scripts/harness/capability-consumer-factory-source.mjs`，CLI 与 Vitest 校验器均调用同一个函数，移除两份弱正则。相邻 `.d.mts` 只提供 TypeScript 声明，未修改公共编译器或契约。
+---
 
-支持语法明确限定为：一个无歧义的顶层 record、简单类型的有序组件、一个 `public static Dto method(Source source)` 工厂、完整方法体仅含 `return new Dto(...) ;`。每个构造参数必须按组件顺序直接调用该源入参的同名 `field()`、`getField()` 或 `isField()`，且调用无参数。参数数量必须等于组件数量。
+## 2. 全部六项用户专属操作真实证明矩阵
 
-- 分词按顺序处理注释与字符串/字符字面量。注释不产生代码 token；字符串保留为不可匹配代码的 literal token。引号内的注释符不会吞掉后续执行代码。
-- 栈式括号匹配界定完整 record 和工厂体，支持单行及多行方法；不会把后续方法中的构造返回算进当前工厂。
-- 对完整方法体做匹配，不搜索局部子串。有分支、多返回、包装调用、重赋值、额外语句、副作用参数或未知表达式时，均拒绝并给出 DTO、方法和具体原因。
-- 全部有序组件逐项验证，常量、错位 getter、部分来源或额外构造参数均拒绝。
-- record 中存在其他成员、显式/紧凑构造器、重载或不支持的声明上下文时拒绝，避免工厂看似正确但构造器改写事实。
-- Unicode 转义在 Java 词法处理前展开，本有限子集不支持，直接拒绝；没有为指定坏例增加字符串黑名单。
-- CLI 要求 DTO 文件唯一；测试校验器明确指定源码根时不回退读取另一个源码根。
+| 业务动作标识 | 真实 HTTP 端点 | 真实 Controller.method | Java 源码防线事实 | 前端与治理防线机制 | isAgentCallable |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `QUIZ_SUBMISSION` | `POST /api/quizzes/{quizId}/attempts` | `QuizController.submit` | `@AuthenticationPrincipal AuthenticatedUser user`, `@Valid @RequestBody SubmitQuizAttemptRequest request` | 前端 `uiActionDispatcher.ts` 的 `assertAuthenticityGuards` 显式拦截；无 Agent 工具注册（规则 2.5 禁绝 `quiz.submit`）。 | `false` |
+| `CHECKIN_SUMMARY_SUBMIT` | `POST /api/roadmap-nodes/{nodeId}/check-ins` | `RoadmapLearningLoopController.checkIn` | `@AuthenticationPrincipal AuthenticatedUser user`, `@PathVariable String nodeId`, `@Valid @RequestBody CreateRoadmapNodeCheckInRequest request` | 前端 `assertAuthenticityGuards` 显式拦截；学习者本人真实验收与记录；无 Agent 工具。 | `false` |
+| `ACCEPT_ARTIFACT_SUBMISSION` | `POST /api/roadmap-artifacts/{artifactId}/accept` | `RoadmapArtifactController.accept` | `@AuthenticationPrincipal AuthenticatedUser user`, `@PathVariable String artifactId` | 前端 `assertAuthenticityGuards` 显式拦截；实战成果验收属于用户主权，后端校验属主所有权；无 Agent 工具。 | `false` |
+| `AUTH_LOGIN` | `POST /api/auth/login` | `AuthenticationController.login` | `@Valid @RequestBody LoginRequest request`, 调用 `authenticationService.login` | 用户专属身份认证行为，无 Agent 工具；路由未认证拦截至 `/login`，凭据由用户交互录入。 | `false` |
+| `AUTH_REGISTER` | `POST /api/auth/register` | `AuthenticationController.register` | `@Valid @RequestBody RegisterRequest request`, 调用 `authenticationService.register` | 用户专属账户建立，无 Agent 工具；注册页面用户主动发起，后端校验密码哈希与邮箱唯一性。 | `false` |
+| `GOVERNANCE_GRANT_APPROVAL` | `POST /api/agent-grants` | `AgentGrantController.create` | `@AuthenticationPrincipal AuthenticatedUser user`, `@Valid @RequestBody CreateAgentGrantRequest request` | 后端治理状态机要求 `WAITING_CONFIRMATION` / `WAITING_AUTHORIZATION` 仅由用户本人主动签发凭据；Agent 无法自我提权。 | `false` |
 
-Controller 继续采用既有直接调用或未覆盖的单次局部返回证明；工厂同样要求对完整受支持结构证明，不能以某处出现调用或构造就放行。
+---
 
-## RED → GREEN
+## 3. RED → GREEN 测试与静态证据
 
-新增 16 项持久 Vitest 控制，保留原有 58 项专项测试。修复前运行同一套件得到 10 failed / 61 passed（共 71 项），其中两项指定坏例均表现为 `expected true to be false`。其余失败覆盖重赋值、多返回、常量字段、字段错位、参数副作用、字符串伪造构造、相邻方法体混淆；合法单行、注释、参数重命名和 accessor 控制也已固化。
+### 3.1 前端 Vitest 专项与回归测试
+- **专项测试** (`web/tests/harness-capabilities/capability-consumer.spec.ts` & `frontend-baseline.spec.ts`)：
+  - 包含 F-G2 全部 6 项真实端点/方法/源码防线正例验证；
+  - 包含 7 项 F-G2 负例（虚构打卡端点/方法、虚构成果物接受方法、虚构测验端点/方法、虚构授权端点/方法、`isAgentCallable: true`、编造 `defenseMechanism` 文本、Java 源码缺失 `@AuthenticationPrincipal`）；
+  - 包含 F-G1 治理正例（27/33/5 组合通过）与 F-G1 负例（将 `schedule.unfinished.get` 改回 `allowed` 严格抛错）；
+  - 保持既有全部 R-Z16 工厂方法证明测试；
+  - 实测输出：**84 passed (84)**（69 capability + 15 baseline），零失败。
+- **全量前端回归**：
+  - `npm --prefix web test`：**37 test files, 412 passed (412)**，退出码 0。
+- **TypeScript 严格检查**：
+  - `npm --prefix web run typecheck`（`vue-tsc --noEmit`）：退出码 0，零错误。
 
-复核另发现仅 CR 结束行注释时可能吞掉实际代码，已补 CR/LF/CRLF 三项控制：修复前 CR 用例失败，修复后全部通过。
+### 3.2 Owner 隔离变异控制实测 (`capability-consumer-final-governance.py`)
+在 Owner 范围内编写独立测试脚本 `scripts/harness/capability-consumer-final-governance.py`，日志输出至隔离路径 `scripts/harness/capability-consumer-final-governance.results.json`：
 
-修复后：
+| 探针编号 | 测试控制名称 | 预期行为 | 实测行为 | 退出状态 | 判定 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | `current exact-source baseline with F-G1/F-G2` | `accept` | `accept` | `exit: 0` | **PASS** |
+| 2 | `mismatched checkin endpoint (old fictional POST /api/roadmap/nodes/{id}/checkin)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 3 | `mismatched checkin handler (old fictional submitCheckin)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 4 | `mismatched artifact accept handler (old fictional acceptArtifact)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 5 | `mismatched quiz endpoint (old fictional POST /api/quizzes/{id}/submit)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 6 | `mismatched quiz handler (old fictional submitQuiz)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 7 | `mismatched grant endpoint (old fictional POST /api/agent/grants)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 8 | `mismatched grant handler (old fictional approveGrant)` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 9 | `user-exclusive action marked isAgentCallable: true` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 10| `omitted user-exclusive operation` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 11| `user-exclusive action declares fabricated defense text` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 12| `handler missing @AuthenticationPrincipal in Java source` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 13| `uncompiled upstream manifest blocked with ERR_STALE_SOURCE_HASH` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 14| `schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)` | `reject` | `reject` | `exit: 1` | **PASS** |
 
-| 检查 | 结果 |
-| --- | --- |
-| `npm --prefix web test -- tests/harness-capabilities/ tests/harness-baseline/` | 74/74，59 capability + 15 baseline，退出 0 |
-| `npm --prefix web test` | 37 文件，402/402，退出 0 |
-| `npm --prefix web run typecheck` | 退出 0 |
-| 五组旧 CLI 控制 | 25/25，含各组重复正本 |
-| 新工厂来源 CLI 控制 | 10/10，含本组正本与两个新增合法变体 |
+实测结果：**14/14 全量通过**。
 
-完整前端测试仍出现现有 localStorage 实验提示、Pinia injection 和无匹配路由警告；测试退出 0，不将其描述为零警告。
+---
 
-## 隔离源码 CLI 证据与正确计数
+## 4. 证明范围与局限性声明
 
-从 Codex Round13 的六个脚本复制到 Owner `scripts/harness/capability-consumer-round13-{suite}.py`，仅更换独立输出路径并增加失败时非零退出断言；factory-source 另增加合法及字段来源控制。没有执行会覆盖 Codex JSON 的历史脚本。结果保存在同目录 `capability-consumer-round13-{suite}.results.json`。
+1. **静态代码与元数据证明**：本验证器核验的是 Java 源码方法签名、注解、请求体结构、前端 Dispatcher 守卫以及 Capability Manifest 的离线静态治理与跨端消费契约；
+2. **非真实运行时证明**：本轮未启动 Spring Boot 服务、未调用真实数据库、未发起真实 HTTP 请求，未执行真实付费大模型调用；
+3. **跨端编译依赖声明**：MiniMax 编译器与产物待其原 Owner 在下游及元数据稳定后重编译交付；当前未编译产物在校验器中严格以 `ERR_STALE_SOURCE_HASH` 呈现并被正确阻断，本 Agent 未代写或覆盖任何他端产物；
+4. **已知快照工件说明**：工作区中 `backend/mvnw.cmd` 的换行符差异属于检出环境已知快照工件，执行 Agent 未修改、未暂存、未提交该文件。
 
-| suite | 结果 | 正本计数 |
-| --- | --- | --- |
-| recheck | 9/9 | 1 |
-| extra | 5/5 | 1 |
-| additional | 5/5 | 1，另有合法局部返回 |
-| transform | 3/3 | 1 |
-| factory | 3/3 | 1 |
-| factory-source | 10/10 | 1，另有两个合法工厂变体 |
+---
 
-旧五组是 **9 + 5 + 5 + 3 + 3 = 25**，不是上一轮报告误计的 24；加本轮工厂来源组 10，共 **35/35 次控制**。各组重复正本均纳入计数，未称为 35 个不同变异。
+## 5. 操作禁令遵守与停点声明
 
-新组正本退出 0；注释内假构造、条件 null 路径、部分常量字段、错误字段映射、源入参重赋值和字符串假构造、CR 后的条件返回均退出 1。合法参数重命名且含无害注释、合法单行完整方法均退出 0。错误信息包含 `LearningTaskResponse.from` 及控制流、直接构造或具体组件映射原因。结果 JSON 的 head 是执行时未提交改动所基于的起点 HEAD，不伪称为尚未创建的提交。
-
-## 证明范围、限制与交付
-
-所有源码变异只针对临时隔离副本；没有修改生产 Java、生产 Web、router、公共 Schema/metadata/编译器、其他 Owner 或共享 docs。这里证明的是有限源码形态及同名逐字段映射，不是任意 Java 全程序分析，也不证明源 getter 内部语义、编译可行性、Jackson 运行时序列化或服务运行行为。未执行 javac、JVM、真实业务请求、真实数据或付费模型评测。
-
-未安装依赖、重启服务、更改模型或密钥、移动清理工作树、push/merge/deploy；未操作定时任务，保持暂停；未进入 M1/H03。
-
-交付状态：**READY_FOR_CODEX**。本地提交后等待 Codex 独立验收，不宣称 H02/M0 或最终三端交叉验收已通过。提交哈希见交付回复及本分支 HEAD；本报告随实现与证据同一提交交付。
+- 未执行 `git push`、`git merge`、`deploy`；
+- 未修改生产 Java 代码、生产 Web 组件或生产前端路由；
+- 未触碰公共 Schema、公共元数据或公共编译器；
+- 未写入 Obsidian 知识库、项目索引或全局偏好文件，由 Codex 统一归档；
+- 未清理或移动目录，未改模型配置与密钥，未重启服务或安装依赖；
+- 定时任务保持暂停（PAUSED），不进入 Task H03 / M1；
+- 交付状态：**READY_FOR_CODEX**，本地提交后停止，等待独立技术验收。

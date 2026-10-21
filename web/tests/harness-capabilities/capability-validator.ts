@@ -50,6 +50,122 @@ export const USER_EXCLUSIVE_ACTIONS = [
   'GOVERNANCE_GRANT_APPROVAL'
 ];
 
+export interface UserExclusiveOperationEntry {
+  action: string;
+  endpoint: string;
+  controller: string;
+  description?: string;
+  defenseMechanism?: string;
+  isAgentCallable?: boolean;
+}
+
+export function validateUserExclusiveOperations(
+  operations: UserExclusiveOperationEntry[],
+  endpointMap?: Map<string, { controller: string; methodName: string; paramString?: string; body?: string }>
+): { ok: boolean; count: number } {
+  if (!Array.isArray(operations) || operations.length === 0) {
+    throw new Error('ERR_EMPTY_USER_EXCLUSIVE_OPERATIONS: user_exclusive_operations in coverage must not be empty');
+  }
+
+  const REQUIRED_ACTIONS = new Set(USER_EXCLUSIVE_ACTIONS);
+  const seen = new Set<string>();
+
+  const FABRICATED_PATTERNS = [
+    /\bmagic\b/i, /\bdummy\b/i, /\bfabricated\b/i, /\bfake\b/i,
+    /\btodo\b/i, /\bplaceholder\b/i, /\bnone\b/i, /\bunverified\b/i, /\bbypass\b/i
+  ];
+
+  for (const op of operations) {
+    if (seen.has(op.action)) {
+      throw new Error(`ERR_DUPLICATE_USER_EXCLUSIVE_ACTION: Duplicate user exclusive action '${op.action}' in coverage`);
+    }
+    seen.add(op.action);
+
+    if (op.isAgentCallable !== false) {
+      throw new Error(`ERR_USER_EXCLUSIVE_AGENT_CALLABLE: User exclusive action '${op.action}' must have isAgentCallable strictly set to false`);
+    }
+
+    if (!op.defenseMechanism || typeof op.defenseMechanism !== 'string' || op.defenseMechanism.trim().length === 0) {
+      throw new Error(`ERR_MISSING_USER_EXCLUSIVE_DEFENSE: User-exclusive operation '${op.action}' must declare defenseMechanism provenance`);
+    }
+
+    // Reject fabricated or placeholder defense text
+    for (const pat of FABRICATED_PATTERNS) {
+      if (pat.test(op.defenseMechanism)) {
+        throw new Error(`ERR_FABRICATED_DEFENSE_MECHANISM: User-exclusive operation '${op.action}' contains fabricated or placeholder defense text: '${op.defenseMechanism}'`);
+      }
+    }
+
+    // Verify specific provenance mechanism citations
+    if (['QUIZ_SUBMISSION', 'CHECKIN_SUMMARY_SUBMIT', 'ACCEPT_ARTIFACT_SUBMISSION'].includes(op.action)) {
+      const hasGuardRef = op.defenseMechanism.includes('assertAuthenticityGuards') || op.defenseMechanism.includes('uiActionDispatcher');
+      const hasPrincipalRef = op.defenseMechanism.includes('@AuthenticationPrincipal') || op.defenseMechanism.includes('AuthenticatedUser') || op.defenseMechanism.includes('本人') || op.defenseMechanism.includes('主权');
+      if (!hasGuardRef || !hasPrincipalRef) {
+        throw new Error(`ERR_UNPROVEN_DEFENSE_PROVENANCE: User-exclusive operation '${op.action}' defenseMechanism must cite assertAuthenticityGuards and @AuthenticationPrincipal principal binding`);
+      }
+    } else if (['AUTH_LOGIN', 'AUTH_REGISTER'].includes(op.action)) {
+      const hasAuthRef = op.defenseMechanism.includes('/login') || op.defenseMechanism.includes('/register') || op.defenseMechanism.includes('AuthenticationService') || op.defenseMechanism.includes('凭据') || op.defenseMechanism.includes('注册') || op.defenseMechanism.includes('认证');
+      if (!hasAuthRef) {
+        throw new Error(`ERR_UNPROVEN_DEFENSE_PROVENANCE: User-exclusive operation '${op.action}' defenseMechanism must cite user authentication/registration credential flow`);
+      }
+    } else if (op.action === 'GOVERNANCE_GRANT_APPROVAL') {
+      const hasGrantRef = op.defenseMechanism.includes('WAITING_CONFIRMATION') || op.defenseMechanism.includes('WAITING_AUTHORIZATION') || op.defenseMechanism.includes('@AuthenticationPrincipal') || op.defenseMechanism.includes('授权') || op.defenseMechanism.includes('审批');
+      if (!hasGrantRef) {
+        throw new Error(`ERR_UNPROVEN_DEFENSE_PROVENANCE: User-exclusive operation '${op.action}' defenseMechanism must cite governance authorization/WAITING_CONFIRMATION mechanism`);
+      }
+    }
+
+    const parts = (op.controller || '').split('.');
+    if (parts.length !== 2) {
+      throw new Error(`ERR_INVALID_USER_EXCLUSIVE_CONTROLLER_FORMAT: Controller '${op.controller}' for action '${op.action}' must be in ControllerClass.methodName format`);
+    }
+    const [ctrlClass, ctrlMethod] = parts;
+
+    if (endpointMap) {
+      const ep = endpointMap.get(op.endpoint);
+      if (!ep) {
+        throw new Error(`ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: Endpoint '${op.endpoint}' for action '${op.action}' does not exist in backend sources`);
+      }
+      if (ep.controller !== ctrlClass || ep.methodName !== ctrlMethod) {
+        throw new Error(`ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: Declared handler '${op.controller}' does not match real handler '${ep.controller}.${ep.methodName}' for endpoint '${op.endpoint}'`);
+      }
+
+      // Check Java defense in endpoint info if provided
+      if (['QUIZ_SUBMISSION', 'CHECKIN_SUMMARY_SUBMIT', 'ACCEPT_ARTIFACT_SUBMISSION', 'GOVERNANCE_GRANT_APPROVAL'].includes(op.action) && ep.paramString !== undefined) {
+        const hasAuthPrincipal = ep.paramString.includes('@AuthenticationPrincipal') && ep.paramString.includes('AuthenticatedUser');
+        if (!hasAuthPrincipal) {
+          throw new Error(`ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler '${ep.controller}.${ep.methodName}' does not declare @AuthenticationPrincipal AuthenticatedUser in source parameters for user-exclusive operation '${op.action}'`);
+        }
+      }
+      if (['AUTH_LOGIN', 'AUTH_REGISTER'].includes(op.action) && (ep.paramString !== undefined || ep.body !== undefined)) {
+        const hasAuthService = (ep.body || '').includes('authenticationService') || (ep.paramString || '').includes('Request');
+        if (!hasAuthService) {
+          throw new Error(`ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler '${ep.controller}.${ep.methodName}' does not use AuthenticationService for user-exclusive operation '${op.action}'`);
+        }
+      }
+    }
+
+    const forbiddenWireNames = [
+      op.action.toLowerCase(),
+      op.action.toLowerCase().replace(/_/g, '.'),
+      `${ctrlClass}.${ctrlMethod}`.toLowerCase()
+    ];
+    for (const fwn of forbiddenWireNames) {
+      if (FROZEN_JAVA_REGISTERED_TOOLS.has(fwn)) {
+        throw new Error(`ERR_USER_EXCLUSIVE_REGISTERED_AS_TOOL: User-exclusive action '${op.action}' matches registered tool '${fwn}'`);
+      }
+    }
+  }
+
+  for (const req of REQUIRED_ACTIONS) {
+    if (!seen.has(req)) {
+      throw new Error(`ERR_MISSING_REQUIRED_USER_EXCLUSIVE_ACTION: Coverage is missing required user-exclusive action '${req}'`);
+    }
+  }
+
+  return { ok: true, count: operations.length };
+}
+
 export const KNOWN_TOOL_KEYS = new Set([
   'name', 'version', 'category', 'description',
   'when_to_use', 'when_not_to_use',
@@ -511,7 +627,12 @@ export function validateCapabilityManifest(
       t.name.includes('quiz.submit') ||
       t.name.includes('checkin.submit') ||
       t.name.includes('artifact.accept') ||
-      t.name === 'assessment.quiz.submit'
+      t.name.includes('grant.approve') ||
+      t.name === 'assessment.quiz.submit' ||
+      t.name === 'auth.login' ||
+      t.name === 'auth.register' ||
+      t.name === 'governance.grant.approval' ||
+      USER_EXCLUSIVE_ACTIONS.some((a) => t.name === a.toLowerCase() || t.name === a.toLowerCase().replace(/_/g, '.'))
     ) {
       throw new Error(`ERR_USER_EXCLUSIVE_EXPOSED: Boundary breach: User-exclusive operation ${t.name} cannot be exposed as an agent tool`);
     }
@@ -546,6 +667,11 @@ export function validateCapabilityManifest(
     // 2.9 Write tools must be disabled prior to H11
     if (WRITE_TOOLS.has(t.name) && t.exposure?.state === 'allowed') {
       throw new Error(`ERR_WRITE_TOOL_EXPOSED: WRITE tool ${t.name} must be disabled prior to Task H11`);
+    }
+
+    // 2.9.1 F-G1: schedule.unfinished.get must not be allowed
+    if (t.name === 'schedule.unfinished.get' && t.exposure?.state === 'allowed') {
+      throw new Error(`ERR_SCHEDULE_UNFINISHED_EXPOSED: Boundary breach: Tool schedule.unfinished.get cannot be marked 'allowed'; must be 'pending' due to conditional transactional write in getOrCreate`);
     }
 
     // 2.10 Coding / developer tools must be disabled

@@ -7,9 +7,11 @@ import {
   USER_EXCLUSIVE_ACTIONS,
   VERIFIED_HANDLER_BINDINGS,
   validateCapabilityManifest,
+  validateUserExclusiveOperations,
   verifyReturnDelegation,
   type CapabilityManifest,
-  type CapabilityToolEntry
+  type CapabilityToolEntry,
+  type UserExclusiveOperationEntry
 } from './capability-validator';
 import fixtures from './capability-consumer-fixtures.fixture.json';
 
@@ -41,7 +43,7 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
     });
   });
 
-  describe('2. 用户专属业务动作与防越权防线 (User-Exclusive Actions)', () => {
+  describe('2. 用户专属业务动作与防越权防线 (User-Exclusive Actions F-G2 & F-G1 Governance)', () => {
     it('QUIZ_SUBMISSION、CHECKIN_SUMMARY_SUBMIT 与 ACCEPT_ARTIFACT_SUBMISSION 受到前端调度器真实验证保护', async () => {
       // Direct authenticity guard verification
       for (const action of ['QUIZ_SUBMISSION', 'CHECKIN_SUMMARY_SUBMIT', 'ACCEPT_ARTIFACT_SUBMISSION']) {
@@ -64,6 +66,254 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       for (const userAction of USER_EXCLUSIVE_ACTIONS) {
         expect(FROZEN_JAVA_REGISTERED_TOOLS.has(userAction.toLowerCase())).toBe(false);
       }
+    });
+
+    it('F-G2 正例：coverage.user_exclusive_operations 全部 6 项真实端点、Controller.method 与防线证明完整', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const operations: UserExclusiveOperationEntry[] = coverage.user_exclusive_operations;
+
+      expect(operations).toBeDefined();
+      expect(operations.length).toBe(6);
+
+      const endpointMap = new Map<string, { controller: string; methodName: string }>([
+        ['POST /api/quizzes/{quizId}/attempts', { controller: 'QuizController', methodName: 'submit' }],
+        ['POST /api/roadmap-nodes/{nodeId}/check-ins', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn' }],
+        ['POST /api/roadmap-artifacts/{artifactId}/accept', { controller: 'RoadmapArtifactController', methodName: 'accept' }],
+        ['POST /api/auth/login', { controller: 'AuthenticationController', methodName: 'login' }],
+        ['POST /api/auth/register', { controller: 'AuthenticationController', methodName: 'register' }],
+        ['POST /api/agent-grants', { controller: 'AgentGrantController', methodName: 'create' }]
+      ]);
+
+      const result = validateUserExclusiveOperations(operations, endpointMap);
+      expect(result.ok).toBe(true);
+      expect(result.count).toBe(6);
+
+      // Verify each specific exact pairing
+      const byAction = new Map(operations.map((o) => [o.action, o]));
+      expect(byAction.get('QUIZ_SUBMISSION')?.endpoint).toBe('POST /api/quizzes/{quizId}/attempts');
+      expect(byAction.get('QUIZ_SUBMISSION')?.controller).toBe('QuizController.submit');
+      expect(byAction.get('CHECKIN_SUMMARY_SUBMIT')?.endpoint).toBe('POST /api/roadmap-nodes/{nodeId}/check-ins');
+      expect(byAction.get('CHECKIN_SUMMARY_SUBMIT')?.controller).toBe('RoadmapLearningLoopController.checkIn');
+      expect(byAction.get('ACCEPT_ARTIFACT_SUBMISSION')?.endpoint).toBe('POST /api/roadmap-artifacts/{artifactId}/accept');
+      expect(byAction.get('ACCEPT_ARTIFACT_SUBMISSION')?.controller).toBe('RoadmapArtifactController.accept');
+      expect(byAction.get('AUTH_LOGIN')?.endpoint).toBe('POST /api/auth/login');
+      expect(byAction.get('AUTH_LOGIN')?.controller).toBe('AuthenticationController.login');
+      expect(byAction.get('AUTH_REGISTER')?.endpoint).toBe('POST /api/auth/register');
+      expect(byAction.get('AUTH_REGISTER')?.controller).toBe('AuthenticationController.register');
+      expect(byAction.get('GOVERNANCE_GRANT_APPROVAL')?.endpoint).toBe('POST /api/agent-grants');
+      expect(byAction.get('GOVERNANCE_GRANT_APPROVAL')?.controller).toBe('AgentGrantController.create');
+    });
+
+    it('F-G2 负例1 (RED)：拒绝旧虚构打卡端点与方法 (POST /api/roadmap/nodes/{id}/checkin, submitCheckin)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const endpointMap = new Map<string, { controller: string; methodName: string }>([
+        ['POST /api/quizzes/{quizId}/attempts', { controller: 'QuizController', methodName: 'submit' }],
+        ['POST /api/roadmap-nodes/{nodeId}/check-ins', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn' }],
+        ['POST /api/roadmap-artifacts/{artifactId}/accept', { controller: 'RoadmapArtifactController', methodName: 'accept' }],
+        ['POST /api/auth/login', { controller: 'AuthenticationController', methodName: 'login' }],
+        ['POST /api/auth/register', { controller: 'AuthenticationController', methodName: 'register' }],
+        ['POST /api/agent-grants', { controller: 'AgentGrantController', methodName: 'create' }]
+      ]);
+
+      const mutated = JSON.parse(JSON.stringify(coverage.user_exclusive_operations));
+      const target = mutated.find((o: UserExclusiveOperationEntry) => o.action === 'CHECKIN_SUMMARY_SUBMIT');
+      target.endpoint = 'POST /api/roadmap/nodes/{id}/checkin';
+      target.controller = 'RoadmapLearningLoopController.submitCheckin';
+
+      expect(() => validateUserExclusiveOperations(mutated, endpointMap)).toThrow('ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT');
+    });
+
+    it('F-G2 负例2 (RED)：拒绝旧虚构成果物接受方法 (RoadmapArtifactController.acceptArtifact)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const endpointMap = new Map<string, { controller: string; methodName: string }>([
+        ['POST /api/quizzes/{quizId}/attempts', { controller: 'QuizController', methodName: 'submit' }],
+        ['POST /api/roadmap-nodes/{nodeId}/check-ins', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn' }],
+        ['POST /api/roadmap-artifacts/{artifactId}/accept', { controller: 'RoadmapArtifactController', methodName: 'accept' }],
+        ['POST /api/auth/login', { controller: 'AuthenticationController', methodName: 'login' }],
+        ['POST /api/auth/register', { controller: 'AuthenticationController', methodName: 'register' }],
+        ['POST /api/agent-grants', { controller: 'AgentGrantController', methodName: 'create' }]
+      ]);
+
+      const mutated = JSON.parse(JSON.stringify(coverage.user_exclusive_operations));
+      const target = mutated.find((o: UserExclusiveOperationEntry) => o.action === 'ACCEPT_ARTIFACT_SUBMISSION');
+      target.controller = 'RoadmapArtifactController.acceptArtifact';
+
+      expect(() => validateUserExclusiveOperations(mutated, endpointMap)).toThrow('ERR_USER_EXCLUSIVE_HANDLER_MISMATCH');
+    });
+
+    it('F-G2 负例3 (RED)：拒绝旧虚构测验端点与方法 (POST /api/quizzes/{id}/submit, submitQuiz)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const endpointMap = new Map<string, { controller: string; methodName: string }>([
+        ['POST /api/quizzes/{quizId}/attempts', { controller: 'QuizController', methodName: 'submit' }],
+        ['POST /api/roadmap-nodes/{nodeId}/check-ins', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn' }],
+        ['POST /api/roadmap-artifacts/{artifactId}/accept', { controller: 'RoadmapArtifactController', methodName: 'accept' }],
+        ['POST /api/auth/login', { controller: 'AuthenticationController', methodName: 'login' }],
+        ['POST /api/auth/register', { controller: 'AuthenticationController', methodName: 'register' }],
+        ['POST /api/agent-grants', { controller: 'AgentGrantController', methodName: 'create' }]
+      ]);
+
+      const mutated = JSON.parse(JSON.stringify(coverage.user_exclusive_operations));
+      const target = mutated.find((o: UserExclusiveOperationEntry) => o.action === 'QUIZ_SUBMISSION');
+      target.endpoint = 'POST /api/quizzes/{id}/submit';
+      target.controller = 'QuizController.submitQuiz';
+
+      expect(() => validateUserExclusiveOperations(mutated, endpointMap)).toThrow('ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT');
+    });
+
+    it('F-G2 负例4 (RED)：拒绝旧虚构授权审批端点与方法 (POST /api/agent/grants, approveGrant)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const endpointMap = new Map<string, { controller: string; methodName: string }>([
+        ['POST /api/quizzes/{quizId}/attempts', { controller: 'QuizController', methodName: 'submit' }],
+        ['POST /api/roadmap-nodes/{nodeId}/check-ins', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn' }],
+        ['POST /api/roadmap-artifacts/{artifactId}/accept', { controller: 'RoadmapArtifactController', methodName: 'accept' }],
+        ['POST /api/auth/login', { controller: 'AuthenticationController', methodName: 'login' }],
+        ['POST /api/auth/register', { controller: 'AuthenticationController', methodName: 'register' }],
+        ['POST /api/agent-grants', { controller: 'AgentGrantController', methodName: 'create' }]
+      ]);
+
+      const mutated = JSON.parse(JSON.stringify(coverage.user_exclusive_operations));
+      const target = mutated.find((o: UserExclusiveOperationEntry) => o.action === 'GOVERNANCE_GRANT_APPROVAL');
+      target.endpoint = 'POST /api/agent/grants';
+      target.controller = 'AgentGrantController.approveGrant';
+
+      expect(() => validateUserExclusiveOperations(mutated, endpointMap)).toThrow('ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT');
+    });
+
+    it('F-G2 负例5 (RED)：拒绝声明 isAgentCallable: true 的用户专属行为', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const mutated = JSON.parse(JSON.stringify(coverage.user_exclusive_operations));
+      mutated[0].isAgentCallable = true;
+
+      expect(() => validateUserExclusiveOperations(mutated)).toThrow('ERR_USER_EXCLUSIVE_AGENT_CALLABLE');
+    });
+
+    it('F-G1 治理策略：支持 F-G1 批准的实际治理组合 (27 allowed, 33 disabled, 5 pending)', () => {
+      const manifest: CapabilityManifest = {
+        manifest_version: '1.0-draft',
+        tools: Array.from(FROZEN_JAVA_REGISTERED_TOOLS).map((name) => {
+          const isDevOrRunner = name.startsWith('developer.') || name.startsWith('runner.');
+          const isWrite = WRITE_TOOLS.has(name);
+          const isDisabled = isWrite || isDevOrRunner;
+          const isPending = [
+            'governance.health.get',
+            'schedule.today.get',
+            'assessment.wrong_questions.list',
+            'artifacts.evaluate',
+            'schedule.unfinished.get' // F-G1
+          ].includes(name);
+
+          const state = isDisabled ? 'disabled' : isPending ? 'pending' : 'allowed';
+          return {
+            name,
+            version: 1,
+            category: 'GENERAL',
+            description: `Tool ${name}`,
+            when_to_use: [`When user asks for ${name}`],
+            side_effect: { effect: isWrite ? 'WRITE' : 'READ', risk_level: 'LOW' },
+            confirmation: { mode: isWrite ? 'always_user_confirmation' : 'none' },
+            exposure: { state, reason: isPending ? 'governance pending' : 'baseline' },
+            source_provenance: {
+              handler: VERIFIED_HANDLER_BINDINGS[name] || 'AgentLearningContextService.get'
+            },
+            examples: [
+              {
+                name: 'default_example',
+                input: {},
+                expect: 'default expect',
+                outcome: 'ok',
+                output: {}
+              }
+            ]
+          };
+        })
+      };
+
+      const breakdown = manifest.tools.reduce((acc: Record<string, number>, t) => {
+        const s = t.exposure?.state || 'unknown';
+        acc[s] = (acc[s] || 0) + 1;
+        return acc;
+      }, {});
+
+      expect(breakdown.allowed).toBe(27);
+      expect(breakdown.disabled).toBe(33);
+      expect(breakdown.pending).toBe(5);
+
+      const result = validateCapabilityManifest(manifest);
+      expect(result.ok).toBe(true);
+    });
+
+    it('F-G2 负例6 (RED)：拒绝编造虚构的 defenseMechanism 文本 (如 magic/dummy/fake/bypass)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const mutated = JSON.parse(JSON.stringify(coverage.user_exclusive_operations));
+      mutated[0].defenseMechanism = 'magic token bypasses user authentication';
+
+      expect(() => validateUserExclusiveOperations(mutated)).toThrow('ERR_FABRICATED_DEFENSE_MECHANISM');
+    });
+
+    it('F-G2 负例7 (RED)：拒绝 Java 源码参数未声明 @AuthenticationPrincipal AuthenticatedUser 的处理器', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const endpointMap = new Map<string, { controller: string; methodName: string; paramString?: string; body?: string }>([
+        ['POST /api/quizzes/{quizId}/attempts', { controller: 'QuizController', methodName: 'submit', paramString: 'String quizId, SubmitQuizAttemptRequest request' }],
+        ['POST /api/roadmap-nodes/{nodeId}/check-ins', { controller: 'RoadmapLearningLoopController', methodName: 'checkIn' }],
+        ['POST /api/roadmap-artifacts/{artifactId}/accept', { controller: 'RoadmapArtifactController', methodName: 'accept' }],
+        ['POST /api/auth/login', { controller: 'AuthenticationController', methodName: 'login' }],
+        ['POST /api/auth/register', { controller: 'AuthenticationController', methodName: 'register' }],
+        ['POST /api/agent-grants', { controller: 'AgentGrantController', methodName: 'create' }]
+      ]);
+
+      expect(() => validateUserExclusiveOperations(coverage.user_exclusive_operations, endpointMap)).toThrow('ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE');
+    });
+
+    it('F-G1 负例 (RED)：严格拒绝将 schedule.unfinished.get 从 pending 改回 allowed', () => {
+      const manifest: CapabilityManifest = {
+        manifest_version: '1.0-draft',
+        tools: Array.from(FROZEN_JAVA_REGISTERED_TOOLS).map((name) => {
+          const isDevOrRunner = name.startsWith('developer.') || name.startsWith('runner.');
+          const isWrite = WRITE_TOOLS.has(name);
+          const isDisabled = isWrite || isDevOrRunner;
+          // Illegally mark schedule.unfinished.get as allowed
+          const isPending = [
+            'governance.health.get',
+            'schedule.today.get',
+            'assessment.wrong_questions.list',
+            'artifacts.evaluate'
+          ].includes(name);
+
+          const state = isDisabled ? 'disabled' : isPending ? 'pending' : 'allowed';
+          return {
+            name,
+            version: 1,
+            category: 'GENERAL',
+            description: `Tool ${name}`,
+            when_to_use: [`When user asks for ${name}`],
+            side_effect: { effect: isWrite ? 'WRITE' : 'READ', risk_level: 'LOW' },
+            confirmation: { mode: isWrite ? 'always_user_confirmation' : 'none' },
+            exposure: { state, reason: isPending ? 'governance pending' : 'baseline' },
+            source_provenance: {
+              handler: VERIFIED_HANDLER_BINDINGS[name] || 'AgentLearningContextService.get'
+            },
+            examples: [
+              {
+                name: 'default_example',
+                input: {},
+                expect: 'default expect',
+                outcome: 'ok',
+                output: {}
+              }
+            ]
+          };
+        })
+      };
+
+      expect(() => validateCapabilityManifest(manifest)).toThrow('ERR_SCHEDULE_UNFINISHED_EXPOSED');
     });
   });
 
@@ -93,7 +343,7 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
             when_to_use: [`When user asks for ${name}`],
             side_effect: { effect: isWrite ? 'WRITE' : 'READ', risk_level: 'LOW' },
             confirmation: { mode: isWrite ? 'always_user_confirmation' : 'none' },
-            exposure: { state: isDisabled ? 'disabled' : 'allowed', reason: 'baseline' },
+            exposure: { state: isDisabled ? 'disabled' : (name === 'schedule.unfinished.get' ? 'pending' : 'allowed'), reason: 'baseline' },
             source_provenance: {
               handler: VERIFIED_HANDLER_BINDINGS[name] || 'AgentLearningContextService.get'
             },
@@ -145,7 +395,7 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
             mode: WRITE_TOOLS.has(name) ? 'always_user_confirmation' : 'none'
           },
           exposure: {
-            state: WRITE_TOOLS.has(name) || name.startsWith('developer.') || name.startsWith('runner.') ? 'disabled' : 'allowed',
+            state: WRITE_TOOLS.has(name) || name.startsWith('developer.') || name.startsWith('runner.') ? 'disabled' : (name === 'schedule.unfinished.get' ? 'pending' : 'allowed'),
             reason: 'mock reason'
           },
           source_provenance: {

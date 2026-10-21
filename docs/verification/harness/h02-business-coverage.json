@@ -250,7 +250,7 @@
         "CHECKIN_SUMMARY_SUBMIT"
       ],
       "unregisteredCapabilities": [
-        "POST /api/roadmap/nodes/{id}/checkin"
+        "POST /api/roadmap-nodes/{nodeId}/check-ins"
       ],
       "notes": "节点学习闭环页。打卡总结提交必须由用户本人完成（assertAuthenticityGuards 拦截）。"
     },
@@ -424,7 +424,7 @@
         "QUIZ_SUBMISSION"
       ],
       "unregisteredCapabilities": [
-        "POST /api/quizzes/{id}/submit"
+        "POST /api/quizzes/{quizId}/attempts"
       ],
       "notes": "在线测验答题界面。测验题目提交严禁 Agent 替代用户完成（assertAuthenticityGuards 拦截）。"
     },
@@ -636,7 +636,7 @@
         "GOVERNANCE_GRANT_APPROVAL"
       ],
       "unregisteredCapabilities": [
-        "POST /api/agent/grants"
+        "POST /api/agent-grants"
       ],
       "notes": "Agent 审计台账与治理记录。权限审批授权由用户手动确认。"
     },
@@ -816,7 +816,7 @@
         "ACCEPT_ARTIFACT_SUBMISSION"
       ],
       "unregisteredCapabilities": [
-        "POST /api/roadmap-artifacts/{id}/accept"
+        "POST /api/roadmap-artifacts/{artifactId}/accept"
       ],
       "notes": "实战项目与成果物评估工作台。成果物最终接受必须由用户在前端确认（assertAuthenticityGuards 拦截）；runner与developer本地代码自动化默认禁用。"
     }
@@ -2270,26 +2270,26 @@
   "user_exclusive_operations": [
     {
       "action": "QUIZ_SUBMISSION",
-      "endpoint": "POST /api/quizzes/{id}/submit",
-      "controller": "QuizController.submitQuiz",
+      "endpoint": "POST /api/quizzes/{quizId}/attempts",
+      "controller": "QuizController.submit",
       "description": "提交测验作答答案并结算分数",
-      "defenseMechanism": "前端 uiActionDispatcher.ts 的 assertAuthenticityGuards 直接拦截；无对应 Agent 工具，防止 Agent 代替用户应试刷分。",
+      "defenseMechanism": "前端 uiActionDispatcher.ts 的 assertAuthenticityGuards 直接拦截；无对应 Agent 工具，防止 Agent 代替用户应试刷分；后端 @AuthenticationPrincipal AuthenticatedUser user 确保提交者主体。",
       "isAgentCallable": false
     },
     {
       "action": "CHECKIN_SUMMARY_SUBMIT",
-      "endpoint": "POST /api/roadmap/nodes/{id}/checkin",
-      "controller": "RoadmapLearningLoopController.submitCheckin",
+      "endpoint": "POST /api/roadmap-nodes/{nodeId}/check-ins",
+      "controller": "RoadmapLearningLoopController.checkIn",
       "description": "提交每日节点学习总结与打卡",
-      "defenseMechanism": "前端 uiActionDispatcher.ts 的 assertAuthenticityGuards 直接拦截；必须由学习者本人真实验收与记录。",
+      "defenseMechanism": "前端 uiActionDispatcher.ts 的 assertAuthenticityGuards 直接拦截；必须由学习者本人真实验收与记录；无对应 Agent 工具；后端 @AuthenticationPrincipal 严格绑定登录用户。",
       "isAgentCallable": false
     },
     {
       "action": "ACCEPT_ARTIFACT_SUBMISSION",
-      "endpoint": "POST /api/roadmap-artifacts/{id}/accept",
-      "controller": "RoadmapArtifactController.acceptArtifact",
+      "endpoint": "POST /api/roadmap-artifacts/{artifactId}/accept",
+      "controller": "RoadmapArtifactController.accept",
       "description": "确认接受并归档实战成果物评测结果",
-      "defenseMechanism": "前端 uiActionDispatcher.ts 的 assertAuthenticityGuards 直接拦截；成果物验收属于用户专属主权动作。",
+      "defenseMechanism": "前端 uiActionDispatcher.ts 的 assertAuthenticityGuards 直接拦截；成果物验收属于用户专属主权动作；无对应 Agent 工具；后端 @AuthenticationPrincipal 校验成果物所有权。",
       "isAgentCallable": false
     },
     {
@@ -2297,7 +2297,7 @@
       "endpoint": "POST /api/auth/login",
       "controller": "AuthenticationController.login",
       "description": "用户凭据密码登录认证",
-      "defenseMechanism": "用户专属安全行为，无对应 Agent 工具。路由守卫拦截未认证请求至 /login。",
+      "defenseMechanism": "用户专属安全行为，无对应 Agent 工具。路由守卫拦截未认证请求至 /login，凭据输入由用户交互完成。",
       "isAgentCallable": false
     },
     {
@@ -2305,15 +2305,15 @@
       "endpoint": "POST /api/auth/register",
       "controller": "AuthenticationController.register",
       "description": "用户自主注册账户",
-      "defenseMechanism": "用户专属行为，无对应 Agent 工具。",
+      "defenseMechanism": "用户专属行为，无对应 Agent 工具。由用户直接在注册页面发起，后端校验密码强度与邮箱唯一性。",
       "isAgentCallable": false
     },
     {
       "action": "GOVERNANCE_GRANT_APPROVAL",
-      "endpoint": "POST /api/agent/grants",
-      "controller": "AgentGrantController.approveGrant",
-      "description": "高风险或跨范围操作授权审批",
-      "defenseMechanism": "后端状态机严格要求 WAITING_CONFIRMATION / WAITING_AUTHORIZATION 仅能由用户主动授权，Agent 无法自授。",
+      "endpoint": "POST /api/agent-grants",
+      "controller": "AgentGrantController.create",
+      "description": "高风险或跨范围操作授权审批凭据签发",
+      "defenseMechanism": "后端状态机严格要求 WAITING_CONFIRMATION / WAITING_AUTHORIZATION 仅能由用户主动授权；后端 @AuthenticationPrincipal 校验用户主权，无对应 Agent 工具，Agent 无法自授。",
       "isAgentCallable": false
     }
   ],
