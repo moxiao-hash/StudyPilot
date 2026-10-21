@@ -361,15 +361,33 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       const coverage = coverageModule.default || coverageModule;
       const prov = coverage.cross_contract_provenance;
       expect(prov).toBeDefined();
+      expect(prov.minimax.worktree).toBe('/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax');
       expect(prov.minimax.head_commit).toBe('62a35d47d723fe56020dcadc4b31a12b4aee6e7a');
       expect(prov.minimax.descriptor_commit).toBe('0bc6b157a3a8494f45d449c0be3646add536c135');
       expect(prov.minimax.manifest_sha256).toBe('0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4');
       expect(prov.minimax.descriptors_sha256).toBe('14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3');
       expect(prov.minimax.schema_sha256).toBe('73d6b5a3bcefb413f2598db4ec62a39e2357471da00fd83184c7e13fa01159cb');
 
-      expect(prov.deepseek.head_commit).toBe('d2511d296f71619270c0e370702d4a8e09f40b1b');
+      expect(prov.deepseek.worktree).toBe('/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek');
+      expect(prov.deepseek.head_commit).toBe('f32942ac005017113c4a25db52824efa7f8b5772');
       expect(prov.deepseek.metadata_sha256).toBe('10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982');
       expect(prov.deepseek.semantics_sha256).toBe('6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3');
+    });
+
+    it('RED负例：拒绝陈旧的 head_commit 配对新哈希 (如 d2511d2 配对 6c467e...)', async () => {
+      const coverageModule = await import('../../../docs/verification/harness/h02-business-coverage.json');
+      const coverage = coverageModule.default || coverageModule;
+      const mutated = JSON.parse(JSON.stringify(coverage));
+      delete mutated.coverage_summary;
+      // Stale commit d2511d2 paired with new hash 6c467e...
+      mutated.cross_contract_provenance.deepseek.head_commit = 'd2511d296f71619270c0e370702d4a8e09f40b1b';
+      mutated.cross_contract_provenance.deepseek.semantics_sha256 = '6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3';
+
+      const mockManifest = { tools: [] };
+      expect(() => validateCoverageSummaryAndProvenance(mutated, mockManifest as any, {
+        metadataHash: '10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982',
+        semanticsHash: '6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3'
+      })).toThrow('ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH');
     });
 
     it('RED负例：拒绝陈旧的 coverage_summary (如旧版 28 allowed / 4 pending)', async () => {

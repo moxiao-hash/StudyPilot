@@ -2,9 +2,9 @@ from pathlib import Path
 import subprocess, tempfile, shutil, json
 
 r = Path('/Users/moxiao/IdeaProjects/StudyPilot')
-z = r.parent / 'project-harness-h02-zcode'
-m = r.parent / 'project-harness-h02-minimax'
-d = r.parent / 'project-harness-h02-deepseek'
+z = r / '.worktrees/h02-zcode'
+m = r / '.worktrees/h02-minimax'
+d = r / '.worktrees/h02-deepseek'
 out = z / 'scripts/harness/capability-consumer-final-governance.results.json'
 
 with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
@@ -178,6 +178,12 @@ with tempfile.TemporaryDirectory(prefix='h02-fg2-') as td:
     def mut_stale_manifest_metadata_hash(m):
         m['sources']['metadata_hash'] = '0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a'
     check('stale manifest sources.metadata_hash blocked with ERR_STALE_SOURCE_HASH', 'reject', mut_man=mut_stale_manifest_metadata_hash)
+
+    # 18. cross_contract_provenance negative control: stale head_commit with new hash (d2511d2 with 6c467e...)
+    def mut_stale_commit_prov(c):
+        c['cross_contract_provenance']['deepseek']['head_commit'] = 'd2511d296f71619270c0e370702d4a8e09f40b1b'
+        c['cross_contract_provenance']['deepseek']['semantics_sha256'] = '6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3'
+    check('stale head_commit with new hash rejected (d2511d2 with 6c467e...)', 'reject', mut_cov=mut_stale_commit_prov)
 
     out.write_text(json.dumps({
         'head': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=z, text=True).strip(),

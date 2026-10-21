@@ -611,9 +611,9 @@ function getArg(flag, defaultValue) {
   return defaultValue;
 }
 
-const defaultMinimaxManifest = '/Users/moxiao/IdeaProjects/project-harness-h02-minimax/contracts/agent-capabilities/generated/manifest.json';
-const defaultMinimaxSchema = '/Users/moxiao/IdeaProjects/project-harness-h02-minimax/contracts/agent-capabilities/manifest.schema.json';
-const defaultDeepseekMetadata = '/Users/moxiao/IdeaProjects/project-harness-h02-deepseek/contracts/agent-capabilities/metadata.yaml';
+const defaultMinimaxManifest = '/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/generated/manifest.json';
+const defaultMinimaxSchema = '/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/manifest.schema.json';
+const defaultDeepseekMetadata = '/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek/contracts/agent-capabilities/metadata.yaml';
 const defaultCoverage = path.join(rootDir, 'docs/verification/harness/h02-business-coverage.json');
 const defaultFixtures = path.join(rootDir, 'scripts/harness/capability-consumer-fixtures.json');
 
@@ -1602,6 +1602,50 @@ if (coverage.cross_contract_provenance) {
     }
   }
   assert(true, 'Coverage cross_contract_provenance hashes strictly match explicit manifest, schema, descriptors, and metadata', 'CROSS_CONTRACT');
+
+  // Verify that declared commits actually contain the declared artifact hashes via git show
+  const verifyCommitArtifact = (commit, relPath, expectedHash, sourceName) => {
+    try {
+      const gitCwd = (prov[sourceName]?.worktree && fs.existsSync(prov[sourceName].worktree))
+        ? prov[sourceName].worktree
+        : (fs.existsSync(path.join(rootDir, '.git')) ? rootDir : process.cwd());
+      const content = execFileSync('git', ['show', `${commit}:${relPath}`], { encoding: 'utf8', cwd: gitCwd });
+      const actualHash = crypto.createHash('sha256').update(content).digest('hex');
+      if (actualHash !== expectedHash) {
+        console.error(`[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH: Declared commit '${commit}' for ${sourceName} contains '${relPath}' with SHA-256 '${actualHash}', which does not match declared '${expectedHash}'`);
+        process.exit(1);
+      }
+    } catch (err) {
+      if (err.message?.includes('ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH')) throw err;
+      console.error(`[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_COMMIT_NOT_FOUND: Failed to read '${relPath}' from commit '${commit}' in ${sourceName}: ${err.message}`);
+      process.exit(1);
+    }
+  };
+
+  if (prov.deepseek?.head_commit) {
+    if (prov.deepseek.metadata_path && prov.deepseek.metadata_sha256) {
+      verifyCommitArtifact(prov.deepseek.head_commit, prov.deepseek.metadata_path, prov.deepseek.metadata_sha256, 'deepseek');
+    }
+    if (prov.deepseek.semantics_path && prov.deepseek.semantics_sha256) {
+      verifyCommitArtifact(prov.deepseek.head_commit, prov.deepseek.semantics_path, prov.deepseek.semantics_sha256, 'deepseek');
+    }
+  }
+
+  if (prov.minimax?.head_commit) {
+    if (prov.minimax.manifest_path && prov.minimax.manifest_sha256) {
+      verifyCommitArtifact(prov.minimax.head_commit, prov.minimax.manifest_path, prov.minimax.manifest_sha256, 'minimax');
+    }
+    if (prov.minimax.schema_path && prov.minimax.schema_sha256) {
+      verifyCommitArtifact(prov.minimax.head_commit, prov.minimax.schema_path, prov.minimax.schema_sha256, 'minimax');
+    }
+  }
+
+  const descCommit = prov.minimax?.descriptor_commit || prov.minimax?.head_commit;
+  if (descCommit && prov.minimax?.descriptors_path && prov.minimax?.descriptors_sha256) {
+    verifyCommitArtifact(descCommit, prov.minimax.descriptors_path, prov.minimax.descriptors_sha256, 'minimax');
+  }
+
+  assert(true, 'Declared commits in cross_contract_provenance strictly contain declared artifact content hashes', 'CROSS_CONTRACT');
 }
 
 // Verify authoritative_facts_sources (R-Z10, R-Z11, R-Z12, R-Z13, R-Z14, R-Z15)

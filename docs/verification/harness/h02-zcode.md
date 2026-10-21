@@ -2,14 +2,14 @@
 
 - **执行 Agent**：ZCode
 - **执行时间**：2026-10-21 (Asia/Shanghai)
-- **工作树路径**：`/Users/moxiao/IdeaProjects/project-harness-h02-zcode`
+- **工作树路径**：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-zcode`
 - **关联分支**：`codex/harness-h02-zcode`
 - **起点 HEAD**：`751eafa00803b8c7518430af63f0f160bafa9cfe`
-- **整改范围**：最终业务治理覆盖 F-G1（日程工具治理消费升级与移除 legacy 28/33/4 允许分支）与 F-G2（六项真实用户专属操作端点/方法/源码防线核验、动作到权威操作强绑定、`coverage_summary` 与 `cross_contract_provenance` 指纹对齐）。
+- **整改范围**：最终业务治理覆盖 F-G1（日程工具治理消费升级与移除 legacy 28/33/4 允许分支）与 F-G2（六项真实用户专属操作端点/方法/源码防线核验、动作到权威操作强绑定、`coverage_summary` 与 `cross_contract_provenance` 指纹对齐及 `git show` 提交哈希内容检验）。
 - **上游依赖状态**：
   - MiniMax Stage 1 Commit: `0bc6b157a3a8494f45d449c0be3646add536c135`（导出规范 descriptors.json，SHA-256: `14471f9e...`）
   - MiniMax Stage 2 Commit: `62a35d47d723fe56020dcadc4b31a12b4aee6e7a`（确定性编译 manifest.json，SHA-256: `0fbdc21c...`）
-  - DeepSeek Fixed Commit: `d2511d296f71619270c0e370702d4a8e09f40b1b`（元数据 metadata.yaml，SHA-256: `10ac20ea...`；语义 semantics，SHA-256: `6c467e69...`）
+  - DeepSeek Fixed Commit: `f32942ac005017113c4a25db52824efa7f8b5772`（元数据 metadata.yaml，SHA-256: `10ac20ea...`；语义 semantics，SHA-256: `6c467e69...`）
 - **R-Z16 状态**：原 R-Z16 工厂方法来源证明独立通过，完全保留既有 `capability-consumer-factory-source.mjs` 与相关控制，未重写。
 - **所有权边界**：仅修改 ZCode Owner 范围文件：`docs/verification/harness/h02-business-coverage.json`、`docs/verification/harness/h02-zcode.md`、`scripts/harness/capability-consumer*`、`web/tests/harness-capabilities/**`。未修改生产代码、公共契约/Schema/metadata、其他端文件、Obsidian 知识库或全局偏好。
 - **交付状态**：**READY_FOR_CODEX**
@@ -47,11 +47,11 @@
 ### 1.3 覆盖汇总与跨端溯源指纹校验 (Coverage Summary & Provenance Verification)
 - **历史缺陷**：
   1. `h02-business-coverage.json` 中的 `coverage_summary` 仍记录旧版 `allowed_tools_count: 28` / `pending_tools_count: 4`；
-  2. `cross_contract_provenance` 仍指向旧版提交 `da3bae15` 与 `e92fc157` 及过期哈希；
+  2. `cross_contract_provenance` 曾声明 DeepSeek `head_commit=d2511d2`，但该 commit 下 semantics fixture 的真实哈希为 `5d53b2...`，实际采用的 `6c467e...` 源自其后续 commit `f32942a`；且曾使用外部符号链接路径；
   3. CLI 先前未校验 `coverage_summary` 与 `cross_contract_provenance`，即使覆盖表汇总与溯源陈旧，CLI 正向校验仍能通过。
 - **整改实现**：
-  1. **静态覆盖表全面刷新**：更新 `h02-business-coverage.json` 的 `coverage_summary` 为 `27 allowed, 33 disabled, 5 pending`；刷新 `cross_contract_provenance` 指向 MiniMax 阶段 2 最终提交 `62a35d4`、描述符提交 `0bc6b15` 及 DeepSeek 最终提交 `d2511d2` 的精确 SHA-256 指纹；
-  2. **校验器新增强校验**：`capability-consumer-verify.mjs` 与 `capability-validator.ts` 强制校验 `coverage_summary` 与 Manifest 实际分布一致，强制校验 `cross_contract_provenance` 各哈希与输入文件 SHA-256 严格相等，任何陈旧指纹立即非零报错。
+  1. **静态覆盖表全面刷新**：更新 `h02-business-coverage.json` 的 `coverage_summary` 为 `27 allowed, 33 disabled, 5 pending`；刷新 `cross_contract_provenance` 为工程规范的本地工作树路径 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-*`；将 DeepSeek `head_commit` 修正为包含该哈希的真实 commit `f32942ac005017113c4a25db52824efa7f8b5772`；
+  2. **校验器新增 git show 提交哈希强校验**：`capability-consumer-verify.mjs` 与 `capability-validator.ts` 强制校验 `coverage_summary` 与 Manifest 实际分布一致，通过 `git show <commit>:<path>` 递归核验声明的 commit 必须真实包含声明的产物内容 SHA-256 哈希，任何陈旧 commit 配对新哈希（如 `d2511d2` 配对 `6c467e...`）立即抛出 `ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH` 严格报错。
 
 ---
 
@@ -75,8 +75,8 @@
 | **Manifest Schema** | MiniMax | `contracts/agent-capabilities/manifest.schema.json` | `62a35d47d723fe56020dcadc4b31a12b4aee6e7a` | `73d6b5a3bcefb413f2598db4ec62a39e2357471da00fd83184c7e13fa01159cb` |
 | **Descriptors JSON** | MiniMax | `contracts/agent-capabilities/generated/descriptors.json` | `0bc6b157a3a8494f45d449c0be3646add536c135` | `14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3` |
 | **Compiled Manifest** | MiniMax | `contracts/agent-capabilities/generated/manifest.json` | `62a35d47d723fe56020dcadc4b31a12b4aee6e7a` | `0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4` |
-| **Metadata YAML** | DeepSeek | `contracts/agent-capabilities/metadata.yaml` | `d2511d296f71619270c0e370702d4a8e09f40b1b` | `10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982` |
-| **Semantics Fixture** | DeepSeek | `agent-service/tests/fixtures/capability-semantics.json` | `d2511d296f71619270c0e370702d4a8e09f40b1b` | `6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3` |
+| **Metadata YAML** | DeepSeek | `contracts/agent-capabilities/metadata.yaml` | `f32942ac005017113c4a25db52824efa7f8b5772` | `10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982` |
+| **Semantics Fixture** | DeepSeek | `agent-service/tests/fixtures/capability-semantics.json` | `f32942ac005017113c4a25db52824efa7f8b5772` | `6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3` |
 
 ---
 
@@ -87,31 +87,31 @@
   - 包含 F-G2 全部 6 项真实端点/方法/源码防线正例验证；
   - 包含 8 项 F-G2 负例（虚构打卡端点/方法、虚构成果物接受方法、虚构测验端点/方法、虚构授权端点/方法、`isAgentCallable: true`、编造 `defenseMechanism` 文本、Java 源码缺失 `@AuthenticationPrincipal`、真实操作之间对调端点与处理器）；
   - 包含 F-G1 治理正例（27/33/5 组合通过）与 F-G1 负例（将 `schedule.unfinished.get` 改回 `allowed` 严格抛错）；
-  - 包含 `coverage_summary` 与 `cross_contract_provenance` 匹配正例，以及陈旧汇总 (28/4) 与陈旧元数据哈希的 2 项 RED 拦截负例；
+  - 包含 `coverage_summary` 与 `cross_contract_provenance` 匹配正例，以及陈旧汇总 (28/4)、陈旧元数据哈希、陈旧 Commit 配对新哈希的 3 项 RED 拦截负例；
   - 保持既有全部 R-Z16 工厂方法证明测试；
-  - 实测输出：**89 passed (89)**（74 capability + 15 baseline），零失败。
+  - 实测输出：**90 passed (90)**（75 capability + 15 baseline），零失败。
 - **全量前端回归**：
-  - `npm --prefix web test`：**37 test files, 417 passed (417)**，退出码 0。
+  - `npm --prefix web test`：**37 test files, 418 passed (418)**，退出码 0。
 - **TypeScript 严格检查**：
   - `npm --prefix web run typecheck`（`vue-tsc --noEmit`）：退出码 0，零错误。
 
 ### 4.2 直连已提交上游工件正向 CLI 实测
-直接运行 `scripts/harness/capability-consumer-verify.mjs`，传入 MiniMax 最终提交的 Manifest、Schema、Descriptors 以及 DeepSeek 最终提交的 Metadata：
+直接运行 `scripts/harness/capability-consumer-verify.mjs`，默认指向规范工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/` 下的各端文件：
 ```text
 === StudyPilot H02 Capability Consumer Verification (ZCode Owner) ===
 
 --- 1. [DEPENDENCY] Fail-Closed Cross-Contract Input Checks ---
-[CROSS_CONTRACT] MiniMax Manifest exists at .../contracts/agent-capabilities/generated/manifest.json (fail-closed, no skip)
-[CROSS_CONTRACT] MiniMax Schema exists at .../contracts/agent-capabilities/manifest.schema.json (fail-closed, no skip)
-[CROSS_CONTRACT] DeepSeek Metadata exists at .../contracts/agent-capabilities/metadata.yaml (fail-closed, no skip)
-[CROSS_CONTRACT] ZCode Business Coverage exists at docs/verification/harness/h02-business-coverage.json (fail-closed, no skip)
-[CROSS_CONTRACT] Capability Consumer Fixtures exists at scripts/harness/capability-consumer-fixtures.json (fail-closed, no skip)
+[CROSS_CONTRACT] MiniMax Manifest exists at .../.worktrees/h02-minimax/contracts/agent-capabilities/generated/manifest.json (fail-closed, no skip)
+[CROSS_CONTRACT] MiniMax Schema exists at .../.worktrees/h02-minimax/contracts/agent-capabilities/manifest.schema.json (fail-closed, no skip)
+[CROSS_CONTRACT] DeepSeek Metadata exists at .../.worktrees/h02-deepseek/contracts/agent-capabilities/metadata.yaml (fail-closed, no skip)
+[CROSS_CONTRACT] ZCode Business Coverage exists at .../.worktrees/h02-zcode/docs/verification/harness/h02-business-coverage.json (fail-closed, no skip)
+[CROSS_CONTRACT] Capability Consumer Fixtures exists at .../.worktrees/h02-zcode/scripts/harness/capability-consumer-fixtures.json (fail-closed, no skip)
 
 --- 2. [PROVENANCE] File Hash Fingerprints ---
   MiniMax Manifest SHA-256: 0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4
   MiniMax Schema SHA-256:   73d6b5a3bcefb413f2598db4ec62a39e2357471da00fd83184c7e13fa01159cb
   DeepSeek Metadata SHA-256:10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982
-  Coverage Audit SHA-256:   fda4c3cec59573d3ce22afcbd31ce4d63eab20b46b44a5ffa83cc85c6b10a5fb
+  Coverage Audit SHA-256:   1cd873b194a062d3e45fdb32ec4044da882fb6efeeb815322d3e9acf6fe9e377
   Fixtures SHA-256:         c5c536696b384a73b672b5ce71b1b1ca8bd086e368b5260eee08d13a3a5af144
 [STRUCTURAL] MiniMax Manifest SHA-256 is valid 64-char hex string
 [STRUCTURAL] MiniMax Schema SHA-256 is valid 64-char hex string
@@ -125,11 +125,11 @@
 --- 4. [COVERAGE_INTEGRITY] Validate Coverage Against Real Router & Controllers ---
 [STRUCTURAL] Business coverage encompasses all 31 named routes (found: 31)
 [STRUCTURAL] Business coverage audits all 65 registered backend tools (found: 65)
-[STRUCTURAL] router.ts exists at .../web/src/app/router.ts
+[STRUCTURAL] router.ts exists at .../.worktrees/h02-zcode/web/src/app/router.ts
 [STRUCTURAL] Extracted 31 named routes from router.ts (found: 31)
 [STRUCTURAL] All 31 routes in coverage correspond strictly to real router.ts definitions
 [STRUCTURAL] Audit table in coverage contains all 65 unique registered tools without duplicates or omissions
-[STRUCTURAL] backend java source dir exists at .../backend/src/main/java
+[STRUCTURAL] backend java source dir exists at .../.worktrees/h02-zcode/backend/src/main/java
 [STRUCTURAL] Extracted real controllers from backend sources (found: 52 controllers, 184 endpoints)
 [STRUCTURAL] All controller audit entries correspond to real Controller source files, exact endpoint pairing, and bidirectional completeness
 [CROSS_CONTRACT] Exact 65 Java handler bindings loaded for receiver/method pairing
@@ -146,6 +146,7 @@
 [STRUCTURAL] Current approved F-G1 governance matrix strictly validated: exactly 27 allowed, 33 disabled, 5 pending (found: allowed=27, disabled=33, pending=5)
 [STRUCTURAL] Coverage summary strictly matches manifest exposure breakdown (allowed: 27, disabled: 33, pending: 5)
 [CROSS_CONTRACT] Coverage cross_contract_provenance hashes strictly match explicit manifest, schema, descriptors, and metadata
+[CROSS_CONTRACT] Declared commits in cross_contract_provenance strictly contain declared artifact content hashes
 [STRUCTURAL] All authoritative fact sources correspond to real Java services, verified tool bindings, exact controller method delegation, and DTO keyFields matching
 [STRUCTURAL] All 6 user-exclusive operations strictly map to real backend Controller endpoints, exact handler methods, and non-callable defense provenance
 
@@ -163,7 +164,7 @@
 [BEHAVIORAL] All 9 negative controls strictly rejected by consumer validator (passed: 9/9)
 
 ===============================================================
-   All H02 Capability Consumer Checks PASSED! (36/36 checks, 0 failures)
+   All H02 Capability Consumer Checks PASSED! (37/37 checks, 0 failures)
 ===============================================================
 ```
 
@@ -192,8 +193,9 @@
 | 18| `stale cross_contract_provenance minimax manifest_sha256` | `reject` | `reject` | `exit: 1` | **PASS** |
 | 19| `stale cross_contract_provenance minimax descriptors_sha256` | `reject` | `reject` | `exit: 1` | **PASS** |
 | 20| `stale manifest sources.metadata_hash blocked with ERR_STALE_SOURCE_HASH` | `reject` | `reject` | `exit: 1` | **PASS** |
+| 21| `stale head_commit with new hash rejected (d2511d2 with 6c467e...)` | `reject` | `reject` | `exit: 1` | **PASS** |
 
-实测结果：**20/20 全量通过**。
+实测结果：**21/21 全量通过**。
 
 ---
 

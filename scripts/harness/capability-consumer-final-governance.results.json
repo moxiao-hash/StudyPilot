@@ -1,5 +1,5 @@
 {
-  "head": "751eafa00803b8c7518430af63f0f160bafa9cfe",
+  "head": "29ab34828e05e23ede70cd61069d6198c4e72737",
   "source_mutations": "isolated disposable Java/manifest copies only, no production files modified",
   "results": [
     {
@@ -161,6 +161,14 @@
       "passed": true,
       "exit": 1,
       "stderr": "[FAIL - CROSS_CONTRACT] ERR_STALE_SOURCE_HASH: Manifest sources.metadata_hash (0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a) does not match current metadata SHA-256 (10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982)\n"
+    },
+    {
+      "name": "stale head_commit with new hash rejected (d2511d2 with 6c467e...)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH: Declared commit 'd2511d296f71619270c0e370702d4a8e09f40b1b' for deepseek contains 'agent-service/tests/fixtures/capability-semantics.json' with SHA-256 '5d53b27c1992be6bc7ab5406b15f28daa7bad8d013f7ddbfe6884f376f07aa7e', which does not match declared '6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3'\n"
     }
   ]
 }

@@ -6,7 +6,7 @@
   "baseline_commit": "16b37d34c882a17e7bc45c69c84411f28f52bff8",
   "cross_contract_provenance": {
     "minimax": {
-      "worktree": "/Users/moxiao/IdeaProjects/project-harness-h02-minimax",
+      "worktree": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax",
       "head_commit": "62a35d47d723fe56020dcadc4b31a12b4aee6e7a",
       "descriptor_commit": "0bc6b157a3a8494f45d449c0be3646add536c135",
       "schema_path": "contracts/agent-capabilities/manifest.schema.json",
@@ -17,8 +17,8 @@
       "descriptors_sha256": "14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3"
     },
     "deepseek": {
-      "worktree": "/Users/moxiao/IdeaProjects/project-harness-h02-deepseek",
-      "head_commit": "d2511d296f71619270c0e370702d4a8e09f40b1b",
+      "worktree": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek",
+      "head_commit": "f32942ac005017113c4a25db52824efa7f8b5772",
       "metadata_path": "contracts/agent-capabilities/metadata.yaml",
       "metadata_sha256": "10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982",
       "semantics_path": "agent-service/tests/fixtures/capability-semantics.json",

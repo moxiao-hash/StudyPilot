@@ -198,6 +198,7 @@ export interface CrossContractProvenance {
   minimax?: {
     worktree?: string;
     head_commit?: string;
+    descriptor_commit?: string;
     schema_path?: string;
     schema_sha256?: string;
     manifest_path?: string;
@@ -221,6 +222,21 @@ export interface BusinessCoverageData {
   [key: string]: unknown;
 }
 
+function getNodeModules(): { fs: any; path: any; cp?: any; crypto?: any } | null {
+  try {
+    const proc = (globalThis as any).process;
+    if (proc && proc.versions && proc.versions.node) {
+      const req = (globalThis as any).require || (typeof eval !== 'undefined' ? eval('require') : null);
+      if (typeof req === 'function') {
+        return { fs: req('fs'), path: req('path'), cp: req('child_process'), crypto: req('crypto') };
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return null;
+}
+
 export function validateCoverageSummaryAndProvenance(
   coverage: BusinessCoverageData,
   manifest: CapabilityManifest,
@@ -230,6 +246,9 @@ export function validateCoverageSummaryAndProvenance(
     metadataHash?: string;
     descriptorsHash?: string;
     semanticsHash?: string;
+  },
+  options?: {
+    skipGitCommitCheck?: boolean;
   }
 ): { ok: boolean } {
   if (coverage.coverage_summary) {
@@ -273,6 +292,52 @@ export function validateCoverageSummaryAndProvenance(
       }
       if (hashes.semanticsHash && prov.deepseek.semantics_sha256 && prov.deepseek.semantics_sha256 !== hashes.semanticsHash) {
         throw new Error(`ERR_COVERAGE_PROVENANCE_SEMANTICS_MISMATCH: coverage cross_contract_provenance deepseek.semantics_sha256 (${prov.deepseek.semantics_sha256}) does not match semantics file SHA-256 (${hashes.semanticsHash})`);
+      }
+    }
+
+    const nodeMods = getNodeModules();
+    if (nodeMods && nodeMods.cp && nodeMods.crypto && !options?.skipGitCommitCheck) {
+      const checkCommitArtifact = (commit: string, relPath: string, expectedHash: string, sourceName: string) => {
+        try {
+          const proc = (globalThis as any).process;
+          const cwd = proc?.cwd?.() || '';
+          const gitCwd = (prov[sourceName as 'minimax' | 'deepseek']?.worktree && nodeMods.fs.existsSync(prov[sourceName as 'minimax' | 'deepseek']!.worktree!))
+            ? prov[sourceName as 'minimax' | 'deepseek']!.worktree!
+            : cwd;
+          const content = nodeMods.cp.execFileSync('git', ['show', `${commit}:${relPath}`], { encoding: 'utf8', cwd: gitCwd });
+          const actualHash = nodeMods.crypto.createHash('sha256').update(content).digest('hex');
+          if (actualHash !== expectedHash) {
+            throw new Error(`ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH: Declared commit '${commit}' for ${sourceName} contains '${relPath}' with SHA-256 '${actualHash}', which does not match declared '${expectedHash}'`);
+          }
+        } catch (err: any) {
+          if (err.message?.includes('ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH')) {
+            throw err;
+          }
+          throw new Error(`ERR_COVERAGE_PROVENANCE_COMMIT_NOT_FOUND: Failed to read '${relPath}' from commit '${commit}' in ${sourceName}: ${err.message}`);
+        }
+      };
+
+      if (prov.deepseek?.head_commit) {
+        if (prov.deepseek.metadata_path && prov.deepseek.metadata_sha256) {
+          checkCommitArtifact(prov.deepseek.head_commit, prov.deepseek.metadata_path, prov.deepseek.metadata_sha256, 'deepseek');
+        }
+        if (prov.deepseek.semantics_path && prov.deepseek.semantics_sha256) {
+          checkCommitArtifact(prov.deepseek.head_commit, prov.deepseek.semantics_path, prov.deepseek.semantics_sha256, 'deepseek');
+        }
+      }
+
+      if (prov.minimax?.head_commit) {
+        if (prov.minimax.manifest_path && prov.minimax.manifest_sha256) {
+          checkCommitArtifact(prov.minimax.head_commit, prov.minimax.manifest_path, prov.minimax.manifest_sha256, 'minimax');
+        }
+        if (prov.minimax.schema_path && prov.minimax.schema_sha256) {
+          checkCommitArtifact(prov.minimax.head_commit, prov.minimax.schema_path, prov.minimax.schema_sha256, 'minimax');
+        }
+      }
+
+      const descCommit = prov.minimax?.descriptor_commit || prov.minimax?.head_commit;
+      if (descCommit && prov.minimax?.descriptors_path && prov.minimax?.descriptors_sha256) {
+        checkCommitArtifact(descCommit, prov.minimax.descriptors_path, prov.minimax.descriptors_sha256, 'minimax');
       }
     }
   }
@@ -907,21 +972,6 @@ function extractCallAndRest(
 export interface DelegationVerifyOptions {
   backendJavaDir?: string;
   dtoSources?: Record<string, string>;
-}
-
-function getNodeModules(): { fs: any; path: any } | null {
-  try {
-    const proc = (globalThis as any).process;
-    if (proc && proc.versions && proc.versions.node) {
-      const req = (globalThis as any).require || (typeof eval !== 'undefined' ? eval('require') : null);
-      if (typeof req === 'function') {
-        return { fs: req('fs'), path: req('path') };
-      }
-    }
-  } catch {
-    // fallback
-  }
-  return null;
 }
 
 function findJavaFilesInDir(fs: any, path: any, dir: string, filter: (name: string) => boolean): string[] {
