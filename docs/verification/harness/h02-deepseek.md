@@ -1,6 +1,6 @@
 # H02 个人证据报告：业务语义元数据与语义正反例
 
-日期：2026-10-08（初版）；F-G1 最终治理整改：2026-10-20
+日期：2026-10-08（初版）；F-G1 最终治理整改：2026-10-20；工作区迁移跟进：2026-10-21
 执行端：本机 DeepSeek Harness（H02 分包：业务语义元数据及语义正反例）
 Owner 文件：`contracts/agent-capabilities/metadata.yaml`、`agent-service/tests/fixtures/capability-semantics.json`、`scripts/harness/capability-semantics*`、本文档
 
@@ -20,6 +20,8 @@ Owner 文件：`contracts/agent-capabilities/metadata.yaml`、`agent-service/tes
 | 状态 | **READY_FOR_CODEX（F-G1）**（见 §10） |
 
 未做：push / merge / deploy / 改模型或密钥 / 重启服务 / 真实业务 / 付费评测 / 修改 H01 Runtime 契约 / 修改共享文档或 Obsidian / 写入 MiniMax 树。
+
+> 2026-10-21 工作区迁移后的路径断言跟进见 §11（本节回执保留 F-G1 轮的历史状态）。
 
 ---
 
@@ -589,3 +591,75 @@ reason ok: True
 - 本端 READY_FOR_CODEX 后停止，不重复他端工作。
 - MiniMax 原 Owner 用最新 metadata 重编译（其 `sources.metadata_hash` 将从 `0c5f714d…` 变为 `10ac20ea…`）；ZCode 原 Owner 按 F-G1 更新消费预期与新增反例（不硬编码 28/33/4）。
 - 不在本包进入 M1/H03，定时保持暂停；不做真实业务/模型/付费评测。
+
+---
+
+## 11. 工作区迁移后的路径断言跟进（2026-10-21）
+
+### 11.1 回执（本轮进入时）
+
+| 项 | 实测 |
+| --- | --- |
+| 实际 cwd | `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-deepseek`（迁移后的真实 worktree；`/Users/moxiao/IdeaProjects/project-harness-h02-deepseek` 现为指向它的 symlink） |
+| 分支 | `codex/harness-h02-deepseek` |
+| HEAD | `117ae9a10ec8c828247a67b7897b85ed40fd1a60`（上一轮 F-G1 报告提交） |
+| 进入时脏状态 | 仅 `M backend/mvnw.cmd`（已知 CRLF 快照工件；本端不修改/不暂存/不提交） |
+| 迟到提交核对 | 本树无 `117ae9a` 之后的提交；MiniMax HEAD 仍 `6f131ec6…`、ZCode HEAD 仍 `c92f901…`，无需要本端重复的迁移提交 |
+| 本轮范围 | 只修 `scripts/harness/capability-semantics.test.mjs` 中依赖旧目录名的 `REPO_ROOT` 断言；F-G1 metadata、校验器语义与 typed fixture 均不改 |
+
+### 11.2 问题与 RED
+
+目录迁移把真实 worktree 移到 `StudyPilot/.worktrees/h02-deepseek` 后，独立运行 72/73，唯一失败：
+
+```
+✖ REPO_ROOT resolves to the H02 worktree
+  AssertionError: The input did not match the regular expression /project-harness-h02-deepseek$/
+```
+
+原因：旧断言 `assert.match(REPO_ROOT, /project-harness-h02-deepseek$/)` 把一次性的绝对目录名当成契约。`REPO_ROOT` 由 `capability-semantics-extract.mjs` 从脚本自身位置解析（`resolve(HERE, '..', '..')`），迁移后仍正确，只是路径后缀不再匹配。
+
+### 11.3 修复
+
+只改该测试，不再依赖目录名：断言 `REPO_ROOT` 是拥有 H02 Owner 文件的仓库根——`.git`、`contracts/agent-capabilities/metadata.yaml`、`agent-service/tests/fixtures/capability-semantics.json`、`scripts/harness/capability-semantics.mjs` 与 `AgentToolRegistry.java` 均在其下，并断言 `DEFAULT_METADATA` 由该根解析。未改生产 Java、公共 Schema、metadata、校验器逻辑或 fixture。
+
+### 11.4 GREEN 与显式当前来源
+
+```
+$ node --test scripts/harness/capability-semantics.test.mjs
+ℹ tests 73   ℹ pass 73   ℹ fail 0   ℹ skipped 0
+
+$ node scripts/harness/capability-semantics.mjs
+PASS  65 metadata entries (allowed 27, disabled 33, pending 5)
+      confirmations: 11 always, 10 conditional
+      274 authoritative facts, 73 examples
+      negative fixtures 55/55 rejected with the expected code
+
+$ node scripts/harness/capability-semantics.mjs --check \
+    --descriptors /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/generated/descriptors.json \
+    --manifest-schema /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/h02-minimax/contracts/agent-capabilities/manifest.schema.json
+MATCH  frozen H02 facts match the live Java source and descriptor export
+```
+
+当前来源：MiniMax HEAD `6f131ec6ca1859031478ad659e5e1fb5d325d1eb`，`descriptors.json` sha256 `90fa1956…`、`manifest.schema.json` sha256 `73d6b5a3…`，与本端冻结来源一致（无漂移）；本次 `--check` 为显式传入当前迁移后路径，未写任何他端文件。
+
+### 11.5 F-G1 保留核对（未改）
+
+| 项 | 值 |
+| --- | --- |
+| `metadata.yaml` sha256 | `10ac20ea…`（与 F-G1 提交后完全一致） |
+| typed fixture sha256 | `06010a9b…`（未改） |
+| F-G1 语义 | `schedule.unfinished.get` 仍为 `pending`；exposure.reason、error_contract、confirmation 逐字未变；65 条元数据分布仍 allowed 27 / disabled 33 / pending 5 |
+| 生产/他端 | 无 Java、公共 Schema、MiniMax/ZCode 树、共享 docs/Obsidian 改动；唯一脏文件仍 `backend/mvnw.cmd` |
+
+### 11.6 提交
+
+| 提交 | SHA | 内容 |
+| --- | --- | --- |
+| 测试修复 | `b64031b9f0299967238962c0fcf30f76bc848105` | `scripts/harness/capability-semantics.test.mjs`（单文件，+15/−2；sha256 `a740885d…`） |
+| 报告 | 本报告的 md-only 后续提交（SHA 见最终回复） | `docs/verification/harness/h02-deepseek.md` |
+
+均为本地提交，未 push/merge/deploy；未调用模型、未进入 H03。
+
+### 11.7 停点
+
+本端 READY_FOR_CODEX 后停止；等待 Codex 复验迁移后路径与 F-G1 语义保持。
