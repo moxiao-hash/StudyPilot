@@ -1,6 +1,6 @@
 # M1-D1 DeepSeek Harness 控制与领域插件
 
-此任务属于 StudyPilot 的离线 M1。开始前核对工作区 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek`、分支 `codex/harness-m1-deepseek`、共同基线 `33a39ff1c10f89d07b1ae6c7e9a96c859fb1f2bd`。不要在旧 H02 工作树或原 Harness 源仓改代码。H02 用户审阅仍待完成；本任务只推进由用户长期目标授权的离线实现，不宣称 H02 产品验收。
+此任务属于 StudyPilot 的离线 M1。开始前核对工作区 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek`、分支 `codex/harness-m1-deepseek`、共同基线 `33a39ff1c10f89d07b1ae6c7e9a96c859fb1f2bd`。派发卡落盘后起始 HEAD 为其后续文档提交，先实际核对再开发。不要在旧 H02 工作树或原 Harness 源仓改代码。H02 用户审阅仍待完成；本任务只推进由用户长期目标授权的离线实现，不宣称 H02 产品验收。
 
 先读项目正式设计 `docs/superpowers/specs/2026-10-08-studypilot-harness-integration-design.md`、实施计划 `docs/superpowers/plans/2026-10-08-studypilot-pluggable-harness-runtime.md` 第 4 节、`contracts/agent-runtime/README.md` 与 Schema、`docs/verification/harness/m1-h03-runtime-readiness-20261021.md`、`docs/verification/harness/m1-studypilot-domain-source-audit-20261021.md`。若这些协调文件未在本工作树内，先只读查主项目同名绝对路径；不能用缺文件为理由猜测契约。
 
