@@ -1,0 +1,30 @@
+{
+  "head": "2ca29e783a57fad37fdec1c91187aa136f583fa2",
+  "source_mutations": "isolated disposable Java copies only, no production files modified",
+  "results": [
+    {
+      "name": "current exact-source baseline",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "map discards each fact and returns typed null",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_UNSUPPORTED_MAP_TRANSFORM: Stream map transform is not an approved DTO factory method reference: 'x -> (LearningTaskResponse) null'\n"
+    },
+    {
+      "name": "local source overwritten inside parenthesized assignment",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'currentMap' for 'GET /api/roadmaps/current/map' does not return from service 'RoadmapQueryService.currentMapIfPresent': ERR_VARIABLE_OVERWRITTEN: Local variable 'result' was reassigned or overwritten before return in statement: 'java.util.Objects.isNull((result = null))'\n"
+    }
+  ]
+}

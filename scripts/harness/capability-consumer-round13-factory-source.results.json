@@ -1,0 +1,86 @@
+{
+  "head": "2ca29e783a57fad37fdec1c91187aa136f583fa2",
+  "source_mutations": "isolated disposable Java copies only, no production files modified",
+  "results": [
+    {
+      "name": "current exact-source baseline",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "commented constructor is not returned representation",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_FACTORY_DISCARDS_SOURCE: LearningTaskResponse.from: Only a single direct DTO constructor return is proven\n"
+    },
+    {
+      "name": "factory conditional null path must fail closed",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_UNSUPPORTED_FACTORY_CONTROL_FLOW: LearningTaskResponse.from: Expected exactly one return in the complete factory body\n"
+    },
+    {
+      "name": "bare CR ends line comment before conditional path",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_UNSUPPORTED_FACTORY_CONTROL_FLOW: LearningTaskResponse.from: Expected exactly one return in the complete factory body\n"
+    },
+    {
+      "name": "legal renamed source with inert comments",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "legal single-line complete factory",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "partial constant field mapping",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_FACTORY_DISCARDS_SOURCE: LearningTaskResponse.from: Component 'title' must map directly from entity.title()/getTitle()/isTitle()\n"
+    },
+    {
+      "name": "wrong field mapping",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_FACTORY_DISCARDS_SOURCE: LearningTaskResponse.from: Component 'title' must map directly from entity.title()/getTitle()/isTitle()\n"
+    },
+    {
+      "name": "source reassignment before construction",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_FACTORY_DISCARDS_SOURCE: LearningTaskResponse.from: Only a single direct DTO constructor return is proven\n"
+    },
+    {
+      "name": "string cannot provide fake constructor",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_FACTORY_DISCARDS_SOURCE: LearningTaskResponse.from: Only a single direct DTO constructor return is proven\n"
+    }
+  ]
+}

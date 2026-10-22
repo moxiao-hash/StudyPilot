@@ -1,0 +1,30 @@
+{
+  "head": "2ca29e783a57fad37fdec1c91187aa136f583fa2",
+  "source_mutations": "isolated disposable Java copies only, no production files modified",
+  "results": [
+    {
+      "name": "current exact-source baseline",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "existing DTO nonexistent factory method",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_NONEXISTENT_FACTORY_METHOD: LearningTaskResponse.of: Expected one public static factory with the declared DTO return type\n"
+    },
+    {
+      "name": "factory from discards entity and returns null",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_CONTROLLER_SERVICE_DELEGATION_MISMATCH: Handler method 'list' for 'GET /api/learning-tasks' does not return from service 'LearningTaskService.list': ERR_FACTORY_DISCARDS_SOURCE: LearningTaskResponse.from: Only a single direct DTO constructor return is proven\n"
+    }
+  ]
+}

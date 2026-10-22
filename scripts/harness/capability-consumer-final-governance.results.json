@@ -1,0 +1,174 @@
+{
+  "head": "29ab34828e05e23ede70cd61069d6198c4e72737",
+  "source_mutations": "isolated disposable Java/manifest copies only, no production files modified",
+  "results": [
+    {
+      "name": "current exact-source baseline with committed MiniMax and DeepSeek files",
+      "expected": "accept",
+      "actual": "accept",
+      "passed": true,
+      "exit": 0,
+      "stderr": ""
+    },
+    {
+      "name": "mismatched checkin endpoint (old fictional POST /api/roadmap/nodes/{id}/checkin)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: User-exclusive operation 'CHECKIN_SUMMARY_SUBMIT' endpoint 'POST /api/roadmap/nodes/{id}/checkin' does not exist in backend Controller sources\n"
+    },
+    {
+      "name": "mismatched checkin handler (old fictional submitCheckin)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'CHECKIN_SUMMARY_SUBMIT' declared handler 'RoadmapLearningLoopController.submitCheckin' does not match real handler 'RoadmapLearningLoopController.checkIn' for endpoint 'POST /api/roadmap-nodes/{nodeId}/check-ins'\n"
+    },
+    {
+      "name": "mismatched artifact accept handler (old fictional acceptArtifact)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'ACCEPT_ARTIFACT_SUBMISSION' declared handler 'RoadmapArtifactController.acceptArtifact' does not match real handler 'RoadmapArtifactController.accept' for endpoint 'POST /api/roadmap-artifacts/{artifactId}/accept'\n"
+    },
+    {
+      "name": "mismatched quiz endpoint (old fictional POST /api/quizzes/{id}/submit)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: User-exclusive operation 'QUIZ_SUBMISSION' endpoint 'POST /api/quizzes/{id}/submit' does not exist in backend Controller sources\n"
+    },
+    {
+      "name": "mismatched quiz handler (old fictional submitQuiz)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'QUIZ_SUBMISSION' declared handler 'QuizController.submitQuiz' does not match real handler 'QuizController.submit' for endpoint 'POST /api/quizzes/{quizId}/attempts'\n"
+    },
+    {
+      "name": "mismatched grant endpoint (old fictional POST /api/agent/grants)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNVERIFIED_USER_EXCLUSIVE_ENDPOINT: User-exclusive operation 'GOVERNANCE_GRANT_APPROVAL' endpoint 'POST /api/agent/grants' does not exist in backend Controller sources\n"
+    },
+    {
+      "name": "mismatched grant handler (old fictional approveGrant)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_HANDLER_MISMATCH: User-exclusive operation 'GOVERNANCE_GRANT_APPROVAL' declared handler 'AgentGrantController.approveGrant' does not match real handler 'AgentGrantController.create' for endpoint 'POST /api/agent-grants'\n"
+    },
+    {
+      "name": "user-exclusive action marked isAgentCallable: true",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AGENT_CALLABLE: User exclusive action 'QUIZ_SUBMISSION' must have isAgentCallable strictly set to false\n"
+    },
+    {
+      "name": "omitted user-exclusive operation",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_COUNT_MISMATCH: user_exclusive_operations count (5) does not match summary count (6)\n"
+    },
+    {
+      "name": "user-exclusive action declares fabricated defense text",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_FABRICATED_DEFENSE_MECHANISM: User-exclusive operation 'QUIZ_SUBMISSION' contains fabricated or placeholder defense text: 'magic token bypasses user authentication'\n"
+    },
+    {
+      "name": "handler missing @AuthenticationPrincipal in Java source",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_UNPROVEN_DEFENSE_IN_JAVA_SOURCE: Real Java handler 'QuizController.submit' does not declare @AuthenticationPrincipal AuthenticatedUser in source parameters for user-exclusive operation 'QUIZ_SUBMISSION'\n"
+    },
+    {
+      "name": "swapped endpoint and controller between QUIZ_SUBMISSION and GOVERNANCE_GRANT_APPROVAL",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_USER_EXCLUSIVE_AUTHORITATIVE_BINDING_MISMATCH: User-exclusive action 'QUIZ_SUBMISSION' falsely bound to operation 'POST /api/agent-grants' (AgentGrantController.create); expected authoritative operation 'POST /api/quizzes/{quizId}/attempts' (QuizController.submit)\n"
+    },
+    {
+      "name": "schedule.unfinished.get changed from pending to allowed (legacy 28/33/4 rejected)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] Actual input Manifest failed validation: ERR_SCHEDULE_UNFINISHED_EXPOSED: Boundary breach: Tool schedule.unfinished.get cannot be marked 'allowed'; must be 'pending' due to conditional transactional write in getOrCreate\n"
+    },
+    {
+      "name": "stale coverage_summary allowed_tools_count (28 instead of 27)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_ALLOWED_MISMATCH: coverage_summary allowed_tools_count (28) does not match manifest allowed tools (27)\n"
+    },
+    {
+      "name": "stale coverage_summary pending_tools_count (4 instead of 5)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - STRUCTURAL] ERR_COVERAGE_SUMMARY_PENDING_MISMATCH: coverage_summary pending_tools_count (4) does not match manifest pending tools (5)\n"
+    },
+    {
+      "name": "stale cross_contract_provenance deepseek metadata_sha256",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_METADATA_MISMATCH: coverage cross_contract_provenance deepseek.metadata_sha256 (0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a) does not match metadata file SHA-256 (10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982)\n"
+    },
+    {
+      "name": "stale cross_contract_provenance minimax manifest_sha256",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_MANIFEST_MISMATCH: coverage cross_contract_provenance minimax.manifest_sha256 (f1fe25dfdd90f2b9cb8abd93b7d9eacc7a246c8aa1dd9fa9006df2db4c761d1c) does not match manifest file SHA-256 (0fbdc21ce7944c5bbead24a21d3271ba837240e359a9064e7e65ae4c6ecd6ef4)\n"
+    },
+    {
+      "name": "stale cross_contract_provenance minimax descriptors_sha256",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_DESCRIPTORS_MISMATCH: coverage cross_contract_provenance minimax.descriptors_sha256 (90fa195637ee37c9958d2ccc6d6ab27b6a1dacb22cd8f43c89d014f74502ce9f) does not match descriptors SHA-256 (14471f9eeda5c57c878a9b4859d7d7f65b91b59f5bdaa8f842fa5665326af7d3)\n"
+    },
+    {
+      "name": "stale manifest sources.metadata_hash blocked with ERR_STALE_SOURCE_HASH",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_STALE_SOURCE_HASH: Manifest sources.metadata_hash (0c5f714d0c28c9788c31cf4ba45d0c945f2c52d91c0610fa8a1a0a6b34d4741a) does not match current metadata SHA-256 (10ac20eaa62fe6229e0e71e69931b74ea765771ebd2cfdae59fccd3498931982)\n"
+    },
+    {
+      "name": "stale head_commit with new hash rejected (d2511d2 with 6c467e...)",
+      "expected": "reject",
+      "actual": "reject",
+      "passed": true,
+      "exit": 1,
+      "stderr": "[FAIL - CROSS_CONTRACT] ERR_COVERAGE_PROVENANCE_COMMIT_HASH_MISMATCH: Declared commit 'd2511d296f71619270c0e370702d4a8e09f40b1b' for deepseek contains 'agent-service/tests/fixtures/capability-semantics.json' with SHA-256 '5d53b27c1992be6bc7ab5406b15f28daa7bad8d013f7ddbfe6884f376f07aa7e', which does not match declared '6c467e699583ad4096532ed82947ebefdfd53702d227b7e2a704c98ecd0d7cd3'\n"
+    }
+  ]
+}
