@@ -1,0 +1,86 @@
+// M1-Z1 悬浮 Agent 客户端 store 失败测试（TDD RED 阶段）
+// 覆盖：离线演示标注、消息/工具/Working/Stop 状态流、断线与恢复、事件去重。
+import { describe, expect, it, beforeEach } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useFloatingAgentStore } from '@/modules/floating-agent/floatingAgentStore'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+})
+
+describe('floatingAgentStore (M1 offline)', () => {
+  it('declares itself as offline demo with synthetic data', () => {
+    const store = useFloatingAgentStore()
+    expect(store.offlineDemo).toBe(true)
+    expect(store.demoLabel).toContain('离线演示')
+    expect(store.demoLabel).toContain('合成数据')
+  })
+
+  it('starts idle, opens panel with open(), can close()', () => {
+    const store = useFloatingAgentStore()
+    expect(store.open).toBe(false)
+    store.openPanel()
+    expect(store.open).toBe(true)
+    store.closePanel()
+    expect(store.open).toBe(false)
+  })
+
+  it('applies ASSISTANT_DELTA accumulating content and dedups by eventId', () => {
+    const store = useFloatingAgentStore()
+    store.applyEvent({ eventId: 'evt-aaaaaaaa', sequence: 1, type: 'ASSISTANT_DELTA', turnId: 'turn-11111111', payload: { content: '你好' } })
+    store.applyEvent({ eventId: 'evt-bbbbbbbb', sequence: 2, type: 'ASSISTANT_DELTA', turnId: 'turn-11111111', payload: { content: '，学习' } })
+    // 同 eventId 重放被去重
+    store.applyEvent({ eventId: 'evt-bbbbbbbb', sequence: 2, type: 'ASSISTANT_DELTA', turnId: 'turn-11111111', payload: { content: '，学习' } })
+    const turn = store.activeTurn
+    expect(turn).not.toBeNull()
+    expect(turn!.textContent).toBe('你好，学习')
+    expect(store.lastSequence).toBe(2)
+    expect(store.seenEventIds.size).toBe(2)
+  })
+
+  it('shows tool call then result within same turn', () => {
+    const store = useFloatingAgentStore()
+    store.applyEvent({ eventId: 'evt-cccccccc', sequence: 1, type: 'CALL_STARTED', turnId: 'turn-11111111', callId: 'call-11111111', payload: { toolName: 'roadmap.current.get' } })
+    store.applyEvent({ eventId: 'evt-dddddddd', sequence: 2, type: 'CALL_FINISHED', turnId: 'turn-11111111', callId: 'call-11111111', payload: { status: 'SUCCEEDED', summary: '进度 0/123' } })
+    expect(store.toolCalls).toHaveLength(1)
+    expect(store.toolCalls[0].status).toBe('SUCCEEDED')
+    expect(store.toolCalls[0].toolName).toBe('roadmap.current.get')
+  })
+
+  it('marks working on TURN_STARTED and idle on TURN_FINISHED; stop() resets working', () => {
+    const store = useFloatingAgentStore()
+    expect(store.working).toBe(false)
+    store.applyEvent({ eventId: 'evt-eeeeeeee', sequence: 1, type: 'TURN_STARTED', turnId: 'turn-11111111' })
+    expect(store.working).toBe(true)
+    store.applyEvent({ eventId: 'evt-ffffffff', sequence: 2, type: 'TURN_FINISHED', turnId: 'turn-11111111', payload: { endReason: 'COMPLETED', ok: true } })
+    expect(store.working).toBe(false)
+    expect(store.endReason).toBe('COMPLETED')
+    // 下一轮 Stop
+    store.applyEvent({ eventId: 'evt-11111111', sequence: 3, type: 'TURN_STARTED', turnId: 'turn-22222222' })
+    expect(store.working).toBe(true)
+    store.stop()
+    expect(store.stopRequested).toBe(true)
+  })
+
+  it('tracks connection state through disconnect and reconnect', () => {
+    const store = useFloatingAgentStore()
+    expect(store.connState).toBe('idle')
+    store.markConnecting()
+    expect(store.connState).toBe('connecting')
+    store.markConnected()
+    expect(store.connState).toBe('connected')
+    store.markDisconnected()
+    expect(store.connState).toBe('disconnected')
+  })
+
+  it('resetSession creates new turn clearing previous content', () => {
+    const store = useFloatingAgentStore()
+    store.applyEvent({ eventId: 'evt-aaaaaaaa', sequence: 1, type: 'ASSISTANT_DELTA', turnId: 'turn-11111111', payload: { content: 'x' } })
+    expect(store.activeTurn!.textContent).toBe('x')
+    store.newTurn()
+    expect(store.activeTurn).toBeNull()
+    expect(store.toolCalls).toHaveLength(0)
+    expect(store.lastSequence).toBe(0)
+    expect(store.seenEventIds.size).toBe(0)
+  })
+})

@@ -59,6 +59,8 @@
         <router-view />
       </main>
     </div>
+    <!-- M1-Z1 离线悬浮 Agent 入口（在任意业务页可用，不影响主内容流） -->
+    <FloatingAgentHost />
   </div>
 </template>
 
@@ -67,6 +69,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { gatewayMode } from '@/services/planned'
+import FloatingAgentHost from '@/modules/floating-agent/FloatingAgentHost.vue'
 
 const route = useRoute()
 const router = useRouter()
