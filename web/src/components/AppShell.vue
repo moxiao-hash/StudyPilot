@@ -78,10 +78,14 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const isDevOfflineAgentAllowed =
-  import.meta.env.DEV &&
-  typeof window !== 'undefined' &&
-  /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)
+const isDevOfflineAgentAllowed = computed(() =>
+  Boolean(
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname) &&
+    auth.isDevSynthetic
+  )
+)
 
 const FloatingAgentHost: Component | null = import.meta.env.DEV
   ? defineAsyncComponent(() => import('@/modules/floating-agent/FloatingAgentHost.vue'))

@@ -7,11 +7,12 @@
 
 | 项 | 实际核对值 |
 | --- | --- |
-| dispatch_id | `m1-z1-trial-followup-20261023` |
+| dispatch_id | `m1-z1-round2-remediation-20261023`（原 `m1-z1-trial-followup-20261023` 之第二轮整改） |
 | cwd | `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode` |
 | branch | `codex/harness-m1-zcode` |
 | 起始 HEAD | `dd152e5db6d073743b19672b6ec3210a1aec2ca5` |
 | 第一轮交付 HEAD | `d57b80e0c98d084127493c49a6c675f89c5c1976` |
+| 第二轮交付 HEAD | 见最新本地提交 |
 | 共同基线 | `33a39ff1c10f89d07b1ae6c7e9a96c859fb1f2bd` |
 | 开工 status | `M backend/mvnw.cmd`（既有 CRLF 行尾变更工件，非本任务产物，**未暂存、未提交**） |
 | 对端已交付基线 | DeepSeek `208fd5ebebf3720583adfe74cc4d0967acb5c7b3`（M1-D1 R-D1/R-D2 整改后，46/46 离线检查） |
@@ -109,13 +110,40 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
   - 在 `npm run build` 产物中，`import.meta.env.DEV` 被静态替换为 `false`，动态 import 被 tree-shaking 彻底剔除；
   - 自动化单测 `productionBundleBoundary.spec.ts` 扫描 `dist/assets/*.js`，**断言 `subject-offline-demo`、`localhost:8100`、`floating-agent-trigger` 等所有离线标识泄露数为 0（SCAN_CLEAN: ZERO LEAKS）**。
 
+### 2.6 R-Z3：关闭恢复拒绝与状态/资源保护（整改闭环）
+- `sessions.py:open_for_resume` 在锁内优先检查 `rec.status == "CLOSED"`，一旦匹配直接抛出 `Conflict("...ended with a durable SESSION_CLOSED; resume is forbidden after the terminal state")`，**立即失败关闭，绝不先将状态覆盖为 READY，绝不清除 stopped 标记，绝不落盘破坏原终态**；
+- `main.py:resume_session` 在失败路径强行回收任何新启动的 worker（`worker.kill()` 并从 `workers` 字典弹出），确保拒绝路径存活 worker 数严格为 0；
+- 编写专项单测 `test_resume_on_closed_session_rejected_and_preserves_closed_state` 证实快照严格保持 CLOSED，存活 worker 严格为 0。
+
+### 2.7 R-Z4：4 实例配额与准入控制统一（整改闭环）
+- `open_for_resume` 与 `create` 统一实行 4 实例配额准入：当活跃 worker 达到上限时，触发 `_reclaim_oldest_ready(grace_seconds=10)` 释放最老 READY 槽位；若无空闲槽位则拒绝；
+- `_reap_closed_or_dead_workers` 在清理驱逐会话时，向控制插件派发真实 `close` 命令（落盘 `SESSION_CLOSED`），再执行进程清理；
+- 被驱逐会话已拥有持久 `CLOSED` 终态，后续任何对其发起的 `resume` 均被严格 409 拦截，**存活 worker 与状态数严格不超过 4，杜绝活 worker 膨胀为 5 的缺陷**；
+- 编写专项单测 `test_resume_on_evicted_session_cannot_exceed_cap` 证实上限守卫有效。
+
+### 2.8 R-Z5：“新建会话”隔离旧存储与流，退出清理（整改闭环）
+- `floatingAgentStore.ts:restartSession` 在调用前立即清空 `sessionStorage` 的会话存储键，并将 `sessionId.value = null`，断开旧事件流；
+- 显式 `await apiClose(baseUrl, old)` 等待旧会话在后端落盘与回收，随后**直接调用 `apiCreate(baseUrl)` 创建全新 ID，绝不调用可能从缓存复用旧 ID 的 `initSession`**，`create` 调用数严格为 1，生成全新 session ID；
+- 用户点击“退出”时，`auth.logout()` 自动调用 `exitDevSyntheticTrial()`，彻底清理合成会话存储与离线状态；
+- 编写单测 `restartSession creates a new session ID and does not reuse old ID even if close is delayed` 证实确定性新建。
+
+### 2.9 R-Z6：AppShell 普通开发登录态门禁（整改闭环）
+- `AppShell.vue` 中的悬浮助手挂载门禁强化为：`isDevOfflineAgentAllowed = computed(() => Boolean(import.meta.env.DEV && isLoopback && auth.isDevSynthetic))`；
+- 当处于开发环境回环地址但属于普通登录态（`auth.isDevSynthetic = false`）时，`isDevOfflineAgentAllowed` 严格为 `false`，异步组件 loader 绝不触发，`<component :is="FloatingAgentHost" />` 绝不挂载；
+- 编写单测 `appShellOptIn.spec.ts` 证实非合成普通登录状态下零挂载。
+
+### 2.10 R-Z7：正式构建新旧合成身份彻底排除（整改闭环）
+- `devSyntheticAdapter.ts` 中的 `SYNTHETIC_USER`、`SYNTHETIC_DASHBOARD`、`SYNTHETIC_CONTINUE_LESSON` 字面量全部以 `import.meta.env.DEV ? { ... } : { ... }` 条件三元包装；在 `npm run build` 中 `import.meta.env.DEV` 替换为 `false`，静态数据被完全 dead-code 剔除；
+- `LoginView.vue` 将试用入口按钮拆入动态组件 `DevTrialBox.vue`，仅在开发环境按需加载；正式构建中其静态文案（“M1 离线开发试用通道”、“进入合成演示工作台”）彻底从 `LoginView` 产物中排除；
+- `productionBundleBoundary.spec.ts` 强化为缺失产物时真实按需构建（非静默跳过），全面扫描全部 9 项新旧模式标记（包含 `user-syn-m1-demo`、`synthetic-demo@studypilot.local`、试用文案等），实测 `dist/assets/*.js` 全部排除（**SCAN_ALL_PATTERNS_CLEAN: ZERO LEAKS**）。
+
 ## 3. 测试与验证结果
 
 ### 3.1 Python 全量单测与集成测试
 运行：`cd agent-service && ../.venv/bin/python -m pytest tests -q --tb=short`
 结果：**31 passed, 57 warnings in 21.53s**
 - `tests/runtime/test_sessions.py`（11 项）：持久映射、4 实例上限、落盘优先、去重单调、游标续传、过期 410、Stop 阻断、worker 丢失上报、慢客户端队列、并发严格单调、worker 隔离；
-- `tests/api/test_fastapi_basic.py`（9 项）：健康检查、会话创建、身份拦截、SSE 订阅、快照、404、**Stop 死亡 worker 失败关闭（HTTP 502/UPSTREAM_FAILED）**、Stop 后 409、Close 幂等；
+- `tests/api/test_fastapi_basic.py`（11 项）：健康检查、会话创建、身份拦截、SSE 订阅、快照、404、Stop 死亡 worker 失败关闭（HTTP 502/UPSTREAM_FAILED）、Stop 后 409、Close 幂等、**R-Z3 关闭恢复 409 且保持 CLOSED 且 0 存活 worker**、**R-Z4 驱逐会话 resume 409 且存活 worker 严格不超 4**；
 - `tests/integration/test_worker_protocol.py`（6 项）：ready 超时、请求路由、事件分发回调、错误码传播、进程死亡检测、调用超时；
 - `tests/integration/test_control_channel.py`（5 项）：**真实完整 sdk 原版 Harness 进程链路**：多轮工具循环（`roadmap.current.get` → 结果驱动 `roadmap.node.get`）、真实 Stop、跨 worker 重启 messageId 幂等 NO_OP、close 持久终态、启动失败可观察。
 
@@ -125,22 +153,22 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 
 ### 3.3 前端 Vitest 全量测试与类型检查
 运行：`cd web && npm test`
-结果：**43 个测试文件全部通过，452/452 项测试 100% 通过**
-- 包含 8 项 `devSyntheticAdapter.spec.ts`、3 项 `devSyntheticIntegration.spec.ts`、1 项 `productionBundleBoundary.spec.ts`、8 项 `floatingAgentClient.spec.ts`、7 项 `FloatingAgentHost.spec.ts`、7 项 `floatingAgentStore.spec.ts`；
+结果：**44 个测试文件全部通过，455/455 项测试 100% 通过**
+- 包含 8 项 `devSyntheticAdapter.spec.ts`、3 项 `devSyntheticIntegration.spec.ts`、1 项 `productionBundleBoundary.spec.ts`、8 项 `floatingAgentClient.spec.ts`、7 项 `FloatingAgentHost.spec.ts`、8 项 `floatingAgentStore.spec.ts`（含 R-Z5 新建会话不复用测试）、2 项 `appShellOptIn.spec.ts`（R-Z6 显式门禁测试）；
 - 包含全部历史阶段回归（H02 31 路由与 33 Controller 覆盖门禁零退化）。
 - `npm run typecheck` (`vue-tsc --noEmit`)：**0 错误**。
-- `npm run build` (`vite build`)：**268 个模块编译成功，构建零错误**。
+- `npm run build` (`vite build`)：**271 个模块编译成功，构建零错误，产物零泄露（SCAN_ALL_PATTERNS_CLEAN: ZERO LEAKS）**。
 
 ### 3.4 真实浏览器在现有业务页（`/dashboard`）的全链路演示证据
-在本地回环同时运行 uvicorn（8100）与 vite dev（5173），使用内置浏览器实操真实业务页：
+在本地回环同时运行 uvicorn（8100，PID 54286）与 vite dev（5173，PID 55191），使用内置浏览器实操真实业务页：
 1. **登录页入口**：访问 `http://localhost:5173/login`，展示“M1 离线开发试用通道”按钮；
 2. **进入真实业务页**：点击按钮进入 `http://localhost:5173/dashboard`，页面加载现有 `DashboardView.vue` 与 `AppShell.vue`，展示合成学员账号、合成指标卡片（今日任务 1/2，进行中课程 Spring Boot 基础），顶栏展示“离线演示 · 合成数据模式”横幅；检查网络请求确认**零 Java /api/** 真实网络请求；
 3. **在工作台唤起悬浮面板**：点击右下角悬浮球，面板展开，标注离线演示；
 4. **第一问（工具循环）**：点击“我现在进度怎样？”，真实 dsh worker 运行，工具卡片实时展示 `roadmap.current.get`（SUCCEEDED）与 `roadmap.node.get`（SUCCEEDED），回答组织了“必修完成 3/8”“Spring Boot 基础”；
 5. **第二问（时间限制）**：输入“今天只有三十分钟呢？”，调用 `learning.tasks.list`（SUCCEEDED），回答明确指出 30 分钟是用户给出的时间限制，非系统记录；
 6. **第三问（真实 Stop）**：输入“请开始取消演示”，在飞流式展示前缀时点击常驻 Stop 按钮，面板展示“终态：CANCELLED”，如实保留被取消前缀；
-7. **页面刷新会话复用**：刷新 `http://localhost:5173/dashboard`，悬浮面板自动从 `sessionStorage` 恢复会话与完整历史气泡，**未创建新 worker，实例数保持为 1，无 4/4 上限报警**；
-8. **worker 进程死亡与中断恢复**：在后台执行 `kill -9` 终止 worker 进程，后端快照标记 `LOST`；在面板发送“我刚才说的时间限制是多少？”，前端自动触发 `resume`，后端启动新 worker 并调用原 `agents.resume` 恢复持久日志，模型依据历史指代正确回答 30 分钟，工具账本保持 3 条（**零工具重放**）。
+7. **页面刷新会话复用（实测 5 次连续刷新）**：在 `/dashboard` 连续 5 次执行完整页面重载（`iteration: 1..5`），会话 ID 严格保持为 `sess-373efbc92492ce63`，悬浮面板自动从 `sessionStorage` 恢复会话与完整历史气泡，**未新建任何 worker，实例数保持为 1，无 4/4 上限报警**；
+8. **worker 进程死亡与中断恢复**：在后台终止 worker 进程（状态变为 `LOST`），在面板发送“我刚才说的时间限制是多少？”，前端自动触发 `resume`，后端启动新 worker 并调用原 `agents.resume` 恢复持久日志，模型依据历史指代正确回答 30 分钟，工具账本保持 3 条（**零工具重放**）。
 
 ## 4. 未通过项与真实边界说明（如实）
 

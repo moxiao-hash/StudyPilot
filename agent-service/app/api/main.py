@@ -247,31 +247,41 @@ def create_app(
     async def resume_session(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        owner = str((body.get("requester") or {}).get("owner") or "anonymous")
+        owner = str((body.get("requester") or {}).get("owner") or (body.get("identity") or {}).get("subjectRef") or "anonymous")
+        _reap_closed_or_dead_workers()
         try:
             rec = manager.open_for_resume(sid, owner=owner)
-        except (NotFound, UpstreamFailed) as exc:
+        except (NotFound, UpstreamFailed, Conflict) as exc:
             return _err_response(rid, exc)
-        pre_status = rec.status
+        spawned_here = False
         with workers_lock:
             worker = workers.get(sid)
         try:
             if worker is None or not worker.is_alive():
                 worker = _start_worker(rec)
+                spawned_here = True
                 with workers_lock:
                     workers[sid] = worker
             result = worker.call("resume", {"sessionId": sid, "configVersion": rec.config_version})
         except WorkerOpError as exc:
+            if spawned_here and worker is not None:
+                with workers_lock:
+                    workers.pop(sid, None)
+                try: worker.kill()
+                except Exception: pass
             mapped = _worker_op_error(exc)
             if isinstance(mapped, Conflict):
-                # 控制插件的持久终态拒绝（如 durable SESSION_CLOSED）：恢复本地镜像状态
-                if pre_status == "CLOSED":
-                    manager.close(sid)
+                manager.close(sid)
                 return _err_response(rid, mapped)
             if isinstance(mapped, NotFound):
                 return _err_response(rid, mapped)
             return _err_response(rid, exc)
-        except (UpstreamFailed, NotFound) as exc:
+        except (UpstreamFailed, Conflict, NotFound) as exc:
+            if spawned_here and worker is not None:
+                with workers_lock:
+                    workers.pop(sid, None)
+                try: worker.kill()
+                except Exception: pass
             manager.record_worker_lost(sid, detail=str(exc))
             return _err_response(rid, exc)
         manager.mark_worker_started(sid, worker.pid or 0, worker.ready_info)

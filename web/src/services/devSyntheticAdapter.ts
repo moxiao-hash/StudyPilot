@@ -14,54 +14,94 @@ import type { Lesson } from '@/types/course'
 
 export const DEV_TRIAL_SESSION_KEY = 'studypilot.devSyntheticTrial'
 
-export const SYNTHETIC_USER: User = {
-  id: 'user-syn-m1-demo',
-  email: 'synthetic-demo@studypilot.local',
-  displayName: '离线试用学员',
-  createdAt: '2026-10-23T00:00:00Z',
-}
+export const SYNTHETIC_USER: User = import.meta.env.DEV
+  ? {
+      id: 'user-syn-m1-demo',
+      email: 'synthetic-demo@studypilot.local',
+      displayName: '离线试用学员',
+      createdAt: '2026-10-23T00:00:00Z',
+    }
+  : {
+      id: '',
+      email: '',
+      displayName: '',
+      createdAt: null,
+    }
 
-export const SYNTHETIC_DASHBOARD: Dashboard = {
-  activeGoalCount: 1,
-  todayTaskCount: 2,
-  completedTodayTaskCount: 1,
-  pendingMaterialCount: 0,
-  lowMasteryCount: 1,
-  unreadNotificationCount: 0,
-}
+export const SYNTHETIC_DASHBOARD: Dashboard = import.meta.env.DEV
+  ? {
+      activeGoalCount: 1,
+      todayTaskCount: 2,
+      completedTodayTaskCount: 1,
+      pendingMaterialCount: 0,
+      lowMasteryCount: 1,
+      unreadNotificationCount: 0,
+    }
+  : {
+      activeGoalCount: 0,
+      todayTaskCount: 0,
+      completedTodayTaskCount: 0,
+      pendingMaterialCount: 0,
+      lowMasteryCount: 0,
+      unreadNotificationCount: 0,
+    }
 
-export const SYNTHETIC_CONTINUE_LESSON: Lesson = {
-  id: 'lesson-syn-01',
-  moduleId: 'module-syn-01',
-  slug: 'spring-boot-basics',
-  order: 1,
-  title: 'Spring Boot 基础与自动配置',
-  summary: '掌握 Spring Boot 自动配置原理、依赖注入与 REST 接口分层规范。',
-  estimatedMinutes: 30,
-  content: {
-    blocks: [
-      {
-        key: 'blk-01',
-        type: 'OBJECTIVES',
-        title: '课时目标',
-        markdown: '这是 M1 离线合成演示课时。',
+export const SYNTHETIC_CONTINUE_LESSON: Lesson = import.meta.env.DEV
+  ? {
+      id: 'lesson-syn-01',
+      moduleId: 'module-syn-01',
+      slug: 'spring-boot-basics',
+      order: 1,
+      title: 'Spring Boot 基础与自动配置',
+      summary: '掌握 Spring Boot 自动配置原理、依赖注入与 REST 接口分层规范。',
+      estimatedMinutes: 30,
+      content: {
+        blocks: [
+          {
+            key: 'blk-01',
+            type: 'OBJECTIVES',
+            title: '课时目标',
+            markdown: '这是 M1 离线合成演示课时。',
+          },
+        ],
       },
-    ],
-  },
-  published: true,
-  sources: [],
-  progress: {
-    status: 'IN_PROGRESS',
-    videoCompleted: false,
-    readingCompleted: true,
-    practiceCompleted: false,
-    checkpointPassed: false,
-    quizPassed: false,
-    lastSectionKey: null,
-    startedAt: '2026-10-23T08:00:00Z',
-    completedAt: null,
-  },
-}
+      published: true,
+      sources: [],
+      progress: {
+        status: 'IN_PROGRESS',
+        videoCompleted: false,
+        readingCompleted: true,
+        practiceCompleted: false,
+        checkpointPassed: false,
+        quizPassed: false,
+        lastSectionKey: null,
+        startedAt: '2026-10-23T08:00:00Z',
+        completedAt: null,
+      },
+    }
+  : {
+      id: '',
+      moduleId: '',
+      slug: '',
+      order: 0,
+      title: '',
+      summary: '',
+      estimatedMinutes: 0,
+      content: { blocks: [] },
+      published: false,
+      sources: [],
+      progress: {
+        status: 'NOT_STARTED',
+        videoCompleted: false,
+        readingCompleted: false,
+        practiceCompleted: false,
+        checkpointPassed: false,
+        quizPassed: false,
+        lastSectionKey: null,
+        startedAt: null,
+        completedAt: null,
+      },
+    }
 
 export function isDevEnvironment(): boolean {
   return import.meta.env.DEV === true

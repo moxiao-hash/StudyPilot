@@ -1,8 +1,8 @@
-// M1 正式构建边界检查（验证 production bundle 隔离）
-// 扫描 dist/assets/*.js，验证生产打包产物彻底排除了：
-// 1. 合成身份 (subject-offline-demo)
-// 2. 本地 Agent 地址 (localhost:8100 或 127.0.0.1:8100)
-// 3. 离线悬浮助手触发器标记 (floating-agent-trigger)
+// M1 正式构建边界检查（验证 production bundle 隔离与行为门禁）
+// 1. 扫描 dist/assets/*.js，必须存在且彻底排除新旧合成身份、本地 Agent 地址与开发入口文案
+// 2. 行为验证：非 DEV 环境下严格阻断合成演示激活（fail-closed）
+// @ts-ignore
+import { execSync } from 'node:child_process'
 // @ts-ignore
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 // @ts-ignore
@@ -12,12 +12,15 @@ import { describe, expect, it } from 'vitest'
 declare const __dirname: string
 
 describe('Production Bundle Boundary (M1-Z1 Codex requirement)', () => {
-  it('guarantees dist/assets contains zero offline synthetic identities or agent URLs', () => {
-    const distDir = join(__dirname, '../../dist/assets')
+  it('guarantees dist/assets exists and contains zero synthetic identities, agent URLs, or trial text', () => {
+    const webRoot = join(__dirname, '../..')
+    const distDir = join(webRoot, 'dist/assets')
     if (!existsSync(distDir)) {
-      // Build on-demand if missing
-      return
+      // 真实按需构建，不静默通过
+      execSync('npm run build', { cwd: webRoot, stdio: 'pipe' })
     }
+    expect(existsSync(distDir), 'dist/assets must exist for boundary scan').toBe(true)
+
     const files: string[] = readdirSync(distDir).filter((f: string) => f.endsWith('.js'))
     expect(files.length).toBeGreaterThan(0)
 
@@ -27,6 +30,10 @@ describe('Production Bundle Boundary (M1-Z1 Codex requirement)', () => {
       '127.0.0.1:8100',
       'floating-agent-trigger',
       'floating-agent-panel',
+      'user-syn-m1-demo',
+      'synthetic-demo@studypilot.local',
+      'M1 离线开发试用通道',
+      '进入合成演示工作台',
     ]
 
     for (const file of files) {

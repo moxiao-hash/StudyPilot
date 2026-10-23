@@ -202,14 +202,20 @@ class SessionManager:
     def open_for_resume(self, sid: str, owner: str) -> SessionRecord:
         """重启恢复：原 session ID resume，不重发旧 prompt。
 
-        worker 进程死亡（LOST）是 resume 的核心场景：持久日志在 session 的
-        runtime 目录中存活，新 worker 可原 resume 接续。CLOSED 交由控制插件的
-        持久终态拒绝（Conflict），管理面镜像该结果。
+        CLOSED 是持久终态（H01 契约 SESSION_CLOSED 后不可恢复），立即拒绝，不改变状态；
+        worker 进程死亡（LOST）是 resume 的核心场景。
         """
         rec = self._require(sid)
         if rec.owner != owner:
             raise NotFound(f"unknown session {sid}")
         with self._lock:
+            if rec.status == "CLOSED":
+                raise Conflict(f"session {sid} ended with a durable SESSION_CLOSED; resume is forbidden after the terminal state")
+            active = self._count_active_workers()
+            if active + 1 > self.worker_limit:
+                reclaimed = self._reclaim_oldest_ready(grace_seconds=10)
+                if not reclaimed:
+                    raise Conflict(f"worker instance limit reached: {active}/{self.worker_limit}")
             rec.status = "READY"
             rec.stopped = False
             rec.worker_pid = None

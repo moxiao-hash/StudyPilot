@@ -83,4 +83,43 @@ describe('floatingAgentStore (M1 offline)', () => {
     expect(store.lastSequence).toBe(0)
     expect(store.seenEventIds.size).toBe(0)
   })
+
+  it('restartSession creates a new session ID and does not reuse old ID even if close is delayed (R-Z5)', async () => {
+    const store = useFloatingAgentStore()
+    sessionStorage.setItem('studypilot.m1.floatingSessionId', 'sess-existing-synthetic')
+    store.sessionId = 'sess-existing-synthetic'
+
+    let createCalls = 0
+    let closedId: string | null = null
+
+    const origFetch = globalThis.fetch
+    globalThis.fetch = ((async (url: unknown, init?: RequestInit) => {
+      const u = String(url)
+      if (u.includes('/close')) {
+        closedId = 'sess-existing-synthetic'
+        return new Response(JSON.stringify({ status: 'ACCEPTED' }), { status: 200 })
+      }
+      if (u.includes('/sessions') && init?.method === 'POST') {
+        createCalls += 1
+        return new Response(
+          JSON.stringify({
+            status: 'ACCEPTED',
+            session: { sessionId: 'sess-new-synthetic-02', configVersion: 'cfg-01' },
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response('{}', { status: 200 })
+    }) as unknown) as typeof fetch
+
+    try {
+      await store.restartSession('http://synthetic-api')
+      expect(closedId).toBe('sess-existing-synthetic')
+      expect(createCalls).toBe(1)
+      expect(store.sessionId).toBe('sess-new-synthetic-02')
+      expect(sessionStorage.getItem('studypilot.m1.floatingSessionId')).toBe('sess-new-synthetic-02')
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
 })

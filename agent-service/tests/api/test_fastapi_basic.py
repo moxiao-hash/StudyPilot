@@ -163,3 +163,55 @@ def test_close_session_idempotent(client):
     assert r1.status_code == 200 and r1.json()["status"] == "ACCEPTED"
     r2 = client.post(f"/agent/v1/sessions/{sid}/close", json={"identity": identity()})
     assert r2.status_code == 200 and r2.json()["status"] == "NO_OP"
+
+
+def test_resume_on_closed_session_rejected_and_preserves_closed_state(client):
+    # R-Z3: close 后 resume 必须报 409 CONFLICT，且状态必须严格保持 CLOSED，绝不得被写成 READY，且不得留下存活 worker
+    out = _create(client)
+    sid = out["session"]["sessionId"]
+    r_close = client.post(f"/agent/v1/sessions/{sid}/close", json={"identity": identity()})
+    assert r_close.status_code == 200
+    snap_before = client.get(f"/agent/v1/sessions/{sid}/snapshot").json()
+    assert snap_before["status"] == "CLOSED"
+
+    r_resume = client.post(
+        f"/agent/v1/sessions/{sid}/resume",
+        json={"requester": {"owner": "u1"}, "identity": identity()},
+    )
+    assert r_resume.status_code == 409
+    assert r_resume.json()["error"]["code"] == "CONFLICT"
+
+    # 快照必须严格保持 CLOSED，不得变成 READY
+    snap_after = client.get(f"/agent/v1/sessions/{sid}/snapshot").json()
+    assert snap_after["status"] == "CLOSED"
+
+    # 存活 worker 必须为 0，不得留下孤儿 worker 进程
+    workers = client.app.state.workers
+    live_workers = [w for w in workers.values() if w.is_alive()]
+    assert len(live_workers) == 0
+
+
+def test_resume_on_evicted_session_cannot_exceed_cap(client):
+    # R-Z4: 实例达到上限后，被驱逐标为 CLOSED 的会话如果尝试 resume，必须被拒绝或受统一配额限制，存活 worker 绝不得超过 4
+    sids = []
+    for i in range(4):
+        sids.append(_create(client, owner=f"user-{i}")["session"]["sessionId"])
+
+    mgr = client.app.state.manager
+    # 驱逐最老的一个 READY 会话
+    evicted_sid = mgr._reclaim_oldest_ready(grace_seconds=0)
+    assert evicted_sid is not None
+    assert mgr.get(evicted_sid).status == "CLOSED"
+
+    # 尝试 resume 被驱逐的已 CLOSED 会话 -> 必须 409 拒绝，不得复活增加第 5 个 worker
+    evicted_owner = mgr.get(evicted_sid).owner
+    r_res = client.post(
+        f"/agent/v1/sessions/{evicted_sid}/resume",
+        json={"requester": {"owner": evicted_owner}, "identity": identity()},
+    )
+    assert r_res.status_code == 409
+
+    workers = client.app.state.workers
+    live_workers = [w for w in workers.values() if w.is_alive()]
+    assert len(live_workers) <= 4
+

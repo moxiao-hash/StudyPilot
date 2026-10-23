@@ -296,17 +296,46 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     }
   }
 
-  /** 新建会话：关闭旧流与旧会话，重置状态。 */
+  /** 新建会话：彻底清理旧存储与流，等待旧会话关闭，显式调用 apiCreate 创建新 ID。 */
   async function restartSession(baseUrl = defaultBaseUrl()): Promise<void> {
     const old = sessionId.value
     eventStream?.close()
     eventStream = null
-    if (old !== null) { void apiClose(baseUrl, old).catch(() => {}) }
+    try {
+      sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
     sessionId.value = null
     newTurn()
     messages.value.splice(0, messages.value.length)
     streamFatal.value = false
-    await initSession(baseUrl)
+
+    // R-Z5: 显式等待旧会话关闭，防止并发复用正在关闭中的旧 ID
+    if (old !== null) {
+      try {
+        await apiClose(baseUrl, old)
+      } catch {
+        // 关闭失败不阻断后续新建
+      }
+    }
+
+    // 显式创建全新会话（调用 apiCreate，绝不调用可能从缓存复用旧 ID 的 initSession）
+    connState.value = 'connecting'
+    try {
+      const out = await apiCreate(baseUrl)
+      sessionId.value = out.sessionId
+      try {
+        sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
+      } catch {
+        // ignore
+      }
+      lastError.value = null
+      ensureStream(baseUrl)
+    } catch (e) {
+      connState.value = 'disconnected'
+      lastError.value = e instanceof Error ? e.message : String(e)
+    }
   }
 
   /** 组件卸载时释放事件流。 */
