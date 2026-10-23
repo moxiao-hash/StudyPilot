@@ -162,6 +162,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const messages = ref<ChatMessage[]>([])
   let eventStream: EventStreamHandle | null = null
   let sendInFlight = false
+  let sessionGen = 0
 
   function ensureStream(baseUrl: string): void {
     if (eventStream !== null || sessionId.value === null) return
@@ -304,9 +305,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       return restartPromise
     }
     restarting.value = true
+    const myGen = ++sessionGen
     restartPromise = (async () => {
       try {
-        const old = sessionId.value
+        const old = sessionId.value ?? (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY) : null)
         eventStream?.close()
         eventStream = null
         try {
@@ -319,26 +321,38 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         messages.value.splice(0, messages.value.length)
         streamFatal.value = false
 
-        // R-Z5: 显式等待旧会话关闭，防止并发复用正在关闭中的旧 ID
+        let closeError: string | null = null
+        // R-Z5: 显式等待旧会话关闭
         if (old !== null) {
           try {
             await apiClose(baseUrl, old)
-          } catch {
-            // 关闭失败不阻断后续新建
+          } catch (err) {
+            closeError = err instanceof Error ? err.message : String(err)
+            lastError.value = closeError
           }
+        }
+
+        // R-Z8: 如果在等待关闭期间触发了 closeAndReset() / 退出演示，放弃新建
+        if (myGen !== sessionGen) {
+          return
         }
 
         // 显式创建全新会话（调用 apiCreate，绝不调用可能从缓存复用旧 ID 的 initSession）
         connState.value = 'connecting'
         try {
           const out = await apiCreate(baseUrl)
+          if (myGen !== sessionGen) return
           sessionId.value = out.sessionId
           try {
             sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
           } catch {
             // ignore
           }
-          lastError.value = null
+          if (closeError) {
+            lastError.value = `Close error: ${closeError}`
+          } else {
+            lastError.value = null
+          }
           ensureStream(baseUrl)
         } catch (e) {
           connState.value = 'disconnected'
@@ -354,7 +368,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   /** 演示退出或登出：彻底清理本模式会话、SSE、ID 与游标。 */
   async function closeAndReset(baseUrl = defaultBaseUrl()): Promise<void> {
-    const old = sessionId.value
+    sessionGen++
+    const old = sessionId.value ?? (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY) : null)
     eventStream?.close()
     eventStream = null
     sessionId.value = null

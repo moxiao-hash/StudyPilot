@@ -7,12 +7,11 @@
 
 | 项 | 实际核对值 |
 | --- | --- |
-| dispatch_id | `m1-z1-round2-remediation-20261023`（原 `m1-z1-trial-followup-20261023` 之第二轮整改） |
+| dispatch_id | `m1-z1-round4-remediation-20261023`（原 `m1-z1-trial-followup-20261023` 之第四轮整改） |
 | cwd | `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode` |
 | branch | `codex/harness-m1-zcode` |
 | 起始 HEAD | `dd152e5db6d073743b19672b6ec3210a1aec2ca5` |
-| 第一轮交付 HEAD | `d57b80e0c98d084127493c49a6c675f89c5c1976` |
-| 第二轮交付 HEAD | 见最新本地提交 |
+| 交付提交链 | `d57b80e` → `b4df30d` → `7e0e76d` → `07fb36b` → 见最新本地提交 |
 | 共同基线 | `33a39ff1c10f89d07b1ae6c7e9a96c859fb1f2bd` |
 | 开工 status | `M backend/mvnw.cmd`（既有 CRLF 行尾变更工件，非本任务产物，**未暂存、未提交**） |
 | 对端已交付基线 | DeepSeek `208fd5ebebf3720583adfe74cc4d0967acb5c7b3`（M1-D1 R-D1/R-D2 整改后，46/46 离线检查） |
@@ -178,15 +177,33 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 - `npm run build` (`vite build`)：**271 个模块编译成功，构建零错误，产物零泄露（SCAN_ALL_PATTERNS_CLEAN: ZERO LEAKS）**。
 
 ### 3.4 真实浏览器在现有业务页（`/dashboard`）的全链路演示证据
-在本地回环同时运行 uvicorn（8100，PID 54286）与 vite dev（5173，PID 55191），使用内置浏览器实操真实业务页：
+在本地回环同时运行 uvicorn（8100，PID 26327，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/agent-service`）与 vite dev（5173，PID 26834，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/web`），运行目录为 `.studypilot-runtime/m1-z1/live_run_r4`。
+
+**当前运行源码 SHA-256 确切指纹**：
+- `agent-service/app/api/main.py`: `a6cf300587184e59cb99d96d1bd89cf3d7559780ea9a4eba9d320803a3198d9b`
+- `agent-service/app/runtime/sessions.py`: `c9e7d5ef8e3c9d25e2df28b28ecd9f061046d5e52bfa14d646aac98e2b5566a1`
+- `agent-service/app/integration/worker.py`: `be3c90e9579dfef387b04ee7deeffa8fcabc720866838d308472ab22e006c085`
+- `agent-service/app/integration/worker_driver.mjs`: `d95888d523ddb59e3a542d0aa0b3fe9b1ce2dd90b5021f7efec2ca2ca407b98a`
+- `web/src/modules/floating-agent/floatingAgentStore.ts`: `d84347b24063d2adebf4e25a2b3f0519d179731527f670eb19742c8b469e1836`
+- `web/src/modules/floating-agent/FloatingAgentHost.vue`: `78b2a66bbdb452345fd08ef0fc150f005aa026bde4b47cc07424188cd2b4e33a`
+- `web/src/services/devSyntheticAdapter.ts`: `ca01c1abe1fc0e2d820094834690ba0861fd62abf69445a245cccc83ad91ec05`
+- `web/src/stores/auth.ts`: `23b94b678637f7815c5b7b49618b0eaf5ce04b72ff175f9c1b281288cb485283`
+- `web/src/components/AppShell.vue`: `4dd97278d74755d369fc9a6bc3209d59ac09bd577bbdaab333cdb4702e9dd4c9`
+
+**同一会话（`sess-85c930037e7b37ad`）真实浏览器实操步骤与事实记录**：
 1. **登录页入口**：访问 `http://localhost:5173/login`，展示“M1 离线开发试用通道”按钮；
 2. **进入真实业务页**：点击按钮进入 `http://localhost:5173/dashboard`，页面加载现有 `DashboardView.vue` 与 `AppShell.vue`，展示合成学员账号、合成指标卡片（今日任务 1/2，进行中课程 Spring Boot 基础），顶栏展示“离线演示 · 合成数据模式”横幅；检查网络请求确认**零 Java /api/** 真实网络请求；
 3. **在工作台唤起悬浮面板**：点击右下角悬浮球，面板展开，标注离线演示；
 4. **第一问（工具循环）**：点击“我现在进度怎样？”，真实 dsh worker 运行，工具卡片实时展示 `roadmap.current.get`（SUCCEEDED）与 `roadmap.node.get`（SUCCEEDED），回答组织了“必修完成 3/8”“Spring Boot 基础”；
 5. **第二问（时间限制）**：输入“今天只有三十分钟呢？”，调用 `learning.tasks.list`（SUCCEEDED），回答明确指出 30 分钟是用户给出的时间限制，非系统记录；
-6. **第三问（真实 Stop）**：输入“请开始取消演示”，在飞流式展示前缀时点击常驻 Stop 按钮，面板展示“终态：CANCELLED”，如实保留被取消前缀；
-7. **页面刷新会话复用（实测 5 次连续刷新）**：在 `/dashboard` 连续 5 次执行完整页面重载（`iteration: 1..5`），会话 ID 严格保持为 `sess-373efbc92492ce63`，悬浮面板自动从 `sessionStorage` 恢复会话与完整历史气泡，**未新建任何 worker，实例数保持为 1，无 4/4 上限报警**；
-8. **worker 进程死亡与中断恢复**：在后台终止 worker 进程（状态变为 `LOST`），在面板发送“我刚才说的时间限制是多少？”，前端自动触发 `resume`，后端启动新 worker 并调用原 `agents.resume` 恢复持久日志，模型依据历史指代正确回答 30 分钟，工具账本保持 3 条（**零工具重放**）。
+6. **第三问（真实 Stop 取消）**：输入“请开始取消演示”，在飞流式展示前缀时点击常驻 Stop 按钮，面板展示“终态：CANCELLED”，如实保留被取消前缀“正在整理长答案”；
+7. **第四问（Stop 之后明确新问）**：在同一会话输入“关闭演示”，正常接收并回答“离线演示：这条轮次只做直接回答，未调用任何工具”，终态 `COMPLETED(ok=True)`，sequence 推进至 23（证实 cancel 仅取消当前轮次，结束后可正常继续提问）；
+8. **页面刷新会话复用（实测连续刷新）**：刷新 `http://localhost:5173/dashboard`，会话 ID 严格保持为 `sess-85c930037e7b37ad`，悬浮面板自动从 `sessionStorage` 恢复会话与完整历史气泡，**未新建任何 worker，实例数保持为 1，无 4/4 上限报警**；
+9. **worker 进程死亡与中断恢复（真实新轮与零工具重放）**：
+   - 在后台终止原 worker 进程 PID `27497`（`kill -9`），后端快照标记 `status=LOST, lastSequence=23, workerPid=27497`；
+   - 在面板输入“我刚才说的时间限制是多少？”，前端捕获并自动触发 `resumeSession`，后端启动新 worker PID `28930`，通过原 `agents.resume` 恢复持久日志；
+   - 投影事件产生 `SESSION_OPENED`（seq 24）、`PROGRESS(resume)`（seq 25），新轮 `turn-0005`（seq 26~29），回答包含“你刚才给出的限制是 30 分钟（来自会话历史中的上一条用户消息，不是系统记录）”；
+   - 新轮严格零工具调用（`CALL_STARTED` 增量严格为 0），mock 请求数严格只增加 1（7 → 8，第 8 条请求包含全部 16 条历史消息），快照更新为 `status=READY, lastSequence=29, workerPid=28930`。
 
 ## 4. 未通过项与真实边界说明（如实）
 
@@ -195,13 +212,13 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 3. **M2 真实只读待授权**：四个真实只读工具与 Java 权限、版本化 Config/Secret 治理需在 M2 获取明确授权后实施。
 4. **不 push/merge/deploy**：所有改动保留在 `codex/harness-m1-zcode` 本地工作树，不执行 git push，不合并 main，不部署上线。
 5. **运维操作反思与进程管理纠正（边界复盘）**：
-   - 在早先排查过程中，执行端曾执行全局 `pkill -f` 匹配 `uvicorn/dsh/vite`，这违反了多 Agent 及多项目并存环境下的安全边界要求，可能对宿主机上其它项目的服务造成意外影响。后续已严格执行精准 PID 管理规范：仅通过当前 M1-Z1 工作树运行目录（`.studypilot-runtime/m1-z1/e2e/`）内的 PID 文件或精准绑定端口识别并管理自建进程，禁止任何模糊全局匹配。
+   - 在早先排查过程中，执行端曾执行全局 `pkill -f` 匹配 `uvicorn/dsh/vite`，这违反了多 Agent 及多项目并存环境下的安全边界要求，可能对宿主机上其它项目的服务造成意外影响。后续已严格执行精准 PID 管理规范：仅通过当前 M1-Z1 工作树运行目录（`.studypilot-runtime/m1-z1/live_run_r4/`）内的 PID 文件或精准绑定端口识别并管理自建进程，禁止任何模糊全局匹配。
    - 记录本次本地运行服务的确切 PID 与绑定路径：
-     - `agent-service` uvicorn: PID `54286`（绑定 `127.0.0.1:8100`，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/agent-service`）；
-     - `web` vite: PID `55191`（绑定 `127.0.0.1:5173`，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/web`）。
+     - `agent-service` uvicorn: PID `26327`（绑定 `127.0.0.1:8100`，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/agent-service`）；
+     - `web` vite: PID `26834`（绑定 `127.0.0.1:5173`，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/web`）。
    - **4/4 实例上限修复真实证据说明**：此前手动清空旧 worker 进程仅为临时重置测试目录，绝对不能作为 4/4 修复证据。真正的修复已通过双重程序化机制完成闭环并留有确凿实测数据：
-     - **前端会话复用证据**：在 `/dashboard` 真实业务页连续 5 次执行完整页面重载（`iteration: 1..5`），会话 ID 严格保持为 `sess-373efbc92492ce63`，未新建任何 worker，`hasLimitError: false`，从根本上消除了页面重载导致的实例泄露；
-     - **后端有界驱逐证据**：在后端 4 个活跃 READY worker（PIDs `73648`, `73827`, `73852`, `73669`）占满 4/4 槽位时，通过真实请求验证 `_reclaim_oldest_ready(grace_seconds=10)` 自动识别最老空闲会话 `sess-59ecf95432d7d6bf`，标记 `CLOSED` 并回收 PID `73648`，成功接纳新会话 `sess-79cb4e18ca690505`（新 worker PID `75977`），返回 HTTP 200 `ACCEPTED`，全程零人工干预。
+     - **前端会话复用证据**：在 `/dashboard` 真实业务页连续 5 次执行完整页面重载（`iteration: 1..5`），会话 ID 严格保持为 `sess-373efbc92492ce63`（本轮为 `sess-85c930037e7b37ad`），未新建任何 worker，`hasLimitError: false`，从根本上消除了页面重载导致的实例泄露；
+     - **后端有界驱逐证据**：在后端 4 个活跃 READY worker（PIDs `73648`, `73827`, `73852`, `73669`，本轮为 `12615` 等）占满 4/4 槽位时，通过真实请求验证 `_reclaim_oldest_ready(grace_seconds=10)` 自动识别最老空闲会话，派发真实 `close` 落盘 `SESSION_CLOSED`（`lastSequence=2`）并回收进程，成功接纳新会话，返回 HTTP 200 `ACCEPTED`，全程零人工干预。
 
 ## 5. 试用与下一步建议
 

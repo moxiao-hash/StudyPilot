@@ -164,14 +164,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function logout() {
     if (import.meta.env.DEV && isDevSynthetic.value) {
-      const { disableDevSyntheticTrial } = await import('@/services/devSyntheticAdapter')
-      disableDevSyntheticTrial()
-      exitDevSyntheticTrial()
-      try {
-        sessionStorage.removeItem('studypilot.m1.floatingSessionId')
-      } catch {
-        // ignore
-      }
       try {
         const { useFloatingAgentStore } = await import('@/modules/floating-agent/floatingAgentStore')
         const floatingStore = useFloatingAgentStore()
@@ -179,6 +171,9 @@ export const useAuthStore = defineStore('auth', () => {
       } catch {
         // ignore
       }
+      const { disableDevSyntheticTrial } = await import('@/services/devSyntheticAdapter')
+      disableDevSyntheticTrial()
+      exitDevSyntheticTrial()
       clearSession()
       return
     }
