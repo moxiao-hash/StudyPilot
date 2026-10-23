@@ -102,6 +102,42 @@ class SessionManager:
             self._write_state(rec)
             return rec
 
+    def _reclaim_oldest_ready(self, grace_seconds: float = 10.0, now: float | None = None) -> str | None:
+        """当达到 worker 实例上限时，有界回收最老的一个 READY 会话（关闭释放槽位）。"""
+        t = now if now is not None else time.time()
+        import datetime
+        candidates = []
+        if not self.state_dir.is_dir():
+            return None
+        for child in self.state_dir.iterdir():
+            st_path = child / "state.json"
+            if not st_path.exists():
+                continue
+            try:
+                raw = json.loads(st_path.read_text())
+            except Exception:
+                continue
+            if raw.get("status") == "READY":
+                updated_str = raw.get("updatedAt", raw.get("createdAt"))
+                try:
+                    updated = datetime.datetime.fromisoformat(updated_str.replace("Z", "+00:00")).timestamp()
+                except Exception:
+                    continue
+                if t - updated >= grace_seconds:
+                    candidates.append((updated, raw["sessionId"], st_path, raw))
+        if not candidates:
+            return None
+        candidates.sort(key=lambda x: x[0])
+        _, sid, st_path, raw = candidates[0]
+        with self._lock:
+            raw["status"] = "CLOSED"
+            raw["updatedAt"] = _now_iso()
+            raw["extra"] = {**(raw.get("extra") or {}), "evicted": "worker limit reclaim"}
+            tmp = st_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
+            os.replace(tmp, st_path)
+        return sid
+
     def _count_active_workers(self) -> int:
         n = 0
         if self.state_dir.is_dir():
@@ -166,15 +202,14 @@ class SessionManager:
     def open_for_resume(self, sid: str, owner: str) -> SessionRecord:
         """重启恢复：原 session ID resume，不重发旧 prompt。
 
-        派发卡要求：“重启走原 resume，不重发旧 prompt 或重复工具”。
-        这里只把状态翻回 READY 并保留事件历史和游标。
+        worker 进程死亡（LOST）是 resume 的核心场景：持久日志在 session 的
+        runtime 目录中存活，新 worker 可原 resume 接续。CLOSED 交由控制插件的
+        持久终态拒绝（Conflict），管理面镜像该结果。
         """
         rec = self._require(sid)
         if rec.owner != owner:
             raise NotFound(f"unknown session {sid}")
         with self._lock:
-            if rec.status == "LOST":
-                raise UpstreamFailed(f"cannot resume LOST session {sid}")
             rec.status = "READY"
             rec.stopped = False
             rec.worker_pid = None
@@ -187,11 +222,12 @@ class SessionManager:
         rec = self._require(sid)
         with self._lock:
             if rec.status == "LOST":
-                raise UpstreamFailed(f"session {sid} worker lost; cannot dispatch")
-            if rec.stopped or rec.status in ("CANCELLING", "CLOSED"):
-                raise CancelBlocked(f"session {sid} is stopped; new prompts rejected")
+                raise UpstreamFailed(f"session {sid} worker is not running; call resume to restart it")
+            if rec.status in ("CANCELLING", "CLOSED"):
+                raise CancelBlocked(f"session {sid} cannot accept prompt while {rec.status}")
 
             rec.status = "RUNNING"
+            rec.stopped = False
             rec.updated_at = _now_iso()
             self._write_state(rec)
 
@@ -236,6 +272,7 @@ class SessionManager:
         type_: str,
         payload: dict,
         turn_id: str | None = None,
+        call_id: str | None = None,
         publish: Callable[[dict], None] | None = None,
     ) -> dict | None:
         """事件投影：先 atomic 落盘（同 eventId 去重）再发布。returns 事件或 None（重复）"""
@@ -262,6 +299,7 @@ class SessionManager:
                 "type": type_,
                 "occurredAt": _now_iso(),
                 **({"turnId": turn_id} if turn_id else {}),
+                **({"callId": call_id} if call_id else {}),
             }
             if payload:
                 event["payload"] = payload
@@ -335,7 +373,30 @@ class SessionManager:
             "lastSequence": rec.last_sequence,
             "activeTurnId": rec.active_turn_id,
             "stopped": rec.stopped,
+            "workerPid": rec.worker_pid,
         }
+
+    # ------------------------------------------------------------------ worker
+    def mark_worker_started(self, sid: str, pid: int, worker_meta: dict | None = None) -> None:
+        """真实 worker 进程已启动并被控制插件确认（R-Z1：可观察）。"""
+        rec = self._require(sid)
+        with self._lock:
+            rec.worker_pid = pid
+            if worker_meta:
+                rec.extra["worker"] = worker_meta
+            rec.updated_at = _now_iso()
+            self._write_state(rec)
+
+    def sync_worker_state(self, sid: str, worker_alive: bool) -> SessionRecord:
+        """把 worker 存活事实同步进状态：进程死亡 → LOST（不伪称仍在运行）。"""
+        rec = self._require(sid)
+        with self._lock:
+            if not worker_alive and rec.worker_pid is not None and rec.status in ("READY", "RUNNING", "CANCELLING"):
+                rec.status = "LOST"
+                rec.extra["lostDetail"] = "worker process exited unexpectedly"
+                rec.updated_at = _now_iso()
+                self._write_state(rec)
+        return rec
 
     # ------------------------------------------------------------------ close
     def close(self, sid: str) -> None:
@@ -347,7 +408,8 @@ class SessionManager:
 
     # -------------------------------------------------------------- idle sweep
     def sweep_idle(self, now: float | None = None) -> list[str]:
-        """空闲回收：idle_seconds 未活动的 READY session 关闭释放 worker。"""
+        """空闲回收：READY 且超时的 session 关闭释放 worker；
+        RUNNING/CANCELLING 但 worker 进程已死的 session 标记 LOST。"""
         import datetime
 
         t = now if now is not None else time.time()
@@ -359,16 +421,31 @@ class SessionManager:
             if not st_path.exists():
                 continue
             raw = json.loads(st_path.read_text())
-            if raw.get("status") not in ("READY",):
+            status = raw.get("status")
+            if status in ("CLOSED", "LOST"):
                 continue
-            born = datetime.datetime.fromisoformat(raw["createdAt"].replace("Z", "+00:00")).timestamp()
-            if t - born > self.idle_seconds:
-                raw["status"] = "CLOSED"
-                raw["updatedAt"] = _now_iso()
-                tmp = st_path.with_suffix(".json.tmp")
-                tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-                os.replace(tmp, st_path)
-                closed.append(raw["sessionId"])
+            pid = raw.get("workerPid")
+            if status in ("RUNNING", "CANCELLING") and isinstance(pid, int) and pid > 0:
+                try:
+                    os.kill(pid, 0)
+                except OSError:
+                    raw["status"] = "LOST"
+                    raw["extra"] = {**(raw.get("extra") or {}), "lostDetail": "sweep: worker pid not alive"}
+                    raw["updatedAt"] = _now_iso()
+                    tmp = st_path.with_suffix(".json.tmp")
+                    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
+                    os.replace(tmp, st_path)
+                    closed.append(raw["sessionId"])
+                    continue
+            if status == "READY":
+                born = datetime.datetime.fromisoformat(raw["createdAt"].replace("Z", "+00:00")).timestamp()
+                if t - born > self.idle_seconds:
+                    raw["status"] = "CLOSED"
+                    raw["updatedAt"] = _now_iso()
+                    tmp = st_path.with_suffix(".json.tmp")
+                    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
+                    os.replace(tmp, st_path)
+                    closed.append(raw["sessionId"])
         return closed
 
 

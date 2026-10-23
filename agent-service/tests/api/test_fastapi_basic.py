@@ -22,9 +22,19 @@ def state_dir(tmp_path: Path) -> Path:
 @pytest.fixture()
 def client(state_dir):
     from app.api.main import create_app
+    from tests.fakes import FakeControlWorker
 
-    app = create_app(state_dir=state_dir)
-    return TestClient(app)
+    made: list[FakeControlWorker] = []
+
+    def factory(sid: str) -> FakeControlWorker:
+        w = FakeControlWorker(sid)
+        made.append(w)
+        return w
+
+    app = create_app(state_dir=state_dir, worker_factory=factory)
+    app.state.fake_workers = made
+    with TestClient(app) as c:
+        yield c
 
 
 def identity(subject: str = "subject-11111111") -> dict:
@@ -109,6 +119,20 @@ def test_snapshot_endpoint_returns_resume_state(client):
 def test_snapshot_for_unknown_session_404(client):
     r = client.get("/agent/v1/sessions/sess-unknown0000/snapshot")
     assert r.status_code == 404
+
+
+def test_stop_when_worker_dead_fails_closed(client):
+    out = _create(client)
+    sid = out["session"]["sessionId"]
+    # 模拟 worker 进程死亡
+    w = client.app.state.workers[sid]
+    w.kill()
+    r = client.post(
+        f"/agent/v1/sessions/{sid}/stop",
+        json={"reason": "user", "identity": identity()},
+    )
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "UPSTREAM_FAILED"
 
 
 def test_prompt_after_stop_rejected_via_http(client):

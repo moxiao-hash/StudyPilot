@@ -66,7 +66,7 @@
         </div>
       </aside>
 
-      <!-- 状态胶囊：断线重连 / 工作中 / Stop -->
+      <!-- 状态胶囊：断线重连 / 工作中 / Stop / 真实故障 -->
       <div class="status-strip">
         <span
           v-if="store.connState === 'disconnected'"
@@ -82,6 +82,13 @@
           连接中...
         </span>
         <span
+          v-if="store.streamFatal"
+          data-testid="stream-fatal-badge"
+          class="badge badge-warn"
+        >
+          事件流连接失败，请检查 Agent 服务
+        </span>
+        <span
           v-if="store.working"
           data-testid="working-indicator"
           class="badge badge-working"
@@ -94,9 +101,36 @@
           data-testid="stop-turn-btn"
           class="btn-stop"
           aria-label="停止生成"
-          @click="store.stop"
+          @click="store.requestStop()"
         >
           ⏹ 停止 (Stop)
+        </button>
+        <span
+          v-if="store.endReason && store.endReason !== 'COMPLETED'"
+          data-testid="end-reason-badge"
+          class="badge badge-warn"
+        >
+          终态：{{ store.endReason }}
+        </span>
+        <span
+          v-else-if="store.endReason === 'COMPLETED'"
+          data-testid="end-reason-badge"
+          class="badge badge-info"
+        >
+          已完成
+        </span>
+      </div>
+
+      <!-- 真实网络/服务错误（不阻断原业务页，只在本面板显示） -->
+      <div v-if="store.lastError" data-testid="agent-error-banner" class="error-banner">
+        <span>⚠ {{ store.lastError }}</span>
+        <button
+          v-if="store.lastError.includes('4/4') || store.lastError.includes('limit reached')"
+          data-testid="reclaim-and-retry-btn"
+          class="btn-error-action"
+          @click="store.restartSession()"
+        >
+          重置并清理会话
         </button>
       </div>
 
@@ -118,14 +152,14 @@
             >
               {{ call.status }}
             </span>
-            <span v-if="call.summary" class="tool-summary">{{ call.summary }}</span>
+            <span v-if="call.summary" class="tool-summary">{{ formatSummary(call.summary) }}</span>
           </li>
         </ul>
       </div>
 
       <!-- 消息气泡区 -->
       <div class="panel-body">
-        <div v-if="messages.length === 0 && !store.activeTurn" class="empty-hint">
+        <div v-if="store.messages.length === 0 && !store.activeTurn" class="empty-hint">
           <p>在任意业务页面向 Agent 提问：</p>
           <div class="quick-starters">
             <button
@@ -140,7 +174,7 @@
           </div>
         </div>
 
-        <div v-for="(msg, idx) in messages" :key="idx" class="message-bubble" :class="`msg-${msg.role}`">
+        <div v-for="(msg, idx) in store.messages" :key="idx" class="message-bubble" :class="`msg-${msg.role}`">
           <div class="msg-header">
             <span class="msg-role">{{ msg.role === 'user' ? '你' : 'StudyPilot Agent' }}</span>
           </div>
@@ -166,6 +200,7 @@
             placeholder="输入关于学习进度、路线的问题..."
             :disabled="store.working"
             aria-label="输入消息"
+            @keydown.enter.prevent="onFormSubmit"
           />
           <button
             class="btn-send"
@@ -182,47 +217,48 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
-
-interface ChatMessage {
-  role: 'user' | 'assistant'
-  content: string
-}
 
 const store = useFloatingAgentStore()
 const inputQuery = ref('')
-const messages = ref<ChatMessage[]>([])
 
 // 派发卡要求提供的固定多轮测试问题（§11 / 设计 §7）
 const quickStarters = [
   '我现在进度怎样？',
   '下一步先学什么？',
-  '今天只有30分钟呢？',
+  '今天只有三十分钟呢？',
 ]
 
 function onTriggerClick() {
   store.openPanel()
+  // 面板打开即建立/复用会话并订阅事件流；失败仅显示在本面板，不阻断业务页
+  void store.initSession()
 }
 
 function onNewConversation() {
-  messages.value = []
-  store.newTurn()
+  void store.restartSession()
 }
 
 function submitPrompt(text: string) {
-  inputQuery.value = text
-  onFormSubmit()
+  void store.sendUserMessage(text)
+  inputQuery.value = ''
 }
 
 function onFormSubmit() {
-  const q = inputQuery.value.trim()
-  if (!q || store.working) return
-  messages.value.push({ role: 'user', content: q })
+  const q = inputQuery.value
   inputQuery.value = ''
-  // M1 模拟/转发给后端 SSE 驱动
-  store.working = true
+  void store.sendUserMessage(q)
 }
+
+/** 工具摘要可读性：长 JSON 截断展示（完整数据在事件流中保留）。 */
+function formatSummary(s: string): string {
+  return s.length > 140 ? `${s.slice(0, 140)}…` : s
+}
+
+onBeforeUnmount(() => {
+  store.dispose()
+})
 </script>
 
 <style scoped>
@@ -422,6 +458,32 @@ function onFormSubmit() {
 
 .btn-stop:hover {
   background: #dc2626;
+}
+
+.error-banner {
+  background: #fef2f2;
+  color: #991b1b;
+  border-bottom: 1px solid #fecaca;
+  padding: 6px 14px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.btn-error-action {
+  background: #dc2626;
+  color: #ffffff;
+  border: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-error-action:hover {
+  background: #b91c1c;
 }
 
 .tool-calls-container {

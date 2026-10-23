@@ -46,12 +46,26 @@
       <p class="auth-switch muted">
         还没有账号？<RouterLink to="/register">立即注册</RouterLink>
       </p>
+
+      <!-- M1 离线开发试用通道（仅本地回环 + DEV 模式，正式构建彻底排除） -->
+      <div v-if="isDevTrialAvailable" class="dev-trial-box">
+        <div class="dev-trial-badge">M1 离线开发试用通道</div>
+        <p class="dev-trial-hint">免真实账户 · 纯合成数据演示（仅限本地回环）</p>
+        <button
+          type="button"
+          data-testid="enter-dev-trial-btn"
+          class="btn btn-secondary btn-block"
+          @click="onEnterDevTrial"
+        >
+          进入合成演示工作台 (/dashboard)
+        </button>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { describeError } from '@/services/http'
@@ -64,6 +78,26 @@ const email = ref('')
 const password = ref('')
 const loading = ref(false)
 const error = ref('')
+
+const isDevTrialAvailable =
+  import.meta.env.DEV &&
+  typeof window !== 'undefined' &&
+  /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)
+
+async function onEnterDevTrial() {
+  const { enableDevSyntheticTrial, SYNTHETIC_USER } = await import(
+    '@/services/devSyntheticAdapter'
+  )
+  enableDevSyntheticTrial()
+  auth.enterDevSyntheticTrial(SYNTHETIC_USER)
+  void router.push('/dashboard')
+}
+
+onMounted(() => {
+  if (import.meta.env.DEV && route.query.trial === 'synthetic' && isDevTrialAvailable) {
+    void onEnterDevTrial()
+  }
+})
 
 async function onSubmit() {
   if (loading.value) return
@@ -138,5 +172,27 @@ async function onSubmit() {
   border-top-color: #fff;
   width: 14px;
   height: 14px;
+}
+
+.dev-trial-box {
+  margin-top: 18px;
+  padding: 14px;
+  background: #fffbeb;
+  border: 1px dashed #f59e0b;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.dev-trial-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #92400e;
+  text-transform: uppercase;
+}
+
+.dev-trial-hint {
+  font-size: 12px;
+  color: #b45309;
+  margin: 4px 0 10px;
 }
 </style>

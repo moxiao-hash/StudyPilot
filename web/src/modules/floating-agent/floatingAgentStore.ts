@@ -1,8 +1,20 @@
 // M1-Z1 薄前端 store：悬浮 Agent 状态机（离线演示合成数据）。
 // 仅消费 M1 契约事件（ASSISTANT_DELTA, CALL_*, TURN_*, INTERACTION_REQUIRED 等）。
 // 不订阅第二套 AgentHandle；后端唯一 TS 控制插件负责真实 Runtime。
+// R-Z2：网络动作经 floatingAgentClient 走真实 Python 管理面 API。
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
+import {
+  closeSession as apiClose,
+  createSession as apiCreate,
+  resumeSession as apiResume,
+  defaultBaseUrl,
+  openEventStream,
+  sendPrompt as apiPrompt,
+  stopTurn as apiStop,
+  type EventStreamHandle,
+  type WireEvent,
+} from './floatingAgentClient'
 
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'disconnected'
 
@@ -25,6 +37,11 @@ export interface ToolCallView {
 export interface TurnView {
   turnId: string
   textContent: string
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
 }
 
 export const useFloatingAgentStore = defineStore('floatingAgent', () => {
@@ -58,6 +75,12 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     if (e.sequence > lastSequence.value) lastSequence.value = e.sequence
     switch (e.type) {
       case 'TURN_STARTED':
+        // 轮次边界：上一轮的流式视图落盘为历史消息，避免新轮 delta 拼接旧文本
+        if (activeTurn.value !== null && activeTurn.value.textContent.length > 0) {
+          messages.value.push({ role: 'assistant', content: activeTurn.value.textContent })
+        }
+        activeTurn.value = null
+        turnText.value = ''
         activeTurnId.value = e.turnId ?? null
         working.value = true
         endReason.value = null
@@ -100,6 +123,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         working.value = false
         stopRequested.value = false
         endReason.value = (e.payload?.endReason as string) ?? 'FAILED'
+        if (activeTurn.value !== null && activeTurn.value.textContent.length > 0) {
+          messages.value.push({ role: 'assistant', content: activeTurn.value.textContent })
+          activeTurn.value = null
+        }
         break
       case 'ERROR':
         working.value = false
@@ -128,6 +155,166 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     stopRequested.value = false
   }
 
+  // ---------------- 网络状态（R-Z2：真实 API / SSE） ----------------
+  const sessionId = ref<string | null>(null)
+  const lastError = ref<string | null>(null)
+  const streamFatal = ref(false)
+  const messages = ref<ChatMessage[]>([])
+  let eventStream: EventStreamHandle | null = null
+  let sendInFlight = false
+
+  function ensureStream(baseUrl: string): void {
+    if (eventStream !== null || sessionId.value === null) return
+    const sid = sessionId.value
+    eventStream = openEventStream({
+      baseUrl,
+      sessionId: sid,
+      initialFrom: 0,
+      getCursor: () => lastSequence.value,
+      onEvent: (e: WireEvent) => applyEvent(e),
+      onStateChange: (s) => {
+        if (s === 'connected') { connState.value = 'connected'; streamFatal.value = false }
+        else if (s === 'reconnecting') connState.value = 'disconnected'
+        else { connState.value = 'disconnected'; streamFatal.value = true; lastError.value = '事件流连接失败（Agent 服务不可达）' }
+      },
+    })
+  }
+
+  const DEMO_SESSION_STORAGE_KEY = 'studypilot.m1.floatingSessionId'
+
+  /** 面板打开时调用：优先复用 sessionStorage 中未关闭会话，避免刷新重复创建。 */
+  async function initSession(baseUrl = defaultBaseUrl()): Promise<void> {
+    if (sessionId.value !== null) { ensureStream(baseUrl); return }
+    connState.value = 'connecting'
+
+    // 1. 尝试从 sessionStorage 复用已有会话（页面刷新不新建 worker 实例）
+    try {
+      const savedSid = sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY)
+      if (savedSid) {
+        const snapResp = await fetch(`${baseUrl}/sessions/${encodeURIComponent(savedSid)}/snapshot`)
+        if (snapResp.ok) {
+          const snap = await snapResp.json()
+          if (snap.status !== 'CLOSED') {
+            sessionId.value = savedSid
+            lastError.value = null
+            // 恢复历史事件
+            try {
+              const evResp = await fetch(`${baseUrl}/sessions/${encodeURIComponent(savedSid)}/events/range?frm=1`)
+              if (evResp.ok) {
+                const evData = await evResp.json()
+                for (const ev of (evData.events ?? [])) {
+                  applyEvent(ev)
+                }
+              }
+            } catch {
+              // ignore
+            }
+            ensureStream(baseUrl)
+            return
+          }
+        }
+        sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
+      }
+    } catch {
+      // ignore
+    }
+
+    // 2. 正常新建会话
+    try {
+      const out = await apiCreate(baseUrl)
+      sessionId.value = out.sessionId
+      try {
+        sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
+      } catch {
+        // ignore
+      }
+      lastError.value = null
+      ensureStream(baseUrl)
+    } catch (e) {
+      connState.value = 'disconnected'
+      lastError.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  /** 发送用户输入：乐观上屏，messageId 幂等键。 */
+  async function sendUserMessage(text: string, baseUrl = defaultBaseUrl()): Promise<void> {
+    const content = text.trim()
+    // 同步 in-flight 守卫：keydown 与表单 submit 双触发时只发一次
+    if (content.length === 0 || working.value || sendInFlight) return
+    sendInFlight = true
+    try {
+      if (sessionId.value === null) await initSession(baseUrl)
+      if (sessionId.value === null) return
+      const messageId = `msg-${crypto.randomUUID()}`
+      messages.value.push({ role: 'user', content })
+      working.value = true
+      endReason.value = null
+      try {
+        const out = await apiPrompt(baseUrl, sessionId.value, messageId, content)
+        lastError.value = null
+        if (out.status === 'NO_OP') {
+          messages.value.push({ role: 'assistant', content: '（该消息已处理过：worker 重启后同 messageId 重试被幂等拒绝）' })
+          working.value = false
+        }
+      } catch (e: unknown) {
+        // 如果 worker 进程死亡或会话因 stop 停止，自动调用 resumeSession 恢复同一 session 后重发
+        const errStr = String(e)
+        if ((errStr.includes('resume') || errStr.includes('stopped')) && sessionId.value) {
+          try {
+            await apiResume(baseUrl, sessionId.value)
+            lastError.value = null
+            ensureStream(baseUrl)
+            const out = await apiPrompt(baseUrl, sessionId.value, messageId, content)
+            if (out.status === 'NO_OP') {
+              messages.value.push({ role: 'assistant', content: '（该消息已处理过：worker 重启后同 messageId 重试被幂等拒绝）' })
+              working.value = false
+            }
+            return
+          } catch (resumeErr) {
+            working.value = false
+            lastError.value = resumeErr instanceof Error ? resumeErr.message : String(resumeErr)
+            return
+          }
+        }
+        working.value = false
+        lastError.value = e instanceof Error ? e.message : String(e)
+      }
+    } finally {
+      sendInFlight = false
+    }
+  }
+
+  /** 真实 Stop：转发 cancel，在飞轮次由通道如实投影 CANCELLED。 */
+  async function requestStop(baseUrl = defaultBaseUrl()): Promise<void> {
+    stopRequested.value = true
+    if (sessionId.value === null) return
+    try {
+      await apiStop(baseUrl, sessionId.value)
+      lastError.value = null
+    } catch (e) {
+      lastError.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  /** 新建会话：关闭旧流与旧会话，重置状态。 */
+  async function restartSession(baseUrl = defaultBaseUrl()): Promise<void> {
+    const old = sessionId.value
+    eventStream?.close()
+    eventStream = null
+    if (old !== null) { void apiClose(baseUrl, old).catch(() => {}) }
+    sessionId.value = null
+    newTurn()
+    messages.value.splice(0, messages.value.length)
+    streamFatal.value = false
+    await initSession(baseUrl)
+  }
+
+  /** 组件卸载时释放事件流。 */
+  function dispose(): void {
+    eventStream?.close()
+    eventStream = null
+  }
+
   return {
     offlineDemo,
     demoLabel,
@@ -149,5 +336,15 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     activeTurnId,
     toolCalls,
     applyEvent,
+    // 网络（R-Z2）
+    sessionId,
+    lastError,
+    streamFatal,
+    messages,
+    initSession,
+    sendUserMessage,
+    requestStop,
+    restartSession,
+    dispose,
   }
 })

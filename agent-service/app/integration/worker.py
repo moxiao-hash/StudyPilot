@@ -1,0 +1,311 @@
+"""M1-Z1 Python → TS 控制插件的真实 worker 通道（R-Z1 整改）。
+
+每个业务 session 一个隔离的真实 dsh 进程（完整 sdk 派生 profile：
+@deepseek-ai/dsh-base + @deepseek-ai/dsh-sdk-app + @studypilot/m1-control
++ DeepSeek 固定 mock provider），通过本目录的 worker_driver.mjs 以
+NDJSON stdio 协议转发 H01 操作。Python 不创建第二个 AgentHandle；
+唯一控制路径是被接受的控制插件 `ctx.studyPilotControl`。
+
+启动与失败可观察：
+- 派生前校验锁定 Harness HEAD 与插件工作树 HEAD（不匹配 → UpstreamFailed）；
+- worker `ready` 消息携带版本信息，超时未就绪 → UpstreamFailed；
+- 操作超时 / 进程死亡 / 错误响应都显式失败，绝不伪成功。
+"""
+from __future__ import annotations
+
+import json
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from app.runtime.errors import UpstreamFailed
+
+LOCKED_HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
+ACCEPTED_PLUGIN_COMMIT = "208fd5ebebf3720583adfe74cc4d0967acb5c7b3"
+DRIVER_RELATIVE = "app/integration/worker_driver.mjs"
+
+
+def _git_head(repo: str) -> str:
+    try:
+        out = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise UpstreamFailed(f"cannot read git HEAD of {repo}: {exc}") from exc
+    if out.returncode != 0:
+        raise UpstreamFailed(f"git rev-parse failed for {repo}: {out.stderr.strip()}")
+    return out.stdout.strip()
+
+
+def verify_upstream(harness_root: str, plugin_worktree: str) -> dict:
+    """派生前校验两个固定上游提交；失败显式报告，不启动 worker。"""
+    harness_head = _git_head(harness_root)
+    if harness_head != LOCKED_HARNESS_COMMIT:
+        raise UpstreamFailed(
+            f"harness HEAD {harness_head} != locked {LOCKED_HARNESS_COMMIT} at {harness_root}"
+        )
+    plugin_head = _git_head(plugin_worktree)
+    if plugin_head != ACCEPTED_PLUGIN_COMMIT:
+        raise UpstreamFailed(
+            f"control plugin HEAD {plugin_head} != accepted {ACCEPTED_PLUGIN_COMMIT} at {plugin_worktree}"
+        )
+    return {"harnessCommit": harness_head, "pluginCommit": plugin_head}
+
+
+def build_worker_command(
+    session_id: str,
+    runtime_root: Path,
+    harness_root: str,
+    plugin_worktree: str,
+    mock_requests: str,
+) -> tuple[list[str], dict[str, str]]:
+    """组装真实 dsh CLI 启动命令与环境（幂等：profile 只建一次）。"""
+    import os
+
+    verify_upstream(harness_root, plugin_worktree)
+
+    plugin_dir = Path(plugin_worktree) / "agent-plugins" / "studypilot"
+    if not (plugin_dir / "package.json").exists():
+        raise UpstreamFailed(f"control plugin package missing at {plugin_dir}")
+    driver = Path(__file__).resolve().parent / "worker_driver.mjs"
+    if not driver.exists():
+        raise UpstreamFailed(f"worker driver missing at {driver}")
+    cli = Path(harness_root) / "apps" / "cli" / "lib" / "bin.js"
+    if not cli.exists():
+        raise UpstreamFailed(f"locked harness CLI missing at {cli}")
+
+    rt = runtime_root / session_id
+    home = rt / "home"
+    profile_dir = home / "profiles" / "m1z1"
+    workspace = rt / "workspace"
+    projections = rt / "projections"
+    for d in (profile_dir, workspace, projections):
+        d.mkdir(parents=True, exist_ok=True)
+
+    (profile_dir / "package.json").write_text(json.dumps({
+        "name": "dsh-profile-m1z1",
+        "private": True,
+        "dsh": {"profile": {"bundles": [
+            "@deepseek-ai/dsh-base",
+            "@deepseek-ai/dsh-sdk-app",
+            "@studypilot/m1-control",
+        ]}},
+    }, indent=1) + "\n")
+
+    link_dir = profile_dir / "node_modules" / "@studypilot"
+    link_dir.mkdir(parents=True, exist_ok=True)
+    link = link_dir / "m1-control"
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(plugin_dir, target_is_directory=True)
+
+    patch = (
+        "# M1-Z1 offline worker overlay (ZCode Owner; evidence/test scaffolding only).\n"
+        "- insert:\n"
+        f"    - id: studypilot-mock-provider\n"
+        f"      name: '{plugin_dir / 'tests' / 'fixtures' / 'mock-provider.ts'}'\n"
+        "      config:\n"
+        "        provider: mock\n"
+        "        model: mock-m1\n"
+        f"        requestLog: '{mock_requests}'\n"
+        f"    - id: studypilot-worker-driver\n"
+        f"      name: '{driver}'\n"
+        "      config: {}\n"
+    )
+    (profile_dir / "cordis.patch.yml").write_text(patch)
+
+    node = shutil.which("node")
+    if node is None:
+        raise UpstreamFailed("node executable not found on PATH")
+
+    env = {
+        **os.environ,
+        "DSH_HOME": str(home),
+        "DSH_STUDYPILOT_PROJECTION_DIR": str(projections),
+        "DSH_TELEMETRY_DISABLED": "1",
+        "DEEPSEEK_API_KEY": "",
+    }
+    command = [node, str(cli), "--profile", "m1z1"]
+    return command, env
+
+
+class WorkerOpError(UpstreamFailed):
+    """控制插件返回的错误响应；保留插件原始错误码供 API 映射 HTTP 语义。"""
+
+    def __init__(self, op: str, code: str, message: str) -> None:
+        super().__init__(f"worker op {op} failed: {code}: {message}")
+        self.op_code = code
+
+
+class ControlWorker:
+    """一个业务 session 对应的一个真实 dsh worker 进程（NDJSON stdio 桥）。"""
+
+    def __init__(
+        self,
+        session_id: str,
+        command: list[str],
+        env: dict[str, str] | None = None,
+        runtime_root: Path | None = None,
+        on_event: Callable[[str, dict], None] | None = None,
+        op_timeout_seconds: float = 120.0,
+        ready_timeout_seconds: float = 120.0,
+    ) -> None:
+        self.session_id = session_id
+        self.command = command
+        self.env = env
+        self.runtime_root = Path(runtime_root) if runtime_root else None
+        self.on_event = on_event
+        self.op_timeout_seconds = op_timeout_seconds
+        self.ready_timeout_seconds = ready_timeout_seconds
+
+        self._proc: subprocess.Popen | None = None
+        self._pending: dict[str, threading.Event] = {}
+        self._results: dict[str, dict] = {}
+        self._lock = threading.Lock()
+        self._reader: threading.Thread | None = None
+        self._ready = threading.Event()
+        self.ready_info: dict = {}
+        self._last_error: str = ""
+
+    # ------------------------------------------------------------------ start
+    def start(self) -> dict:
+        if self._proc is not None and self._proc.poll() is None:
+            return self.ready_info
+        try:
+            self._proc = subprocess.Popen(
+                self.command,
+                env=self.env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as exc:
+            raise UpstreamFailed(f"cannot spawn worker: {exc}") from exc
+        self._reader = threading.Thread(target=self._read_stdout, daemon=True)
+        self._reader.start()
+        # stderr 收集线程：启动失败可观察
+        threading.Thread(target=self._drain_stderr, daemon=True).start()
+
+        if not self._ready.wait(timeout=self.ready_timeout_seconds):
+            detail = self._last_error or "worker did not become ready"
+            self.kill()
+            raise UpstreamFailed(f"worker not ready after {self.ready_timeout_seconds}s: {detail}")
+        return self.ready_info
+
+    # ------------------------------------------------------------------- io
+    def _read_stdout(self) -> None:
+        assert self._proc is not None and self._proc.stdout is not None
+        for line in self._proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            kind = msg.get("type")
+            if kind == "ready":
+                self.ready_info = msg
+                self._ready.set()
+            elif kind == "event":
+                if self.on_event is not None:
+                    try:
+                        self.on_event(msg.get("sessionId", ""), msg.get("event") or {})
+                    except Exception as exc:
+                        # 回调异常不中断读循环，但必须可观察，不得静默丢失
+                        self._last_error = f"event callback failed: {exc}"
+                        print(f"worker-driver: event callback failed: {exc}", file=sys.stderr)
+            elif kind == "response":
+                rid = msg.get("requestId")
+                with self._lock:
+                    self._results[rid] = msg
+                    ev = self._pending.pop(rid, None)
+                if ev is not None:
+                    ev.set()
+        # EOF：进程退出
+        self._ready.set()
+
+    def _drain_stderr(self) -> None:
+        assert self._proc is not None and self._proc.stderr is not None
+        chunks: list[str] = []
+        for line in self._proc.stderr:
+            chunks.append(line)
+            if len(chunks) > 200:
+                chunks.pop(0)
+        if chunks:
+            self._last_error = "".join(chunks)[-4000:]
+
+    # ------------------------------------------------------------------ call
+    def call(self, op: str, params: dict, timeout_seconds: float | None = None) -> dict:
+        if not self.is_alive():
+            raise UpstreamFailed(
+                f"worker for {self.session_id} is not running; resume required"
+            )
+        rid = f"req-{secrets.token_hex(8)}"
+        ev = threading.Event()
+        with self._lock:
+            self._pending[rid] = ev
+        assert self._proc is not None and self._proc.stdin is not None
+        payload = json.dumps(
+            {"type": "op", "requestId": rid, "op": op, "params": params},
+            ensure_ascii=False,
+        )
+        try:
+            self._proc.stdin.write(payload + "\n")
+            self._proc.stdin.flush()
+        except (OSError, ValueError) as exc:
+            with self._lock:
+                self._pending.pop(rid, None)
+            raise UpstreamFailed(f"worker stdin write failed: {exc}") from exc
+
+        timeout = timeout_seconds if timeout_seconds is not None else self.op_timeout_seconds
+        if not ev.wait(timeout=timeout):
+            with self._lock:
+                self._pending.pop(rid, None)
+            raise UpstreamFailed(f"worker op {op} timeout after {timeout}s")
+        msg = self._results.pop(rid)
+        if not msg.get("ok"):
+            err = msg.get("error") or {}
+            raise WorkerOpError(
+                op,
+                str(err.get("code", "UNKNOWN")),
+                str(err.get("message", "")),
+            )
+        return msg.get("result") or {}
+
+    # ----------------------------------------------------------------- state
+    def is_alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    @property
+    def pid(self) -> int | None:
+        return self._proc.pid if self._proc is not None else None
+
+    def kill(self) -> None:
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.kill()
+            try:
+                self._proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def shutdown(self, grace_seconds: float = 5.0) -> None:
+        """优雅关闭：发送 shutdown op，超时则 SIGKILL。"""
+        if self._proc is None or self._proc.poll() is not None:
+            return
+        try:
+            self.call("shutdown", {}, timeout_seconds=grace_seconds)
+        except UpstreamFailed:
+            pass
+        try:
+            self._proc.wait(timeout=grace_seconds)
+        except subprocess.TimeoutExpired:
+            self.kill()

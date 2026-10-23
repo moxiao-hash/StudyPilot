@@ -1,6 +1,8 @@
 import axios, { AxiosError } from 'axios'
 import type { ApiError } from '@/types/api'
 
+import { handleSyntheticRequest, isDevSyntheticTrialActive } from './devSyntheticAdapter'
+
 export const TOKEN_STORAGE_KEY = 'studypilot.accessToken'
 export const TOKEN_EXPIRES_KEY = 'studypilot.accessTokenExpiresAt'
 
@@ -14,6 +16,21 @@ export const http = axios.create({
 })
 
 http.interceptors.request.use((config) => {
+  if (import.meta.env.DEV && isDevSyntheticTrialActive()) {
+    config.adapter = async (cfg) => {
+      const res = await handleSyntheticRequest(cfg.url ?? '', cfg.method ?? 'GET', cfg.data)
+      if (res) {
+        return {
+          data: res.data,
+          status: res.status,
+          statusText: 'OK',
+          headers: {},
+          config: cfg,
+        }
+      }
+      throw new Error(`Dev synthetic trial: unhandled request ${cfg.url}`)
+    }
+  }
   const token = sessionStorage.getItem(TOKEN_STORAGE_KEY)
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config

@@ -1,0 +1,204 @@
+/**
+ * M1-Z1 worker stdio bridge driver (ZCode Owner; offline evidence/test scaffolding).
+ *
+ * Mounted into the m1z1 worker profile only. It owns NO AgentHandle and NO
+ * control logic: every operation is forwarded verbatim to the accepted StudyPilot
+ * control plugin (`ctx.studyPilotControl`, DeepSeek fixed commit 208fd5e), and
+ * every projected event is streamed to stdout as one NDJSON message for the
+ * Python management plane.
+ *
+ * Protocol (NDJSON, one JSON document per line):
+ *   in:  {"type":"op","requestId":"req-…","op":"create|resume|prompt|cancel|
+ *         steer|respond|close|waitForTurn|shutdown","params":{…}}
+ *   out: {"type":"ready", …version info…}
+ *   out: {"type":"event","sessionId":"…","event":{…H01 envelope…}}
+ *   out: {"type":"response","requestId":"…","ok":true,"result":{…}}
+ *      | {"type":"response","requestId":"…","ok":false,"error":{"code":"…","message":"…"}}
+ *
+ * Process lifetime: stdin stays open while the Python parent lives; a shutdown
+ * op or stdin EOF ends the worker through the launcher's bounded exit.
+ */
+
+const DRIVER_NAME = 'studypilot-m1z1-worker-driver'
+
+export const name = DRIVER_NAME
+export const inject = ['studyPilotControl']
+
+function emit(obj) {
+  process.stdout.write(`${JSON.stringify(obj)}\n`)
+}
+
+function errorPayload(error) {
+  const code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : 'UPSTREAM_FAILED'
+  const message = error instanceof Error ? error.message : String(error)
+  return { code, message: message.slice(0, 1000) }
+}
+
+/** Forward one op to the control service; never fabricates a success. */
+async function runOp(control, op, params) {
+  switch (op) {
+    case 'create':
+      return control.create({ sessionId: params.sessionId, configVersion: params.configVersion })
+    case 'resume':
+      return control.resume({ sessionId: params.sessionId, configVersion: params.configVersion })
+    case 'prompt':
+      return control.prompt({
+        sessionId: params.sessionId,
+        messageId: params.messageId,
+        content: params.content,
+      })
+    case 'cancel':
+      return control.cancel({ sessionId: params.sessionId })
+    case 'steer':
+      return control.steer({ sessionId: params.sessionId, content: params.content })
+    case 'respond':
+      return control.respond(params)
+    case 'close':
+      return control.close({ sessionId: params.sessionId })
+    case 'waitForTurn':
+      return control.waitForTurn(params.sessionId, params.turnId)
+    case 'ping':
+      return { status: 'ACCEPTED', pong: true }
+    default:
+      throw Object.assign(new Error(`unknown worker op: ${op}`), { code: 'INVALID_REQUEST' })
+  }
+}
+
+/**
+ * Accumulating line buffer for chunked NDJSON input.
+ * Handles split chunks across lines, multiple lines per chunk, trailing fragments,
+ * empty lines, and enforces a bounded buffer size (maxBytes) to prevent OOM.
+ */
+export function createLineBuffer(onLine, { maxBytes = 1024 * 1024, onLog } = {}) {
+  let buffer = ''
+  return {
+    push(chunk) {
+      buffer += chunk
+      if (buffer.length > maxBytes) {
+        onLog?.({
+          type: 'log',
+          level: 'error',
+          message: `stdin line exceeded maximum allowed length (${maxBytes} bytes); buffer dropped`,
+        })
+        buffer = ''
+        return
+      }
+      let idx
+      while ((idx = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, idx)
+        buffer = buffer.slice(idx + 1)
+        onLine(line)
+      }
+    },
+    end() {
+      const rest = buffer.trim()
+      if (rest.length > 0) {
+        onLine(rest)
+      }
+      buffer = ''
+    },
+    get bufferedLength() {
+      return buffer.length
+    },
+  }
+}
+
+async function main(ctx) {
+  const control = ctx.studyPilotControl
+  if (control === undefined) {
+    emit({ type: 'fatal', error: { code: 'UPSTREAM_FAILED', message: 'ctx.studyPilotControl is not available' } })
+    ctx.get('appExit')?.(3)
+    return
+  }
+
+  const listening = new Set()
+  const ensureListen = (sessionId) => {
+    if (listening.has(sessionId)) return
+    listening.add(sessionId)
+    control.listen(sessionId, (event) => {
+      emit({ type: 'event', sessionId, event })
+    })
+  }
+
+  const ready = ctx.get('appReady')
+  let shuttingDown = false
+
+  const onLine = (line) => {
+    const text = line.trim()
+    if (text.length === 0) return
+    let req
+    try {
+      req = JSON.parse(text)
+    } catch {
+      emit({ type: 'log', level: 'warn', message: 'dropping non-JSON stdin line' })
+      return
+    }
+    if (req.type !== 'op') return
+    if (req.op === 'shutdown') {
+      shuttingDown = true
+      emit({ type: 'response', requestId: req.requestId, ok: true, result: { status: 'ACCEPTED' } })
+      ctx.get('appExit')?.(0)
+      return
+    }
+    void (async () => {
+      try {
+        const result = await runOp(control, req.op, req.params ?? {})
+        if (req.op === 'create' || req.op === 'resume' || req.op === 'prompt') {
+          ensureListen(req.params.sessionId)
+        }
+        // create/resume 之后回放已持久化 backlog：live listen 可能晚于投影早期事件
+        // （如 SESSION_OPENED）；Python 端按 eventId 去重，重放不会产生重复。
+        if (req.op === 'create' || req.op === 'resume') {
+          try {
+            for (const event of control.eventsSince(req.params.sessionId, 0)) {
+              emit({ type: 'event', sessionId: req.params.sessionId, event })
+            }
+          } catch (backlogError) {
+            emit({ type: 'log', level: 'warn', message: `backlog replay failed: ${String(backlogError)}` })
+          }
+        }
+        emit({ type: 'response', requestId: req.requestId, ok: true, result })
+      } catch (error) {
+        emit({ type: 'response', requestId: req.requestId, ok: false, error: errorPayload(error) })
+      }
+    })()
+  }
+
+  const finish = () => {
+    if (!shuttingDown) {
+      shuttingDown = true
+      ctx.get('appExit')?.(0)
+    }
+  }
+  const lineBuffer = createLineBuffer(onLine, {
+    maxBytes: 1024 * 1024,
+    onLog: emit,
+  })
+
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (chunk) => {
+    lineBuffer.push(String(chunk))
+  })
+  process.stdin.on('end', () => {
+    lineBuffer.end()
+    finish()
+  })
+  process.stdin.on('error', finish)
+
+  emit({
+    type: 'ready',
+    driver: DRIVER_NAME,
+    harness: { commit: process.env.STUDYPILOT_HARNESS_COMMIT ?? 'unknown' },
+    plugin: '@studypilot/m1-control',
+    projectionDirectory: control.projectionDirectory,
+  })
+}
+
+export function apply(ctx) {
+  const ready = ctx.get('appReady')
+  const start = () => {
+    void main(ctx)
+  }
+  if (ready !== undefined) ready.onReady(start)
+  else setTimeout(start, 0)
+}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>M1-Z1 悬浮 Agent E2E 夹具（离线演示）</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; background: #f8fafc; }
+      .biz-page { padding: 32px; max-width: 720px; }
+      .biz-page h1 { font-size: 20px; color: #0f172a; }
+      .biz-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-top: 12px; color: #334155; }
+      .hint { color: #64748b; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="biz-page">
+      <h1>业务页样例（用于 M1-Z1 离线链路浏览器演示）</h1>
+      <div class="biz-card">
+        <p>该页面是 E2E 测试夹具：挂载真实 FloatingAgentHost 组件，经 Python 管理面连接
+          DeepSeek 控制插件驱动的原版 Harness（固定 mock provider，合成数据）。</p>
+        <p class="hint">操作：点击右下角悬浮球 → 快捷提问或输入问题 → 观察流式回答、工具过程、Stop 与断线状态。</p>
+      </div>
+    </div>
+    <div id="app-e2e-root"></div>
+    <script type="module">
+      import { createApp } from 'vue'
+      import { createPinia } from 'pinia'
+      import FloatingAgentHost from '/src/modules/floating-agent/FloatingAgentHost.vue'
+
+      // runtime-only Vue 不支持内联 template：直接以真实组件为根挂载
+      const app = createApp(FloatingAgentHost)
+      app.use(createPinia())
+      app.mount('#app-e2e-root')
+    </script>
+  </body>
+</html>

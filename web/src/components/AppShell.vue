@@ -55,25 +55,37 @@
           <button class="btn btn-ghost btn-sm" @click="onLogout">退出</button>
         </div>
       </header>
+      <!-- 离线演示模式顶栏显著提示（仅在合成试用模式展示） -->
+      <div v-if="auth.isDevSynthetic" class="dev-synthetic-strip" role="status">
+        <span>⚠ 离线演示 · 合成数据模式（M1 离线工程，未连接真实账户/数据库/付费模型）</span>
+      </div>
       <main class="content">
         <router-view />
       </main>
     </div>
-    <!-- M1-Z1 离线悬浮 Agent 入口（在任意业务页可用，不影响主内容流） -->
-    <FloatingAgentHost />
+    <!-- M1 离线悬浮 Agent：仅本地回环+开发模式动态加载；正式构建为 null 且被构建树彻底排除 -->
+    <component :is="FloatingAgentHost" v-if="FloatingAgentHost && isDevOfflineAgentAllowed" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { gatewayMode } from '@/services/planned'
-import FloatingAgentHost from '@/modules/floating-agent/FloatingAgentHost.vue'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+
+const isDevOfflineAgentAllowed =
+  import.meta.env.DEV &&
+  typeof window !== 'undefined' &&
+  /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)
+
+const FloatingAgentHost: Component | null = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('@/modules/floating-agent/FloatingAgentHost.vue'))
+  : null
 
 interface NavItem {
   to: string
@@ -290,6 +302,16 @@ async function onLogout() {
 .username {
   font-size: 13px;
   font-weight: 500;
+}
+
+.dev-synthetic-strip {
+  background: #fffbeb;
+  border-bottom: 1px solid #fef3c7;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 20px;
+  text-align: center;
 }
 
 .content {
