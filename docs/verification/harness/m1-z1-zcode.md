@@ -135,26 +135,44 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 ### 2.10 R-Z7：正式构建新旧合成身份彻底排除（整改闭环）
 - `devSyntheticAdapter.ts` 中的 `SYNTHETIC_USER`、`SYNTHETIC_DASHBOARD`、`SYNTHETIC_CONTINUE_LESSON` 字面量全部以 `import.meta.env.DEV ? { ... } : { ... }` 条件三元包装；在 `npm run build` 中 `import.meta.env.DEV` 替换为 `false`，静态数据被完全 dead-code 剔除；
 - `LoginView.vue` 将试用入口按钮拆入动态组件 `DevTrialBox.vue`，仅在开发环境按需加载；正式构建中其静态文案（“M1 离线开发试用通道”、“进入合成演示工作台”）彻底从 `LoginView` 产物中排除；
-- `productionBundleBoundary.spec.ts` 强化为缺失产物时真实按需构建（非静默跳过），全面扫描全部 9 项新旧模式标记（包含 `user-syn-m1-demo`、`synthetic-demo@studypilot.local`、试用文案等），实测 `dist/assets/*.js` 全部排除（**SCAN_ALL_PATTERNS_CLEAN: ZERO LEAKS**）。
+  - `productionBundleBoundary.spec.ts` 强化为缺失产物时真实按需构建（非静默跳过），全面扫描全部 9 项新旧模式标记（包含 `user-syn-m1-demo`、`synthetic-demo@studypilot.local`、试用文案等），实测 `dist/assets/*.js` 全部排除（**SCAN_ALL_PATTERNS_CLEAN: ZERO LEAKS**）。
+
+### 2.11 R-Z8：重复新建防并发与演示退出资源彻底清理（第三轮整改）
+- `floatingAgentStore.ts:restartSession` 引入 `restartPromise` 互斥：用户快速双击或并发调用时共享同一单飞 Promise，`apiCreate` 严格只调用一次（`createdIds.length === 1`），避免生成两个 session ID；
+- `FloatingAgentHost.vue` 的“↺ 新建会话”按钮增加 `:disabled=”store.restarting || store.working”` 保护；
+- `auth.logout()` 与 `disableDevSyntheticTrial()` 退出时显式清理 `sessionStorage('studypilot.m1.floatingSessionId')`，并调用 `floatingStore.closeAndReset()` 关闭浮层会话、断开 SSE 并清空状态；
+- Codex 独立探针 `m1-z1-frontend-independent-probe.mjs` 实测通过（**STATUS: PASS**，并发新建 ID 严格为 1，退出后 session 存储严格为 null）。
+
+### 2.12 R-Z9：已有存活实例复用原槽位（第三轮整改）
+- `sessions.py:open_for_resume` 区分活跃状态：`is_already_active = rec.status in (“READY”, “RUNNING”, “CANCELLING”)`；对于本就在运行中的存活会话，不追加 `active + 1` 检查，不抹除既有 `worker_pid`，直接复用原槽位；仅对死亡/LOST 会话在重启时申请新槽位与准入；
+- `main.py:resume_session` 在 worker 已存活时复用原 worker 派发 resume，不新建 worker 进程；
+- Codex 独立探针 `m1-z1-lifecycle-independent-probe.py --case existing` 实测通过（**STATUS: PASS**，4 个存活 worker 下 resume 原存活 ID 返回 HTTP 200 `ACCEPTED`，liveWorkers 严格保持 4，PID 未变）。
+
+### 2.13 R-Z10：驱逐真实派发 TS 控制插件持久关闭（第三轮整改）
+- `main.py:_reap_closed_or_dead_workers` 在清理被驱逐会话时，显式检查 `if rec and rec.status == “CLOSED”`，在 `worker.kill()` 之前向控制插件真实派发 `worker.call(“close”, {“sessionId”: sid}, timeout_seconds=2.0)`；
+- 原版 Harness TS 控制插件将 `SESSION_CLOSED` 写入磁盘投影（sequence 推进至 2，`controllerDurableClosed: true`）；
+- Codex 独立探针 `m1-z1-lifecycle-independent-probe.py --case capacity` 实测通过（**STATUS: PASS**，驱逐快照 `lastSequence=2`，投影末尾事件为 `SESSION_CLOSED`，控制器持久关闭证实）。
 
 ## 3. 测试与验证结果
 
 ### 3.1 Python 全量单测与集成测试
 运行：`cd agent-service && ../.venv/bin/python -m pytest tests -q --tb=short`
-结果：**31 passed, 57 warnings in 21.53s**
+结果：**33 passed, 65 warnings in 21.46s**
 - `tests/runtime/test_sessions.py`（11 项）：持久映射、4 实例上限、落盘优先、去重单调、游标续传、过期 410、Stop 阻断、worker 丢失上报、慢客户端队列、并发严格单调、worker 隔离；
-- `tests/api/test_fastapi_basic.py`（11 项）：健康检查、会话创建、身份拦截、SSE 订阅、快照、404、Stop 死亡 worker 失败关闭（HTTP 502/UPSTREAM_FAILED）、Stop 后 409、Close 幂等、**R-Z3 关闭恢复 409 且保持 CLOSED 且 0 存活 worker**、**R-Z4 驱逐会话 resume 409 且存活 worker 严格不超 4**；
+- `tests/api/test_fastapi_basic.py`（11 项）：健康检查、会话创建、身份拦截、SSE 订阅、快照、404、Stop 死亡 worker 失败关闭（HTTP 502/UPSTREAM_FAILED）、Stop 后 409、Close 幂等、R-Z3 关闭恢复 409 且保持 CLOSED 且 0 存活 worker、R-Z4 驱逐会话 resume 409 且存活 worker 严格不超 4；
 - `tests/integration/test_worker_protocol.py`（6 项）：ready 超时、请求路由、事件分发回调、错误码传播、进程死亡检测、调用超时；
 - `tests/integration/test_control_channel.py`（5 项）：**真实完整 sdk 原版 Harness 进程链路**：多轮工具循环（`roadmap.current.get` → 结果驱动 `roadmap.node.get`）、真实 Stop、跨 worker 重启 messageId 幂等 NO_OP、close 持久终态、启动失败可观察。
 
 ### 3.2 NDJSON 驱动器单测与 Codex 独立探针
 - `node --test agent-service/tests/integration/test_line_buffer.mjs`：**6/6 PASS**；
-- `python m1-z1-ndjson-independent-probe-20261023.py --expect fixed`：**FIXED_PATH_PASS**（分段请求响应成功，dropped 日志 0）。
+- `python m1-z1-ndjson-independent-probe-20261023.py --expect fixed`：**FIXED_PATH_PASS**（分段请求响应成功，dropped 日志 0）；
+- `python m1-z1-lifecycle-independent-probe.py --case all`：**PASS**（关闭恢复 409、驱逐后不越 4 且持久 SESSION_CLOSED、已有活会话 resume 复用槽位均验证通过）；
+- `node m1-z1-frontend-independent-probe.mjs`：**PASS**（并发新建单次调用、退出清理会话存储、四类环境门禁均验证通过）。
 
 ### 3.3 前端 Vitest 全量测试与类型检查
 运行：`cd web && npm test`
 结果：**44 个测试文件全部通过，455/455 项测试 100% 通过**
-- 包含 8 项 `devSyntheticAdapter.spec.ts`、3 项 `devSyntheticIntegration.spec.ts`、1 项 `productionBundleBoundary.spec.ts`、8 项 `floatingAgentClient.spec.ts`、7 项 `FloatingAgentHost.spec.ts`、8 项 `floatingAgentStore.spec.ts`（含 R-Z5 新建会话不复用测试）、2 项 `appShellOptIn.spec.ts`（R-Z6 显式门禁测试）；
+- 包含 8 项 `devSyntheticAdapter.spec.ts`、3 项 `devSyntheticIntegration.spec.ts`、1 项 `productionBundleBoundary.spec.ts`、8 项 `floatingAgentClient.spec.ts`、7 项 `FloatingAgentHost.spec.ts`、8 项 `floatingAgentStore.spec.ts`（含 R-Z5/R-Z8 新建会话防并发不复用测试）、2 项 `appShellOptIn.spec.ts`（R-Z6 显式门禁测试）；
 - 包含全部历史阶段回归（H02 31 路由与 33 Controller 覆盖门禁零退化）。
 - `npm run typecheck` (`vue-tsc --noEmit`)：**0 错误**。
 - `npm run build` (`vite build`)：**271 个模块编译成功，构建零错误，产物零泄露（SCAN_ALL_PATTERNS_CLEAN: ZERO LEAKS）**。

@@ -203,7 +203,8 @@ class SessionManager:
         """重启恢复：原 session ID resume，不重发旧 prompt。
 
         CLOSED 是持久终态（H01 契约 SESSION_CLOSED 后不可恢复），立即拒绝，不改变状态；
-        worker 进程死亡（LOST）是 resume 的核心场景。
+        若会话本来处于活跃态（READY/RUNNING），复用原有槽位与 worker_pid；
+        仅当会话此前不处于活跃态（LOST/需要重新准入）时才申请额外槽位与有界准入。
         """
         rec = self._require(sid)
         if rec.owner != owner:
@@ -211,14 +212,16 @@ class SessionManager:
         with self._lock:
             if rec.status == "CLOSED":
                 raise Conflict(f"session {sid} ended with a durable SESSION_CLOSED; resume is forbidden after the terminal state")
-            active = self._count_active_workers()
-            if active + 1 > self.worker_limit:
-                reclaimed = self._reclaim_oldest_ready(grace_seconds=10)
-                if not reclaimed:
-                    raise Conflict(f"worker instance limit reached: {active}/{self.worker_limit}")
+            is_already_active = rec.status in ("READY", "RUNNING", "CANCELLING")
+            if not is_already_active:
+                active = self._count_active_workers()
+                if active + 1 > self.worker_limit:
+                    reclaimed = self._reclaim_oldest_ready(grace_seconds=10)
+                    if not reclaimed:
+                        raise Conflict(f"worker instance limit reached: {active}/{self.worker_limit}")
+                rec.worker_pid = None
             rec.status = "READY"
             rec.stopped = False
-            rec.worker_pid = None
             rec.updated_at = _now_iso()
             self._write_state(rec)
         return rec

@@ -140,6 +140,7 @@ export function enableDevSyntheticTrial(): void {
 export function disableDevSyntheticTrial(): void {
   try {
     sessionStorage.removeItem(DEV_TRIAL_SESSION_KEY)
+    sessionStorage.removeItem('studypilot.m1.floatingSessionId')
   } catch {
     // ignore
   }

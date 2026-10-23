@@ -40,6 +40,7 @@
             class="icon-btn"
             title="新建会话"
             aria-label="新建会话"
+            :disabled="store.restarting || store.working"
             @click="onNewConversation"
           >
             ↺

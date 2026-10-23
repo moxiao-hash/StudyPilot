@@ -153,10 +153,17 @@ def create_app(
                 rec = manager.get(sid)
                 if rec is None or rec.status in ("CLOSED", "LOST") or not worker.is_alive():
                     workers.pop(sid, None)
-                    try:
-                        worker.kill()
-                    except Exception:
-                        pass
+                    if worker.is_alive():
+                        if rec and rec.status == "CLOSED":
+                            try:
+                                # 向原控制插件派发真实 close，落盘 SESSION_CLOSED 终态
+                                worker.call("close", {"sessionId": sid}, timeout_seconds=2.0)
+                            except Exception:
+                                pass
+                        try:
+                            worker.kill()
+                        except Exception:
+                            pass
                     manager.sync_worker_state(sid, worker_alive=False)
                     reaped.append(sid)
         return reaped

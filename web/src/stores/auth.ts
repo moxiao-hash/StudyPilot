@@ -156,6 +156,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       sessionStorage.removeItem(TOKEN_STORAGE_KEY)
       sessionStorage.removeItem(TOKEN_EXPIRES_KEY)
+      sessionStorage.removeItem('studypilot.m1.floatingSessionId')
     } catch {
       // Storage removal failure must not prevent state nulling
     }
@@ -166,6 +167,18 @@ export const useAuthStore = defineStore('auth', () => {
       const { disableDevSyntheticTrial } = await import('@/services/devSyntheticAdapter')
       disableDevSyntheticTrial()
       exitDevSyntheticTrial()
+      try {
+        sessionStorage.removeItem('studypilot.m1.floatingSessionId')
+      } catch {
+        // ignore
+      }
+      try {
+        const { useFloatingAgentStore } = await import('@/modules/floating-agent/floatingAgentStore')
+        const floatingStore = useFloatingAgentStore()
+        await floatingStore.closeAndReset()
+      } catch {
+        // ignore
+      }
       clearSession()
       return
     }
