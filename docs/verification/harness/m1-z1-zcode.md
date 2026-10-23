@@ -148,6 +148,14 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 2. **离线与合成边界**：当前业务页与悬浮助手全部运行于离线合成模式，未使用真实 Key、真实数据库记录、真实付费模型或业务写工具。
 3. **M2 真实只读待授权**：四个真实只读工具与 Java 权限、版本化 Config/Secret 治理需在 M2 获取明确授权后实施。
 4. **不 push/merge/deploy**：所有改动保留在 `codex/harness-m1-zcode` 本地工作树，不执行 git push，不合并 main，不部署上线。
+5. **运维操作反思与进程管理纠正（边界复盘）**：
+   - 在早先排查过程中，执行端曾执行全局 `pkill -f` 匹配 `uvicorn/dsh/vite`，这违反了多 Agent 及多项目并存环境下的安全边界要求，可能对宿主机上其它项目的服务造成意外影响。后续已严格执行精准 PID 管理规范：仅通过当前 M1-Z1 工作树运行目录（`.studypilot-runtime/m1-z1/e2e/`）内的 PID 文件或精准绑定端口识别并管理自建进程，禁止任何模糊全局匹配。
+   - 记录本次本地运行服务的确切 PID 与绑定路径：
+     - `agent-service` uvicorn: PID `54286`（绑定 `127.0.0.1:8100`，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/agent-service`）；
+     - `web` vite: PID `55191`（绑定 `127.0.0.1:5173`，工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/web`）。
+   - **4/4 实例上限修复真实证据说明**：此前手动清空旧 worker 进程仅为临时重置测试目录，绝对不能作为 4/4 修复证据。真正的修复已通过双重程序化机制完成闭环并留有确凿实测数据：
+     - **前端会话复用证据**：在 `/dashboard` 真实业务页连续 5 次执行完整页面重载（`iteration: 1..5`），会话 ID 严格保持为 `sess-373efbc92492ce63`，未新建任何 worker，`hasLimitError: false`，从根本上消除了页面重载导致的实例泄露；
+     - **后端有界驱逐证据**：在后端 4 个活跃 READY worker（PIDs `73648`, `73827`, `73852`, `73669`）占满 4/4 槽位时，通过真实请求验证 `_reclaim_oldest_ready(grace_seconds=10)` 自动识别最老空闲会话 `sess-59ecf95432d7d6bf`，标记 `CLOSED` 并回收 PID `73648`，成功接纳新会话 `sess-79cb4e18ca690505`（新 worker PID `75977`），返回 HTTP 200 `ACCEPTED`，全程零人工干预。
 
 ## 5. 试用与下一步建议
 
