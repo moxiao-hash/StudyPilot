@@ -61,13 +61,37 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     expect(texts.some(t => t.includes('30分钟') || t.includes('三十分钟'))).toBe(true)
   })
 
-  it('displays tool calls list with status badge', async () => {
+  it('does NOT render tool call details in UI while preserving toolCalls in store (user feedback 2026-10-26)', async () => {
     const wrapper = mount(FloatingAgentHost)
     const store = useFloatingAgentStore()
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
-    store.applyEvent({ eventId: 'evt-1', sequence: 1, type: 'CALL_STARTED', turnId: 'turn-1', callId: 'call-1', payload: { toolName: 'roadmap.current.get' } })
+    store.applyEvent({
+      eventId: 'evt-1',
+      sequence: 1,
+      type: 'CALL_STARTED',
+      turnId: 'turn-1',
+      callId: 'call-1',
+      payload: { toolName: 'roadmap.current.get' },
+    })
+    store.applyEvent({
+      eventId: 'evt-2',
+      sequence: 2,
+      type: 'CALL_FINISHED',
+      turnId: 'turn-1',
+      callId: 'call-1',
+      payload: { status: 'SUCCEEDED', summary: '{"progress":"3/8"}' },
+    })
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('roadmap.current.get')
+
+    // 1. 验证 store 中严格保留工具调用审计数据（日志/事件投影保留，仅前端不展示明细）
+    expect(store.toolCalls).toHaveLength(1)
+    expect(store.toolCalls[0].toolName).toBe('roadmap.current.get')
+    expect(store.toolCalls[0].status).toBe('SUCCEEDED')
+
+    // 2. 验证前端界面彻底移除工具调用明细区域，不渲染工具名和摘要
+    expect(wrapper.find('.tool-calls-container').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('工具调用过程')
+    expect(wrapper.text()).not.toContain('roadmap.current.get')
   })
 
   it('shows disconnected / reconnect banner when connState is disconnected', async () => {

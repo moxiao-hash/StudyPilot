@@ -7,19 +7,19 @@
 
 | 项 | 实际核对值 |
 | --- | --- |
-| dispatch_id | `m1-z1-round4-remediation-20261023`（原 `m1-z1-trial-followup-20261023` 之第四轮整改） |
+| dispatch_id | `m1-z1-ui-tool-log-only-20261026`（用户 2026-10-26 试用反馈：移除前端工具明细，仅保留日志） |
 | cwd | `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode` |
 | branch | `codex/harness-m1-zcode` |
-| 起始 HEAD | `dd152e5db6d073743b19672b6ec3210a1aec2ca5` |
-| 交付提交链 | `d57b80e` → `b4df30d` → `7e0e76d` → `07fb36b` → 见最新本地提交 |
+| 起始 HEAD | `b438af0904e46125ecf871b765d1469414c0f6bf` |
+| 交付提交链 | `d57b80e` → `b4df30d` → `7e0e76d` → `07fb36b` → `b438af0` → 见最新本地提交 |
 | 共同基线 | `33a39ff1c10f89d07b1ae6c7e9a96c859fb1f2bd` |
 | 开工 status | `M backend/mvnw.cmd`（既有 CRLF 行尾变更工件，非本任务产物，**未暂存、未提交**） |
 | 对端已交付基线 | DeepSeek `208fd5ebebf3720583adfe74cc4d0967acb5c7b3`（M1-D1 R-D1/R-D2 整改后，46/46 离线检查） |
 | Node / Python | Node `v26.5.0` / Python `3.12.13` (FastAPI 0.159.1, pytest 9.1.1, uvicorn 0.54.0) |
 
 已完整读取：
-- 派发任务书与补充卡：`docs/dispatch/m1-z1-zcode.md`、`m1-z1-dev-synthetic-trial.md`
-- Codex 审查与独立探针：`m1-z1-codex-round1.md`、`m1-z1-codex-interim-20261023.md`、`m1-z1-codex-production-bundle-boundary-20261023.md`、`m1-z1-codex-resume-independent-20261023.md`、`m1-z1-codex-ndjson-independent-20261023.md`
+- 派发任务书与补充卡：`docs/dispatch/m1-z1-zcode.md`、`m1-z1-dev-synthetic-trial.md`、`m1-z1-ui-tool-log-only-20261026.md`
+- Codex 审查与独立探针：`m1-z1-codex-round1.md`、`m1-z1-codex-interim-20261023.md`、`m1-z1-codex-production-bundle-boundary-20261023.md`、`m1-z1-codex-resume-independent-20261023.md`、`m1-z1-codex-ndjson-independent-20261023.md`、`m1-z1-codex-round2-20261023.md`、`m1-z1-codex-round3-20261023.md`、`m1-z1-codex-round4-20261023.md`
 - 正式设计：`docs/superpowers/specs/2026-10-08-studypilot-harness-integration-design.md`
 - 实施计划：`docs/superpowers/plans/2026-10-08-studypilot-pluggable-harness-runtime.md` 第 4 节
 - 运行时契约：`contracts/agent-runtime/README.md` 与 `runtime.schema.json`
@@ -152,6 +152,13 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 - 原版 Harness TS 控制插件将 `SESSION_CLOSED` 写入磁盘投影（sequence 推进至 2，`controllerDurableClosed: true`）；
 - Codex 独立探针 `m1-z1-lifecycle-independent-probe.py --case capacity` 实测通过（**STATUS: PASS**，驱逐快照 `lastSequence=2`，投影末尾事件为 `SESSION_CLOSED`，控制器持久关闭证实）。
 
+### 2.14 用户试用反馈：前端移除工具调用明细，保留日志与事件流（2026-10-26）
+- 依据用户 2026-10-26 前端试用反馈（“交互逻辑大体可用，但工具调用过程冗余，只保留日志，不必前端显示”），从 `FloatingAgentHost.vue` 彻底移除工具调用明细区域（包括数量、工具名、状态及 JSON 摘要展示）；
+- 清除失去用途的 `formatSummary` 格式化函数及 `.tool-calls-container`、`.tool-calls-title`、`.tool-call-item` 等无用 CSS，不引入折叠或开关按钮；
+- 保持回答文本、必要运行状态（Working 旋转指示、Stop 按钮、连接/重连/错误徽章）、新建会话与退出逻辑完整可用；
+- **后端与控制契约完全保留**：原版 Harness 工具执行、`CALL_STARTED` / `CALL_FINISHED` 协议事件、SSE 传输、持久投影日志与 `floatingAgentStore` 中的 `toolCalls` 审计数据严格保留，不为隐藏 UI 停掉工具或丢弃事件；
+- 行为单测 `FloatingAgentHost.spec.ts` 优先红绿验证：toolCalls 存在时 store 正常记录，但前端页面彻底不出现调用明细容器与工具名称。
+
 ## 3. 测试与验证结果
 
 ### 3.1 Python 全量单测与集成测试
@@ -185,7 +192,7 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 - `agent-service/app/integration/worker.py`: `be3c90e9579dfef387b04ee7deeffa8fcabc720866838d308472ab22e006c085`
 - `agent-service/app/integration/worker_driver.mjs`: `d95888d523ddb59e3a542d0aa0b3fe9b1ce2dd90b5021f7efec2ca2ca407b98a`
 - `web/src/modules/floating-agent/floatingAgentStore.ts`: `d84347b24063d2adebf4e25a2b3f0519d179731527f670eb19742c8b469e1836`
-- `web/src/modules/floating-agent/FloatingAgentHost.vue`: `78b2a66bbdb452345fd08ef0fc150f005aa026bde4b47cc07424188cd2b4e33a`
+- `web/src/modules/floating-agent/FloatingAgentHost.vue`: `543f01917f9335d5a6f9cf62b399ce6d7cc1ffa62a9d16b6aade3852ed264693`
 - `web/src/services/devSyntheticAdapter.ts`: `ca01c1abe1fc0e2d820094834690ba0861fd62abf69445a245cccc83ad91ec05`
 - `web/src/stores/auth.ts`: `23b94b678637f7815c5b7b49618b0eaf5ce04b72ff175f9c1b281288cb485283`
 - `web/src/components/AppShell.vue`: `4dd97278d74755d369fc9a6bc3209d59ac09bd577bbdaab333cdb4702e9dd4c9`
@@ -194,14 +201,14 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
 1. **登录页入口**：访问 `http://localhost:5173/login`，展示“M1 离线开发试用通道”按钮；
 2. **进入真实业务页**：点击按钮进入 `http://localhost:5173/dashboard`，页面加载现有 `DashboardView.vue` 与 `AppShell.vue`，展示合成学员账号、合成指标卡片（今日任务 1/2，进行中课程 Spring Boot 基础），顶栏展示“离线演示 · 合成数据模式”横幅；检查网络请求确认**零 Java /api/** 真实网络请求；
 3. **在工作台唤起悬浮面板**：点击右下角悬浮球，面板展开，标注离线演示；
-4. **第一问（工具循环）**：点击“我现在进度怎样？”，真实 dsh worker 运行，工具卡片实时展示 `roadmap.current.get`（SUCCEEDED）与 `roadmap.node.get`（SUCCEEDED），回答组织了“必修完成 3/8”“Spring Boot 基础”；
+4. **第一问（工具循环与无明细展示）**：点击“我现在进度怎样？”，真实 dsh worker 运行，工具在原版 Harness 投影与 store 中真实产生 `roadmap.current.get` 与 `roadmap.node.get`，前端界面仅展示 Working 状态与回答文本，彻底不显示工具明细与摘要，回答组织了“必修完成 3/8”“Spring Boot 基础”；
 5. **第二问（时间限制）**：输入“今天只有三十分钟呢？”，调用 `learning.tasks.list`（SUCCEEDED），回答明确指出 30 分钟是用户给出的时间限制，非系统记录；
 6. **第三问（真实 Stop 取消）**：输入“请开始取消演示”，在飞流式展示前缀时点击常驻 Stop 按钮，面板展示“终态：CANCELLED”，如实保留被取消前缀“正在整理长答案”；
 7. **第四问（Stop 之后明确新问）**：在同一会话输入“关闭演示”，正常接收并回答“离线演示：这条轮次只做直接回答，未调用任何工具”，终态 `COMPLETED(ok=True)`，sequence 推进至 23（证实 cancel 仅取消当前轮次，结束后可正常继续提问）；
 8. **页面刷新会话复用（实测连续刷新）**：刷新 `http://localhost:5173/dashboard`，会话 ID 严格保持为 `sess-85c930037e7b37ad`，悬浮面板自动从 `sessionStorage` 恢复会话与完整历史气泡，**未新建任何 worker，实例数保持为 1，无 4/4 上限报警**；
 9. **worker 进程死亡与中断恢复（真实新轮与零工具重放）**：
    - 在后台终止原 worker 进程 PID `27497`（`kill -9`），后端快照标记 `status=LOST, lastSequence=23, workerPid=27497`；
-   - 在面板输入“我刚才说的时间限制是多少？”，前端捕获并自动触发 `resumeSession`，后端启动新 worker PID `28930`，通过原 `agents.resume` 恢复持久日志；
+   - 在面板发送“我刚才说的时间限制是多少？”，前端捕获并自动触发 `resumeSession`，后端启动新 worker PID `28930`，通过原 `agents.resume` 恢复持久日志；
    - 投影事件产生 `SESSION_OPENED`（seq 24）、`PROGRESS(resume)`（seq 25），新轮 `turn-0005`（seq 26~29），回答包含“你刚才给出的限制是 30 分钟（来自会话历史中的上一条用户消息，不是系统记录）”；
    - 新轮严格零工具调用（`CALL_STARTED` 增量严格为 0），mock 请求数严格只增加 1（7 → 8，第 8 条请求包含全部 16 条历史消息），快照更新为 `status=READY, lastSequence=29, workerPid=28930`。
 
@@ -219,6 +226,7 @@ web/src/services/http.ts（仅开发环境且试用激活时拦截白名单只�
    - **4/4 实例上限修复真实证据说明**：此前手动清空旧 worker 进程仅为临时重置测试目录，绝对不能作为 4/4 修复证据。真正的修复已通过双重程序化机制完成闭环并留有确凿实测数据：
      - **前端会话复用证据**：在 `/dashboard` 真实业务页连续 5 次执行完整页面重载（`iteration: 1..5`），会话 ID 严格保持为 `sess-373efbc92492ce63`（本轮为 `sess-85c930037e7b37ad`），未新建任何 worker，`hasLimitError: false`，从根本上消除了页面重载导致的实例泄露；
      - **后端有界驱逐证据**：在后端 4 个活跃 READY worker（PIDs `73648`, `73827`, `73852`, `73669`，本轮为 `12615` 等）占满 4/4 槽位时，通过真实请求验证 `_reclaim_oldest_ready(grace_seconds=10)` 自动识别最老空闲会话，派发真实 `close` 落盘 `SESSION_CLOSED`（`lastSequence=2`）并回收进程，成功接纳新会话，返回 HTTP 200 `ACCEPTED`，全程零人工干预。
+6. **已知限制单列**：刷新后用户提问气泡缺失仍单列（页面刷新后历史回答完整恢复，但用户提问气泡在持久化 events 中未作为独立事件下发，待后续版本统一扩展）。
 
 ## 5. 试用与下一步建议
 

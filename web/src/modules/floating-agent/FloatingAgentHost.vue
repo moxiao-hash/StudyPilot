@@ -135,29 +135,6 @@
         </button>
       </div>
 
-      <!-- 工具调用过程折叠卡片（先于消息或内嵌于消息） -->
-      <div v-if="store.toolCalls.length > 0" class="tool-calls-container">
-        <div class="tool-calls-header">
-          <span class="tool-calls-title">🛠 工具调用过程 ({{ store.toolCalls.length }})</span>
-        </div>
-        <ul class="tool-calls-list">
-          <li
-            v-for="call in store.toolCalls"
-            :key="call.callId"
-            class="tool-call-item"
-          >
-            <span class="tool-name">{{ call.toolName }}</span>
-            <span
-              class="tool-status"
-              :class="`status-${call.status.toLowerCase()}`"
-            >
-              {{ call.status }}
-            </span>
-            <span v-if="call.summary" class="tool-summary">{{ formatSummary(call.summary) }}</span>
-          </li>
-        </ul>
-      </div>
-
       <!-- 消息气泡区 -->
       <div class="panel-body">
         <div v-if="store.messages.length === 0 && !store.activeTurn" class="empty-hint">
@@ -250,11 +227,6 @@ function onFormSubmit() {
   const q = inputQuery.value
   inputQuery.value = ''
   void store.sendUserMessage(q)
-}
-
-/** 工具摘要可读性：长 JSON 截断展示（完整数据在事件流中保留）。 */
-function formatSummary(s: string): string {
-  return s.length > 140 ? `${s.slice(0, 140)}…` : s
 }
 
 onBeforeUnmount(() => {
@@ -485,54 +457,6 @@ onBeforeUnmount(() => {
 
 .btn-error-action:hover {
   background: #b91c1c;
-}
-
-.tool-calls-container {
-  padding: 8px 14px;
-  background: #f1f5f9;
-  border-bottom: 1px solid #e2e8f0;
-  font-size: 12px;
-  max-height: 110px;
-  overflow-y: auto;
-}
-
-.tool-calls-title {
-  font-weight: 600;
-  color: #475569;
-}
-
-.tool-calls-list {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-
-.tool-call-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
-}
-
-.tool-name {
-  font-family: monospace;
-  color: #1e293b;
-}
-
-.tool-status {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 4px;
-  border-radius: 3px;
-}
-
-.tool-status.status-succeeded { background: #dcfce7; color: #166534; }
-.tool-status.status-running { background: #e0e7ff; color: #3730a3; }
-.tool-status.status-failed { background: #fee2e2; color: #991b1b; }
-
-.tool-summary {
-  color: #64748b;
-  font-size: 11px;
 }
 
 .panel-body {
