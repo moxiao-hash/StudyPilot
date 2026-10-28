@@ -38,6 +38,15 @@
         <div class="header-actions">
           <button
             class="icon-btn"
+            data-testid="toggle-settings-btn"
+            title="开发试用设置"
+            aria-label="开发试用设置"
+            @click="store.toggleSettings"
+          >
+            ⚙️
+          </button>
+          <button
+            class="icon-btn"
             title="新建会话"
             aria-label="新建会话"
             :disabled="store.restarting || store.working"
@@ -56,11 +65,22 @@
         </div>
       </header>
 
+      <!-- 开发试用设置面板 -->
+      <OfficialApiSettings v-if="store.showSettings" />
+
       <!-- 必须展示的显著免责声明（派发卡 §11/§13 强制要求） -->
       <aside data-testid="offline-demo-banner" class="demo-banner">
         <span class="banner-icon" aria-hidden="true">ℹ️</span>
         <div class="banner-body">
-          <p class="banner-text">
+          <p v-if="store.runtimeMode === 'deepseek-official' && store.keyConfigured" class="banner-text">
+            <strong>真实模型 · 合成数据模式</strong>
+            <span>（DeepSeek-Flash + 离线合成数据，无真实账户与写操作）</span>
+          </p>
+          <p v-else-if="store.runtimeMode === 'deepseek-official' && !store.keyConfigured" class="banner-text">
+            <strong>真实模型试用模式</strong>
+            <span class="banner-warn">（未配置 API Key，请点击右上角 ⚙️ 录入临时密钥）</span>
+          </p>
+          <p v-else class="banner-text">
             <strong>离线演示 · 合成数据</strong>
             <span>（M1 工程闭环，不使用真实模型/用户数据/付费 API/写操作）</span>
           </p>
@@ -196,6 +216,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import OfficialApiSettings from './OfficialApiSettings.vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
 
 const store = useFloatingAgentStore()
@@ -212,6 +233,7 @@ function onTriggerClick() {
   store.openPanel()
   // 面板打开即建立/复用会话并订阅事件流；失败仅显示在本面板，不阻断业务页
   void store.initSession()
+  void store.refreshKeyStatus()
 }
 
 function onNewConversation() {

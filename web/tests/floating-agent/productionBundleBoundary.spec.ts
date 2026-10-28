@@ -34,6 +34,11 @@ describe('Production Bundle Boundary (M1-Z1 Codex requirement)', () => {
       'synthetic-demo@studypilot.local',
       'M1 离线开发试用通道',
       '进入合成演示工作台',
+      'api-key-input',
+      'official-api-settings',
+      'deepseek-official',
+      'deepseek-official-first-trial',
+      'api.deepseek.com',
     ]
 
     for (const file of files) {

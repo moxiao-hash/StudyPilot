@@ -64,8 +64,11 @@ def build_worker_command(
     harness_root: str,
     plugin_worktree: str,
     mock_requests: str,
+    api_key: str | None = None,
+    mode: str = "offline-mock",
+    base_url: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
-    """组装真实 dsh CLI 启动命令与环境（幂等：profile 只建一次）。"""
+    """组装真实 dsh CLI 启动命令与环境（环境白名单清洗，杜绝宿主机密钥泄漏）。"""
     import os
 
     verify_upstream(harness_root, plugin_worktree)
@@ -105,32 +108,61 @@ def build_worker_command(
         link.unlink()
     link.symlink_to(plugin_dir, target_is_directory=True)
 
-    patch = (
-        "# M1-Z1 offline worker overlay (ZCode Owner; evidence/test scaffolding only).\n"
-        "- insert:\n"
-        f"    - id: studypilot-mock-provider\n"
-        f"      name: '{plugin_dir / 'tests' / 'fixtures' / 'mock-provider.ts'}'\n"
-        "      config:\n"
-        "        provider: mock\n"
-        "        model: mock-m1\n"
-        f"        requestLog: '{mock_requests}'\n"
-        f"    - id: studypilot-worker-driver\n"
-        f"      name: '{driver}'\n"
-        "      config: {}\n"
-    )
+    if mode == "deepseek-official":
+        endpoint = base_url or "https://api.deepseek.com"
+        patch = (
+            "# M1-Z1 official API overlay (ZCode Owner; synthetic data trial).\n"
+            "- id: llm-deepseek\n"
+            "  disabled: false\n"
+            "  config:\n"
+            "    protocol: chat-completions\n"
+            f"    baseURL: '{endpoint}'\n"
+            "    apiKeyEnv: STUDYPILOT_DEEPSEEK_KEY\n"
+            "    thinking: disabled\n"
+            "    reasoningEffort: off\n"
+            "    maxTokens: 2048\n\n"
+            "- id: agent-default-model\n"
+            "  config:\n"
+            "    provider: deepseek-official\n"
+            "    model: deepseek-flash\n\n"
+            "- insert:\n"
+            f"    - id: studypilot-worker-driver\n"
+            f"      name: '{driver}'\n"
+            "      config: {}\n"
+        )
+    else:
+        patch = (
+            "# M1-Z1 offline worker overlay (ZCode Owner; evidence/test scaffolding only).\n"
+            "- insert:\n"
+            f"    - id: studypilot-mock-provider\n"
+            f"      name: '{plugin_dir / 'tests' / 'fixtures' / 'mock-provider.ts'}'\n"
+            "      config:\n"
+            "        provider: mock\n"
+            "        model: mock-m1\n"
+            f"        requestLog: '{mock_requests}'\n"
+            f"    - id: studypilot-worker-driver\n"
+            f"      name: '{driver}'\n"
+            "      config: {}\n"
+        )
     (profile_dir / "cordis.patch.yml").write_text(patch)
 
     node = shutil.which("node")
     if node is None:
         raise UpstreamFailed("node executable not found on PATH")
 
-    env = {
-        **os.environ,
+    # 最小白名单环境变量，绝不展开 **os.environ
+    whitelist_vars = [
+        "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
+        "SYSTEMROOT", "WINDIR", "NODE_PATH", "HOME", "USER", "LOGNAME"
+    ]
+    env = {k: os.environ[k] for k in whitelist_vars if k in os.environ}
+    env.update({
         "DSH_HOME": str(home),
         "DSH_STUDYPILOT_PROJECTION_DIR": str(projections),
         "DSH_TELEMETRY_DISABLED": "1",
-        "DEEPSEEK_API_KEY": "",
-    }
+        "DEEPSEEK_API_KEY": "",  # 显式空字符串，屏蔽宿主机全局 Key 回退
+        "STUDYPILOT_DEEPSEEK_KEY": api_key or "",
+    })
     command = [node, str(cli), "--profile", "m1z1"]
     return command, env
 

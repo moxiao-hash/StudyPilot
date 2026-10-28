@@ -38,9 +38,21 @@ function errorPayload(error) {
 async function runOp(control, op, params) {
   switch (op) {
     case 'create':
-      return control.create({ sessionId: params.sessionId, configVersion: params.configVersion })
+      return control.create({
+        sessionId: params.sessionId,
+        configVersion: params.configVersion,
+        provider: params.provider,
+        model: params.model,
+        maxTokens: params.maxTokens,
+      })
     case 'resume':
-      return control.resume({ sessionId: params.sessionId, configVersion: params.configVersion })
+      return control.resume({
+        sessionId: params.sessionId,
+        configVersion: params.configVersion,
+        provider: params.provider,
+        model: params.model,
+        maxTokens: params.maxTokens,
+      })
     case 'prompt':
       return control.prompt({
         sessionId: params.sessionId,

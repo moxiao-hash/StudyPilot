@@ -94,13 +94,50 @@ function postJson(url: string, body: unknown): Promise<Response> {
   })
 }
 
+export interface KeyStatusResult {
+  configured: boolean
+  provider: string
+  model: string
+  budget?: {
+    totalBudgetCny: number
+    spentCny: number
+    remainingCny: number
+    dispatches: number
+  }
+}
+
+/** 获取本地开发临时 API Key 状态与预算信息（不含明文 Key）。 */
+export async function getKeyStatus(baseUrl: string, owner = 'offline-demo'): Promise<KeyStatusResult> {
+  const resp = await fetch(`${baseUrl}/settings/key?owner=${encodeURIComponent(owner)}`)
+  return (await parseEnvelope(resp)) as unknown as KeyStatusResult
+}
+
+/** 提交本地开发临时 API Key（纯内存暂存，服务重启或撤销后清空）。 */
+export async function submitKey(baseUrl: string, owner: string, key: string): Promise<void> {
+  const resp = await postJson(`${baseUrl}/settings/key`, { owner, key })
+  await parseEnvelope(resp)
+}
+
+/** 撤销本地开发临时 API Key 并清空。 */
+export async function clearKey(baseUrl: string, owner = 'offline-demo'): Promise<void> {
+  const resp = await fetch(`${baseUrl}/settings/key?owner=${encodeURIComponent(owner)}`, {
+    method: 'DELETE',
+  })
+  await parseEnvelope(resp)
+}
+
 /** 创建离线演示会话（真实 worker 由服务端启动并被控制插件确认）。 */
-export async function createSession(baseUrl: string, configVersion = 'cfg-m1-z1-offline01'): Promise<CreateSessionResult> {
+export async function createSession(
+  baseUrl: string,
+  mode: 'offline-mock' | 'deepseek-official' = 'offline-mock',
+  configVersion = 'cfg-m1-z1-offline01',
+): Promise<CreateSessionResult> {
   const resp = await postJson(`${baseUrl}/sessions`, {
     protocolVersion: '1.0-draft',
     requester: { owner: 'offline-demo' },
     identity: offlineIdentity(),
     configVersion,
+    mode,
   })
   const body = await parseEnvelope(resp)
   const session = (body.session ?? {}) as { sessionId?: string; configVersion?: string }

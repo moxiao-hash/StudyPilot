@@ -122,4 +122,61 @@ describe('floatingAgentStore (M1 offline)', () => {
       globalThis.fetch = origFetch
     }
   })
+
+  it('supports runtimeMode switching and key lifecycle without leaking key to store state', async () => {
+    const store = useFloatingAgentStore()
+    expect(store.runtimeMode).toBe('offline-mock')
+
+    const origFetch = globalThis.fetch
+    const postedBodies: any[] = []
+    globalThis.fetch = ((async (url: unknown, init?: RequestInit) => {
+      const u = String(url)
+      if (u.includes('/settings/key') && init?.method === 'POST') {
+        postedBodies.push(JSON.parse(init.body as string))
+        return new Response(JSON.stringify({ status: 'ACCEPTED' }), { status: 200 })
+      }
+      if (u.includes('/settings/key') && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ status: 'ACCEPTED' }), { status: 200 })
+      }
+      if (u.includes('/settings/key')) {
+        return new Response(
+          JSON.stringify({
+            status: 'ACCEPTED',
+            configured: postedBodies.length > 0,
+            provider: 'deepseek-official',
+            model: 'deepseek-flash',
+            budget: {
+              totalBudgetCny: 5.0,
+              spentCny: 0.0,
+              remainingCny: 5.0,
+              dispatches: 0,
+            },
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response('{}', { status: 200 })
+    }) as unknown) as typeof fetch
+
+    try {
+      await store.setRuntimeMode('deepseek-official')
+      expect(store.runtimeMode).toBe('deepseek-official')
+
+      await store.submitApiKey('sk-ephemeral-test-1234567890')
+      expect(postedBodies).toHaveLength(1)
+      expect(postedBodies[0].key).toBe('sk-ephemeral-test-1234567890')
+      expect(store.keyConfigured).toBe(true)
+      expect(store.budgetInfo?.totalBudgetCny).toBe(5.0)
+
+      // Ensure key is NOT stored in store properties
+      expect((store as any).apiKey).toBeUndefined()
+      expect((store as any).key).toBeUndefined()
+
+      await store.revokeApiKey()
+      expect(store.keyConfigured).toBe(true) // response mock
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  })
 })
+

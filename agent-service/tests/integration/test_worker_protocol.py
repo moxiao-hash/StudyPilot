@@ -139,3 +139,27 @@ def test_call_timeout_fails(tmp_path):
             w.call("hang", {}, timeout_seconds=1.0)
     finally:
         w.shutdown()
+
+
+def test_worker_environment_is_scrubbed_and_does_not_leak_ambient_env(tmp_path, monkeypatch):
+    from app.integration.worker import build_worker_command
+
+    monkeypatch.setenv("LEAKED_SECRET_KEY", "super-secret-value-123")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-proj-leaked-openai-key")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret-key-456")
+
+    _, env = build_worker_command(
+        session_id="sess-envtest0001",
+        runtime_root=tmp_path / "rt",
+        harness_root="/Users/moxiao/Desktop/Deepseek Harness",
+        plugin_worktree="/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek",
+        mock_requests=str(tmp_path / "req.jsonl"),
+        api_key="sk-dev-ephemeral-key-999",
+    )
+
+    assert "LEAKED_SECRET_KEY" not in env
+    assert "OPENAI_API_KEY" not in env
+    assert "AWS_SECRET_ACCESS_KEY" not in env
+    assert env["STUDYPILOT_DEEPSEEK_KEY"] == "sk-dev-ephemeral-key-999"
+    assert env["DSH_TELEMETRY_DISABLED"] == "1"
+

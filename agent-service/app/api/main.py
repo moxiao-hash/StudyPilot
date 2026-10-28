@@ -15,11 +15,13 @@ import threading
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
+from decimal import Decimal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.integration.worker import ControlWorker, WorkerOpError, build_worker_command
+from app.runtime.config import OFFICIAL_BASE_URL, OFFICIAL_MODEL, OFFICIAL_PROVIDER
 from app.runtime.errors import (
     CancelBlocked,
     Conflict,
@@ -29,7 +31,13 @@ from app.runtime.errors import (
     SequenceExpired,
     UpstreamFailed,
 )
+from app.runtime.secret_store import DevEphemeralSecretStore, InvalidKeyError
 from app.runtime.sessions import SessionManager
+from app.runtime.trial_budget import (
+    BudgetExhausted,
+    TrialBudgetManager,
+    calculate_actual_cost,
+)
 
 PROTOCOL_VERSION = "1.0-draft"
 
@@ -84,7 +92,27 @@ def create_app(
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
 
-    app = FastAPI(title="StudyPilot Agent Service (M1 offline)", version="0.2.0")
+    # 官方试用：受控临时 SecretStore 与持久 5 元总预算管理器
+    budget_file = sd / "trial_budget" / "budget.json"
+    budget_manager = TrialBudgetManager(budget_file)
+    in_flight_budget_reservations: dict[str, str] = {}
+
+    def _on_key_revoked(owner: str) -> None:
+        """Key 撤销时立即清理关联会话的活跃 worker，不留无密钥进程。"""
+        with workers_lock:
+            for sid, w in list(workers.items()):
+                rec = manager.get(sid)
+                if rec and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
+                    workers.pop(sid, None)
+                    try:
+                        w.kill()
+                    except Exception:
+                        pass
+                    manager.sync_worker_state(sid, worker_alive=False)
+
+    secret_store = DevEphemeralSecretStore(on_revoked=_on_key_revoked)
+
+    app = FastAPI(title="StudyPilot Agent Service (M1 offline & official)", version="0.3.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -94,6 +122,8 @@ def create_app(
     )
     app.state.manager = manager
     app.state.workers = workers
+    app.state.secret_store = secret_store
+    app.state.budget_manager = budget_manager
 
     def _new_rid() -> str:
         return f"req-{secrets.token_hex(8)}"
@@ -106,6 +136,7 @@ def create_app(
             "SequenceExpired": 410,
             "NotFound": 404,
             "UpstreamFailed": 502,
+            "BudgetExhausted": 409,
         }
         code = status_code_by_name.get(type(exc).__name__, 500)
         # RuntimeErrorBase.__str__ 已带 "CODE: " 前缀；信封单独携带 code，避免重复
@@ -126,16 +157,29 @@ def create_app(
     def _on_worker_event(session_id: str, event: dict) -> None:
         """worker 投影事件 → 先落盘（去重/单调）再发布。"""
         etype = str(event.get("type"))
+        payload = event.get("payload") or {}
         manager.append_event(
             session_id,
             event_id=str(event.get("eventId")),
             type_=etype,
-            payload=event.get("payload") or {},
+            payload=payload,
             turn_id=event.get("turnId"),
             call_id=event.get("callId"),
             publish=None,
         )
-        if etype == "TURN_FINISHED":
+        if etype == "USAGE_REPORTED":
+            res_id = in_flight_budget_reservations.pop(session_id, None)
+            if res_id:
+                inp = int(payload.get("inputTokens", 0))
+                out = int(payload.get("outputTokens", 0))
+                cache_read = int(payload.get("cacheReadTokens", 0))
+                cost = calculate_actual_cost(input_tokens=inp, output_tokens=out, cache_read_tokens=cache_read)
+                budget_manager.settle(res_id, cost)
+        elif etype == "TURN_FINISHED":
+            res_id = in_flight_budget_reservations.pop(session_id, None)
+            if res_id:
+                # 异常取消或无 usage 报告时：保守保留预留作为支出（fail-closed，绝不清零）
+                budget_manager.settle_unknown_or_failed(res_id)
             rec = manager.get(session_id)
             if rec and rec.status in ("RUNNING", "CANCELLING"):
                 with manager._lock:
@@ -170,12 +214,19 @@ def create_app(
 
     def _start_real_worker(rec) -> ControlWorker:
         assert integration is not None
+        mode = rec.extra.get("mode", "offline-mock")
+        owner = rec.owner
+        api_key = secret_store.get_key(owner) if mode == "deepseek-official" else None
+        base_url = integration.get("base_url") if mode == "deepseek-official" else None
         command, env = build_worker_command(
             session_id=rec.session_id,
             runtime_root=Path(integration["runtime_root"]),
             harness_root=integration["harness_root"],
             plugin_worktree=integration["plugin_worktree"],
             mock_requests=integration["mock_requests"],
+            api_key=api_key,
+            mode=mode,
+            base_url=base_url,
         )
         worker = ControlWorker(
             session_id=rec.session_id,
@@ -203,6 +254,54 @@ def create_app(
 
         return worker
 
+    def _assert_loopback_origin(request: Request) -> None:
+        origin = request.headers.get("origin")
+        if origin:
+            host_part = origin.split("://")[-1].split(":")[0]
+            if host_part not in ("localhost", "127.0.0.1", "::1", "testserver"):
+                raise HTTPException(403, f"Forbidden Origin: {origin}")
+        host_header = request.headers.get("host", "").split(":")[0]
+        if host_header and host_header not in ("localhost", "127.0.0.1", "::1", "testserver"):
+            raise HTTPException(403, f"Forbidden Host: {host_header}")
+
+    @app.get("/agent/v1/settings/key")
+    async def get_key_status(request: Request) -> dict:
+        _assert_loopback_origin(request)
+        owner = request.query_params.get("owner", "default-owner")
+        status = secret_store.get_status(owner)
+        bstate = budget_manager.get_state()
+        return {
+            **status,
+            "budget": {
+                "batchId": bstate.batch_id,
+                "totalCny": float(bstate.total_budget_cny),
+                "spentCny": float(bstate.spent_cny),
+                "reservedCny": float(bstate.reserved_cny),
+                "remainingCny": float(bstate.remaining_cny),
+                "dispatches": bstate.dispatches,
+            },
+        }
+
+    @app.post("/agent/v1/settings/key")
+    async def set_key(request: Request) -> JSONResponse:
+        _assert_loopback_origin(request)
+        body = await request.json()
+        owner = str(body.get("owner", "default-owner"))
+        key = str(body.get("key", ""))
+        try:
+            secret_store.set_key(owner, key)
+        except InvalidKeyError as exc:
+            return JSONResponse({"status": "REJECTED", "error": {"code": exc.code, "message": str(exc)}}, status_code=400)
+        return JSONResponse({"status": "ACCEPTED", "configured": True})
+
+    @app.post("/agent/v1/settings/key/clear")
+    async def clear_key(request: Request) -> JSONResponse:
+        _assert_loopback_origin(request)
+        body = await request.json() if request.headers.get("content-length", "0") not in ("0", "") else {}
+        owner = str(body.get("owner", "default-owner"))
+        secret_store.clear_key(owner)
+        return JSONResponse({"status": "ACCEPTED", "configured": False})
+
     @app.get("/agent/v1/health")
     async def health() -> dict:
         return {
@@ -220,23 +319,51 @@ def create_app(
         if not identity or identity.get("issuer") != "studypilot-java":
             return JSONResponse(_envelope(rid, "REJECTED", error={"code": "UNAUTHENTICATED", "message": "missing or invalid identity assertion"}), status_code=401)
         owner = str((body.get("requester") or {}).get("owner") or identity.get("subjectRef") or "anonymous")
-        config_version = str(body.get("configVersion") or "cfg-m1-offline-01")
+        mode = str(body.get("mode") or "offline-mock")
+        config_version = str(body.get("configVersion") or ("cfg-m1-official-01" if mode == "deepseek-official" else "cfg-m1-offline-01"))
+
+        if mode == "deepseek-official":
+            key = secret_store.get_key(owner)
+            if not key:
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": f"missing API key for {owner}; configure key before official trial"}
+                ), status_code=401)
+            bstate = budget_manager.get_state()
+            if bstate.remaining_cny <= Decimal("0.000000"):
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "BUDGET_EXHAUSTED", "message": f"trial budget of 5 CNY is exhausted (spent: {bstate.spent_cny} CNY)"}
+                ), status_code=409)
+
         _reap_closed_or_dead_workers()
         try:
             rec = manager.create(owner=owner, config_version=config_version)
+            rec.extra["mode"] = mode
+            manager._write_state(rec)
         except Conflict as exc:
             evicted_sid = manager._reclaim_oldest_ready(grace_seconds=10)
             if evicted_sid:
                 _reap_closed_or_dead_workers()
                 try:
                     rec = manager.create(owner=owner, config_version=config_version)
+                    rec.extra["mode"] = mode
+                    manager._write_state(rec)
                 except Conflict as exc2:
                     return _err_response(rid, exc2)
             else:
                 return _err_response(rid, exc)
         try:
             worker = _start_worker(rec)
-            result = worker.call("create", {"sessionId": rec.session_id, "configVersion": config_version})
+            provider = "deepseek-official" if mode == "deepseek-official" else "mock"
+            model = "deepseek-flash" if mode == "deepseek-official" else "mock-m1"
+            result = worker.call("create", {
+                "sessionId": rec.session_id,
+                "configVersion": config_version,
+                "provider": provider,
+                "model": model,
+                "maxTokens": 2048,
+            })
         except (UpstreamFailed, Conflict) as exc:
             manager.record_worker_lost(rec.session_id, detail=str(exc))
             return _err_response(rid, exc)
@@ -269,7 +396,16 @@ def create_app(
                 spawned_here = True
                 with workers_lock:
                     workers[sid] = worker
-            result = worker.call("resume", {"sessionId": sid, "configVersion": rec.config_version})
+            mode = rec.extra.get("mode", "offline-mock")
+            provider = "deepseek-official" if mode == "deepseek-official" else "mock"
+            model = "deepseek-flash" if mode == "deepseek-official" else "mock-m1"
+            result = worker.call("resume", {
+                "sessionId": sid,
+                "configVersion": rec.config_version,
+                "provider": provider,
+                "model": model,
+                "maxTokens": 2048,
+            })
         except WorkerOpError as exc:
             if spawned_here and worker is not None:
                 with workers_lock:
@@ -310,15 +446,32 @@ def create_app(
             return _err_response(rid, UpstreamFailed(f"session {sid} worker is not running; call resume to restart it"))
         if rec.stopped or rec.status in ("CANCELLING", "CLOSED"):
             return _err_response(rid, CancelBlocked(f"session {sid} is stopped; new prompts rejected (call resume to continue)"))
+
+        mode = rec.extra.get("mode", "offline-mock")
+        if mode == "deepseek-official":
+            key = secret_store.get_key(rec.owner)
+            if not key:
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": f"API key for {rec.owner} was revoked; reconfigure key"}
+                ), status_code=401)
+            try:
+                res_id = budget_manager.reserve(Decimal("0.250000"), session_id=sid, model="deepseek-flash")
+                in_flight_budget_reservations[sid] = res_id
+            except BudgetExhausted as exc:
+                return _err_response(rid, exc)
+
         try:
             worker = _worker_for(sid)
             result = worker.call("prompt", {"sessionId": sid, "messageId": message_id, "content": content})
         except WorkerOpError as exc:
+            in_flight_budget_reservations.pop(sid, None)
             mapped = _worker_op_error(exc)
             if isinstance(mapped, WorkerOpError):
                 return _err_response(rid, exc)
             return _err_response(rid, mapped)
         except (UpstreamFailed, NotFound) as exc:
+            in_flight_budget_reservations.pop(sid, None)
             return _err_response(rid, exc)
         manager.mark_running(sid)
         status = str(result.get("status") or "ACCEPTED")

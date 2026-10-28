@@ -103,4 +103,34 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[data-testid="reconnecting-badge"]').exists()).toBe(true)
   })
+
+  it('toggles settings panel and updates banner dynamically based on mode and key status', async () => {
+    const wrapper = mount(FloatingAgentHost)
+    const store = useFloatingAgentStore()
+    await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
+
+    // Initial state: mock mode
+    expect(wrapper.find('[data-testid="official-api-settings"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('离线演示 · 合成数据')
+
+    // Toggle settings
+    const toggleBtn = wrapper.find('[data-testid="toggle-settings-btn"]')
+    expect(toggleBtn.exists()).toBe(true)
+    await toggleBtn.trigger('click')
+    expect(wrapper.find('[data-testid="official-api-settings"]').exists()).toBe(true)
+
+    // Switch to official mode without key
+    store.runtimeMode = 'deepseek-official'
+    store.keyConfigured = false
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('真实模型试用模式')
+    expect(wrapper.text()).toContain('未配置 API Key')
+
+    // Configure key
+    store.keyConfigured = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('真实模型 · 合成数据模式')
+    expect(wrapper.text()).toContain('DeepSeek-Flash + 离线合成数据')
+  })
 })
+

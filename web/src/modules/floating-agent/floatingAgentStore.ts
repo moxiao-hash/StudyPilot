@@ -5,14 +5,18 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
+  clearKey as apiClearKey,
   closeSession as apiClose,
   createSession as apiCreate,
+  getKeyStatus as apiGetKeyStatus,
   resumeSession as apiResume,
+  submitKey as apiSubmitKey,
   defaultBaseUrl,
   openEventStream,
   sendPrompt as apiPrompt,
   stopTurn as apiStop,
   type EventStreamHandle,
+  type KeyStatusResult,
   type WireEvent,
 } from './floatingAgentClient'
 
@@ -45,8 +49,13 @@ export interface ChatMessage {
 }
 
 export const useFloatingAgentStore = defineStore('floatingAgent', () => {
-  // 离线演示
+  // 离线演示与运行模式
   const offlineDemo = ref(true)
+  const runtimeMode = ref<'offline-mock' | 'deepseek-official'>('offline-mock')
+  const keyConfigured = ref(false)
+  const budgetInfo = ref<KeyStatusResult['budget'] | null>(null)
+  const showSettings = ref(false)
+
   const demoLabel = ref('离线演示 · 合成数据（M1，不接真实模型/用户数据）')
 
   const open = ref(false)
@@ -224,7 +233,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
     // 2. 正常新建会话
     try {
-      const out = await apiCreate(baseUrl)
+      const out = await apiCreate(baseUrl, runtimeMode.value)
       sessionId.value = out.sessionId
       try {
         sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
@@ -340,7 +349,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         // 显式创建全新会话（调用 apiCreate，绝不调用可能从缓存复用旧 ID 的 initSession）
         connState.value = 'connecting'
         try {
-          const out = await apiCreate(baseUrl)
+          const out = await apiCreate(baseUrl, runtimeMode.value)
           if (myGen !== sessionGen) return
           sessionId.value = out.sessionId
           try {
@@ -391,6 +400,48 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     }
   }
 
+  /** 获取 API Key 配置与预算状态。 */
+  async function refreshKeyStatus(baseUrl = defaultBaseUrl()): Promise<void> {
+    try {
+      const res = await apiGetKeyStatus(baseUrl)
+      keyConfigured.value = res.configured
+      budgetInfo.value = res.budget ?? null
+    } catch {
+      // 离线开发状态获取失败时保持安全默认
+    }
+  }
+
+  /** 切换运行模式；若有活跃会话则重新创建，避免静默切换 provider。 */
+  async function setRuntimeMode(mode: 'offline-mock' | 'deepseek-official', baseUrl = defaultBaseUrl()): Promise<void> {
+    if (runtimeMode.value === mode) return
+    runtimeMode.value = mode
+    if (sessionId.value !== null) {
+      await restartSession(baseUrl)
+    }
+  }
+
+  /** 提交本地开发临时 API Key（提交后内存保存，清空前端临时值）。 */
+  async function submitApiKey(key: string, baseUrl = defaultBaseUrl()): Promise<void> {
+    await apiSubmitKey(baseUrl, 'offline-demo', key)
+    await refreshKeyStatus(baseUrl)
+    if (runtimeMode.value === 'deepseek-official' && sessionId.value === null) {
+      await initSession(baseUrl)
+    }
+  }
+
+  /** 撤销本地开发临时 API Key；若处于官方模式立即关闭活跃会话。 */
+  async function revokeApiKey(baseUrl = defaultBaseUrl()): Promise<void> {
+    await apiClearKey(baseUrl, 'offline-demo')
+    await refreshKeyStatus(baseUrl)
+    if (runtimeMode.value === 'deepseek-official' && sessionId.value !== null) {
+      await closeAndReset(baseUrl)
+    }
+  }
+
+  function toggleSettings(): void {
+    showSettings.value = !showSettings.value
+  }
+
   /** 组件卸载时释放事件流。 */
   function dispose(): void {
     eventStream?.close()
@@ -399,6 +450,15 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   return {
     offlineDemo,
+    runtimeMode,
+    keyConfigured,
+    budgetInfo,
+    showSettings,
+    toggleSettings,
+    refreshKeyStatus,
+    setRuntimeMode,
+    submitApiKey,
+    revokeApiKey,
     demoLabel,
     open,
     openPanel,
