@@ -14,11 +14,24 @@
     </div>
 
     <div class="settings-section">
+      <label class="section-label" for="local-trial-token">本地试用控制令牌</label>
+      <div class="key-input-row">
+        <input id="local-trial-token" v-model="inputToken" type="password" autocomplete="off"
+          data-testid="trial-token-input" placeholder="由本机开发启动者提供" :disabled="loading" />
+        <button data-testid="trial-authorize-btn" :disabled="loading || !inputToken.trim()" @click="onAuthorize">授权</button>
+      </div>
+      <p class="key-hint">服务端需显式启用开发试用。令牌仅留在当前页面内存，刷新后需重新授权。</p>
+      <p v-if="authorized" data-testid="trial-authorized">本地授权已验证</p>
+      <p v-if="errorMessage" role="alert" data-testid="settings-error">{{ errorMessage }}</p>
+    </div>
+
+    <div class="settings-section">
       <label class="section-label">运行模式选择：</label>
       <div class="mode-options">
         <label class="mode-option" :class="{ active: store.runtimeMode === 'offline-mock' }">
           <input
-            v-model="selectedMode"
+            :checked="store.runtimeMode === 'offline-mock'"
+            :disabled="loading"
             type="radio"
             value="offline-mock"
             name="runtimeMode"
@@ -32,7 +45,8 @@
 
         <label class="mode-option" :class="{ active: store.runtimeMode === 'deepseek-official' }">
           <input
-            v-model="selectedMode"
+            :checked="store.runtimeMode === 'deepseek-official'"
+            :disabled="loading || !authorized || store.working || store.restarting"
             type="radio"
             value="deepseek-official"
             name="runtimeMode"
@@ -119,9 +133,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
+import { authorizeLocalTrial, defaultBaseUrl, hasTrialAuthorization } from './floatingAgentClient'
 
 const store = useFloatingAgentStore()
-const selectedMode = ref(store.runtimeMode)
+const inputToken = ref('')
+const authorized = ref(hasTrialAuthorization(defaultBaseUrl()))
+const errorMessage = ref('')
 const inputKey = ref('')
 const loading = ref(false)
 
@@ -130,14 +147,30 @@ const canSubmitKey = computed(() => {
   return k.startsWith('sk-') && k.length >= 16
 })
 
-async function onModeChange(mode: 'offline-mock' | 'deepseek-official') {
-  selectedMode.value = mode
+async function onAuthorize() {
+  const token = inputToken.value.trim()
+  inputToken.value = ''
   loading.value = true
+  errorMessage.value = ''
+  try {
+    await authorizeLocalTrial(defaultBaseUrl(), token)
+    authorized.value = true
+    await store.refreshKeyStatus()
+  } catch (error) {
+    authorized.value = false
+    errorMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function onModeChange(mode: 'offline-mock' | 'deepseek-official') {
+  loading.value = true
+  errorMessage.value = ''
   try {
     await store.setRuntimeMode(mode)
-    if (mode === 'deepseek-official') {
-      await store.refreshKeyStatus()
-    }
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
   }
@@ -150,6 +183,8 @@ async function onSubmitKey() {
   loading.value = true
   try {
     await store.submitApiKey(keyToSubmit)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
   }
@@ -159,6 +194,8 @@ async function onClearKey() {
   loading.value = true
   try {
     await store.revokeApiKey()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
   }

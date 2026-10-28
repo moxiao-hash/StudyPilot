@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ipaddress
+import os
+from urllib.parse import urlsplit
 from typing import Literal
 
 from .errors import RuntimeErrorBase
@@ -17,6 +20,66 @@ OFFICIAL_MAX_TOKENS = 2048
 
 class ConfigError(RuntimeErrorBase):
     code = "INVALID_REQUEST"
+
+
+def is_loopback_host(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True, repr=False)
+class OfficialTrialAccess:
+    """Explicit local development authorization, unrelated to the provider API key.
+
+    Env bootstrap: STUDYPILOT_OFFICIAL_TRIAL_ENABLED=1 plus OWNER,
+    ACCESS_TOKEN, ALLOWED_ORIGINS and ALLOWED_HOSTS with the same prefix.
+    Origins/hosts are comma separated exact values. No secret file is read.
+    """
+
+    enabled: bool = False
+    owner: str = ""
+    access_token: str = ""
+    allowed_origins: tuple[str, ...] = ()
+    allowed_hosts: tuple[str, ...] = ()
+
+    @classmethod
+    def load(cls, supplied: dict | None, test_client_hosts: tuple[str, ...] = ()) -> OfficialTrialAccess:
+        if supplied is None:
+            prefix = "STUDYPILOT_OFFICIAL_TRIAL_"
+            supplied = {"enabled": os.environ.get(prefix + "ENABLED") == "1"}
+            if supplied["enabled"]:
+                supplied.update(
+                    owner=os.environ.get(prefix + "OWNER", ""),
+                    access_token=os.environ.get(prefix + "ACCESS_TOKEN", ""),
+                    allowed_origins=os.environ.get(prefix + "ALLOWED_ORIGINS", "").split(","),
+                    allowed_hosts=os.environ.get(prefix + "ALLOWED_HOSTS", "").split(","),
+                )
+        if supplied.get("enabled") is not True:
+            return cls()
+        owner = supplied.get("owner", "")
+        token = supplied.get("access_token", "")
+        origins = tuple(supplied.get("allowed_origins", ()))
+        hosts = tuple(supplied.get("allowed_hosts", ()))
+        if not isinstance(owner, str) or not owner.strip() or not isinstance(token, str) or len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
+            raise ValueError("official trial requires a fixed owner and a separate control token of at least 32 ASCII characters")
+        if not origins or not hosts:
+            raise ValueError("official trial requires exact allowed origins and hosts")
+        for value, origin in [(v, True) for v in origins] + [(v, False) for v in hosts]:
+            try:
+                parsed = urlsplit(value if origin else "//" + value)
+                port = parsed.port
+                valid = (parsed.scheme in ("http", "https") if origin else not parsed.scheme)
+                valid = valid and not parsed.username and not parsed.password and not parsed.path and not parsed.query and not parsed.fragment
+                valid = valid and (is_loopback_host(parsed.hostname or "") or (not origin and parsed.hostname == "testserver" and bool(test_client_hosts)))
+                if not valid or (origin and port is None):
+                    raise ValueError()
+            except (ValueError, TypeError):
+                raise ValueError("official trial origins/hosts must be exact loopback authorities with valid ports") from None
+        return cls(True, owner, token, origins, hosts)
 
 
 @dataclass(frozen=True)

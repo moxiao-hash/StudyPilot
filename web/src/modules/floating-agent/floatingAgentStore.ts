@@ -12,6 +12,9 @@ import {
   resumeSession as apiResume,
   submitKey as apiSubmitKey,
   defaultBaseUrl,
+  getSessionData,
+  hasTrialAuthorization,
+  logoutLocalTrial,
   openEventStream,
   sendPrompt as apiPrompt,
   stopTurn as apiStop,
@@ -201,20 +204,18 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
     // 1. 尝试从 sessionStorage 复用已有会话（页面刷新不新建 worker 实例）
     try {
-      const savedSid = sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY)
+      const savedSid = runtimeMode.value === 'offline-mock' ? sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY) : null
       if (savedSid) {
-        const snapResp = await fetch(`${baseUrl}/sessions/${encodeURIComponent(savedSid)}/snapshot`)
-        if (snapResp.ok) {
-          const snap = await snapResp.json()
+        const snap = await getSessionData(baseUrl, savedSid, 'snapshot')
+        if (snap) {
           if (snap.status !== 'CLOSED') {
             sessionId.value = savedSid
             lastError.value = null
             // 恢复历史事件
             try {
-              const evResp = await fetch(`${baseUrl}/sessions/${encodeURIComponent(savedSid)}/events/range?frm=1`)
-              if (evResp.ok) {
-                const evData = await evResp.json()
-                for (const ev of (evData.events ?? [])) {
+              const evData = await getSessionData(baseUrl, savedSid, 'events/range?frm=1')
+              if (evData) {
+                for (const ev of ((evData.events ?? []) as WireEvent[])) {
                   applyEvent(ev)
                 }
               }
@@ -236,7 +237,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       const out = await apiCreate(baseUrl, runtimeMode.value)
       sessionId.value = out.sessionId
       try {
-        sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
+        if (runtimeMode.value === 'offline-mock') sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
       } catch {
         // ignore
       }
@@ -353,7 +354,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           if (myGen !== sessionGen) return
           sessionId.value = out.sessionId
           try {
-            sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
+            if (runtimeMode.value === 'offline-mock') sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
           } catch {
             // ignore
           }
@@ -398,6 +399,13 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         // ignore
       }
     }
+    if (hasTrialAuthorization(baseUrl)) {
+      try { await logoutLocalTrial(baseUrl) }
+      catch (e) { lastError.value = e instanceof Error ? e.message : String(e) }
+    }
+    keyConfigured.value = false
+    budgetInfo.value = null
+    runtimeMode.value = 'offline-mock'
   }
 
   /** 获取 API Key 配置与预算状态。 */
@@ -406,23 +414,37 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       const res = await apiGetKeyStatus(baseUrl)
       keyConfigured.value = res.configured
       budgetInfo.value = res.budget ?? null
-    } catch {
-      // 离线开发状态获取失败时保持安全默认
+    } catch (e) {
+      keyConfigured.value = false
+      budgetInfo.value = null
+      lastError.value = e instanceof Error ? e.message : String(e)
+      throw e
     }
   }
 
   /** 切换运行模式；若有活跃会话则重新创建，避免静默切换 provider。 */
   async function setRuntimeMode(mode: 'offline-mock' | 'deepseek-official', baseUrl = defaultBaseUrl()): Promise<void> {
     if (runtimeMode.value === mode) return
-    runtimeMode.value = mode
-    if (sessionId.value !== null) {
-      await restartSession(baseUrl)
+    if (mode === 'deepseek-official') await refreshKeyStatus(baseUrl)
+    const previousMode = runtimeMode.value
+    const previousSession = sessionId.value
+    if (previousSession) {
+      // Keep the previous provider selected unless its session was actually closed.
+      await apiClose(baseUrl, previousSession)
+      eventStream?.close()
+      eventStream = null
+      sessionId.value = null
+      sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
+      newTurn()
+      messages.value = []
     }
+    runtimeMode.value = mode
+    if (previousMode !== mode && (mode === 'offline-mock' || keyConfigured.value)) await initSession(baseUrl)
   }
 
   /** 提交本地开发临时 API Key（提交后内存保存，清空前端临时值）。 */
   async function submitApiKey(key: string, baseUrl = defaultBaseUrl()): Promise<void> {
-    await apiSubmitKey(baseUrl, 'offline-demo', key)
+    await apiSubmitKey(baseUrl, key)
     await refreshKeyStatus(baseUrl)
     if (runtimeMode.value === 'deepseek-official' && sessionId.value === null) {
       await initSession(baseUrl)
@@ -431,11 +453,15 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   /** 撤销本地开发临时 API Key；若处于官方模式立即关闭活跃会话。 */
   async function revokeApiKey(baseUrl = defaultBaseUrl()): Promise<void> {
-    await apiClearKey(baseUrl, 'offline-demo')
+    await apiClearKey(baseUrl)
+    keyConfigured.value = false
+    eventStream?.close()
+    eventStream = null
+    sessionId.value = null
+    sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
+    newTurn()
+    messages.value = []
     await refreshKeyStatus(baseUrl)
-    if (runtimeMode.value === 'deepseek-official' && sessionId.value !== null) {
-      await closeAndReset(baseUrl)
-    }
   }
 
   function toggleSettings(): void {

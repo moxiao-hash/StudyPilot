@@ -135,7 +135,7 @@ def test_stop_when_worker_dead_fails_closed(client):
     assert r.json()["error"]["code"] == "UPSTREAM_FAILED"
 
 
-def test_prompt_after_stop_rejected_via_http(client):
+def test_stop_on_idle_session_does_not_permanently_reject_new_prompt(client):
     out = _create(client)
     sid = out["session"]["sessionId"]
     r = client.post(
@@ -151,9 +151,8 @@ def test_prompt_after_stop_rejected_via_http(client):
             "identity": identity(),
         },
     )
-    assert r2.status_code in (409, 400)
-    body = r2.json()
-    assert body.get("error", {}).get("code") in ("CANCELLED", "CONFLICT")
+    assert r2.status_code == 200
+    assert r2.json()["status"] == "ACCEPTED"
 
 
 def test_close_session_idempotent(client):

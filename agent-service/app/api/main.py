@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.integration.worker import ControlWorker, WorkerOpError, build_worker_command
-from app.runtime.config import OFFICIAL_BASE_URL, OFFICIAL_MODEL, OFFICIAL_PROVIDER
+from app.runtime.config import OfficialTrialAccess, is_loopback_host
 from app.runtime.errors import (
     CancelBlocked,
     Conflict,
@@ -33,11 +33,7 @@ from app.runtime.errors import (
 )
 from app.runtime.secret_store import DevEphemeralSecretStore, InvalidKeyError
 from app.runtime.sessions import SessionManager
-from app.runtime.trial_budget import (
-    BudgetExhausted,
-    TrialBudgetManager,
-    calculate_actual_cost,
-)
+from app.runtime.trial_budget import TrialBudgetManager
 
 PROTOCOL_VERSION = "1.0-draft"
 
@@ -79,6 +75,10 @@ def create_app(
     state_dir: Path | None = None,
     integration: dict | None = None,
     worker_factory: Callable[[str], Any] | None = None,
+    *,
+    official_trial: dict | None = None,
+    official_test_client_hosts: tuple[str, ...] = (),
+    trial_budget_manager: TrialBudgetManager | None = None,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -92,10 +92,10 @@ def create_app(
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
 
-    # 官方试用：受控临时 SecretStore 与持久 5 元总预算管理器
-    budget_file = sd / "trial_budget" / "budget.json"
-    budget_manager = TrialBudgetManager(budget_file)
-    in_flight_budget_reservations: dict[str, str] = {}
+    access = OfficialTrialAccess.load(official_trial, official_test_client_hosts)
+    authorization_revoked = False
+    # Stable project batch path is owned by TrialBudgetManager; never reset on app startup.
+    budget_manager = trial_budget_manager or (TrialBudgetManager() if access.enabled else None)
 
     def _on_key_revoked(owner: str) -> None:
         """Key 撤销时立即清理关联会话的活跃 worker，不留无密钥进程。"""
@@ -115,7 +115,7 @@ def create_app(
     app = FastAPI(title="StudyPilot Agent Service (M1 offline & official)", version="0.3.0")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_origins=list(dict.fromkeys(["http://localhost:5173", "http://127.0.0.1:5173", *access.allowed_origins])),
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -167,19 +167,7 @@ def create_app(
             call_id=event.get("callId"),
             publish=None,
         )
-        if etype == "USAGE_REPORTED":
-            res_id = in_flight_budget_reservations.pop(session_id, None)
-            if res_id:
-                inp = int(payload.get("inputTokens", 0))
-                out = int(payload.get("outputTokens", 0))
-                cache_read = int(payload.get("cacheReadTokens", 0))
-                cost = calculate_actual_cost(input_tokens=inp, output_tokens=out, cache_read_tokens=cache_read)
-                budget_manager.settle(res_id, cost)
-        elif etype == "TURN_FINISHED":
-            res_id = in_flight_budget_reservations.pop(session_id, None)
-            if res_id:
-                # 异常取消或无 usage 报告时：保守保留预留作为支出（fail-closed，绝不清零）
-                budget_manager.settle_unknown_or_failed(res_id)
+        if etype == "TURN_FINISHED":
             rec = manager.get(session_id)
             if rec and rec.status in ("RUNNING", "CANCELLING"):
                 with manager._lock:
@@ -234,6 +222,7 @@ def create_app(
             env=env,
             runtime_root=Path(integration["runtime_root"]),
             on_event=_on_worker_event,
+            budget_manager=budget_manager,
         )
         worker.start()
         return worker
@@ -254,27 +243,50 @@ def create_app(
 
         return worker
 
-    def _assert_loopback_origin(request: Request) -> None:
-        origin = request.headers.get("origin")
-        if origin:
-            host_part = origin.split("://")[-1].split(":")[0]
-            if host_part not in ("localhost", "127.0.0.1", "::1", "testserver"):
-                raise HTTPException(403, f"Forbidden Origin: {origin}")
-        host_header = request.headers.get("host", "").split(":")[0]
-        if host_header and host_header not in ("localhost", "127.0.0.1", "::1", "testserver"):
-            raise HTTPException(403, f"Forbidden Host: {host_header}")
+    def _assert_official_access(request: Request) -> None:
+        if not access.enabled:
+            raise HTTPException(403, "official development trial is disabled")
+        peer = request.client.host if request.client else ""
+        if not is_loopback_host(peer) and peer not in official_test_client_hosts:
+            raise HTTPException(403, "official trial requires a loopback client")
+        if request.headers.get("origin") not in access.allowed_origins:
+            raise HTTPException(403, "unapproved or missing Origin")
+        if request.headers.get("host") not in access.allowed_hosts:
+            raise HTTPException(403, "unapproved or missing Host")
+        expected = "Bearer " + access.access_token
+        if authorization_revoked or not secrets.compare_digest(request.headers.get("authorization", "").encode(), expected.encode()):
+            raise HTTPException(401, "local trial authorization required")
+
+    def _assert_owner(request: Request, body: dict | None = None) -> None:
+        body = body or {}
+        claimed = [request.query_params.get("owner"), body.get("owner"),
+                   (body.get("requester") or {}).get("owner"),
+                   (body.get("identity") or {}).get("subjectRef")]
+        if any(value is not None and value != access.owner for value in claimed):
+            raise HTTPException(403, "owner is fixed by server configuration")
+
+    def _authorize_session(sid: str, request: Request, body: dict | None = None, require_key: bool = False) -> None:
+        rec = manager.get(sid)
+        if rec is not None and rec.extra.get("mode") == "deepseek-official":
+            _assert_official_access(request)
+            _assert_owner(request, body)
+            if rec.owner != access.owner:
+                raise HTTPException(403, "session belongs to another server owner")
+            if require_key and not secret_store.get_key(access.owner):
+                raise HTTPException(401, "official API key is not configured or was revoked")
 
     @app.get("/agent/v1/settings/key")
     async def get_key_status(request: Request) -> dict:
-        _assert_loopback_origin(request)
-        owner = request.query_params.get("owner", "default-owner")
-        status = secret_store.get_status(owner)
+        _assert_official_access(request)
+        _assert_owner(request)
+        status = secret_store.get_status(access.owner)
+        assert budget_manager is not None
         bstate = budget_manager.get_state()
         return {
             **status,
             "budget": {
                 "batchId": bstate.batch_id,
-                "totalCny": float(bstate.total_budget_cny),
+                "totalBudgetCny": float(bstate.total_budget_cny),
                 "spentCny": float(bstate.spent_cny),
                 "reservedCny": float(bstate.reserved_cny),
                 "remainingCny": float(bstate.remaining_cny),
@@ -284,22 +296,37 @@ def create_app(
 
     @app.post("/agent/v1/settings/key")
     async def set_key(request: Request) -> JSONResponse:
-        _assert_loopback_origin(request)
+        _assert_official_access(request)
         body = await request.json()
-        owner = str(body.get("owner", "default-owner"))
+        _assert_owner(request, body)
         key = str(body.get("key", ""))
         try:
-            secret_store.set_key(owner, key)
+            # Replacing a key must also discard workers holding the previous credential.
+            if secret_store.get_key(access.owner):
+                secret_store.clear_key(access.owner)
+            secret_store.set_key(access.owner, key)
         except InvalidKeyError as exc:
             return JSONResponse({"status": "REJECTED", "error": {"code": exc.code, "message": str(exc)}}, status_code=400)
         return JSONResponse({"status": "ACCEPTED", "configured": True})
 
+    @app.delete("/agent/v1/settings/key")
     @app.post("/agent/v1/settings/key/clear")
     async def clear_key(request: Request) -> JSONResponse:
-        _assert_loopback_origin(request)
-        body = await request.json() if request.headers.get("content-length", "0") not in ("0", "") else {}
-        owner = str(body.get("owner", "default-owner"))
-        secret_store.clear_key(owner)
+        _assert_official_access(request)
+        raw = await request.body()
+        body = json.loads(raw) if raw else {}
+        _assert_owner(request, body)
+        secret_store.clear_key(access.owner)
+        return JSONResponse({"status": "ACCEPTED", "configured": False})
+
+    @app.post("/agent/v1/settings/logout")
+    async def logout(request: Request) -> JSONResponse:
+        nonlocal authorization_revoked
+        _assert_official_access(request)
+        raw = await request.body()
+        _assert_owner(request, json.loads(raw) if raw else {})
+        authorization_revoked = True
+        secret_store.clear_key(access.owner)
         return JSONResponse({"status": "ACCEPTED", "configured": False})
 
     @app.get("/agent/v1/health")
@@ -315,11 +342,18 @@ def create_app(
     async def create_session(request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        identity = body.get("identity") or {}
-        if not identity or identity.get("issuer") != "studypilot-java":
-            return JSONResponse(_envelope(rid, "REJECTED", error={"code": "UNAUTHENTICATED", "message": "missing or invalid identity assertion"}), status_code=401)
-        owner = str((body.get("requester") or {}).get("owner") or identity.get("subjectRef") or "anonymous")
         mode = str(body.get("mode") or "offline-mock")
+        if mode not in ("offline-mock", "deepseek-official"):
+            raise HTTPException(400, "unsupported runtime mode")
+        identity = body.get("identity") or {}
+        if mode == "deepseek-official":
+            _assert_official_access(request)
+            _assert_owner(request, body)
+            owner = access.owner
+        else:
+            if not identity or identity.get("issuer") != "studypilot-java":
+                return JSONResponse(_envelope(rid, "REJECTED", error={"code": "UNAUTHENTICATED", "message": "missing or invalid identity assertion"}), status_code=401)
+            owner = str((body.get("requester") or {}).get("owner") or identity.get("subjectRef") or "anonymous")
         config_version = str(body.get("configVersion") or ("cfg-m1-official-01" if mode == "deepseek-official" else "cfg-m1-offline-01"))
 
         if mode == "deepseek-official":
@@ -329,6 +363,7 @@ def create_app(
                     rid, "REJECTED",
                     error={"code": "UNAUTHENTICATED", "message": f"missing API key for {owner}; configure key before official trial"}
                 ), status_code=401)
+            assert budget_manager is not None
             bstate = budget_manager.get_state()
             if bstate.remaining_cny <= Decimal("0.000000"):
                 return JSONResponse(_envelope(
@@ -381,7 +416,9 @@ def create_app(
     async def resume_session(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        owner = str((body.get("requester") or {}).get("owner") or (body.get("identity") or {}).get("subjectRef") or "anonymous")
+        _authorize_session(sid, request, body, require_key=True)
+        existing = manager.get(sid)
+        owner = access.owner if existing and existing.extra.get("mode") == "deepseek-official" else str((body.get("requester") or {}).get("owner") or (body.get("identity") or {}).get("subjectRef") or "anonymous")
         _reap_closed_or_dead_workers()
         try:
             rec = manager.open_for_resume(sid, owner=owner)
@@ -434,6 +471,7 @@ def create_app(
     async def prompt(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
+        _authorize_session(sid, request, body, require_key=True)
         prompt_payload = body.get("prompt") or {}
         message_id = str(prompt_payload.get("messageId") or "")
         content = str(prompt_payload.get("content") or "")
@@ -447,31 +485,16 @@ def create_app(
         if rec.stopped or rec.status in ("CANCELLING", "CLOSED"):
             return _err_response(rid, CancelBlocked(f"session {sid} is stopped; new prompts rejected (call resume to continue)"))
 
-        mode = rec.extra.get("mode", "offline-mock")
-        if mode == "deepseek-official":
-            key = secret_store.get_key(rec.owner)
-            if not key:
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "UNAUTHENTICATED", "message": f"API key for {rec.owner} was revoked; reconfigure key"}
-                ), status_code=401)
-            try:
-                res_id = budget_manager.reserve(Decimal("0.250000"), session_id=sid, model="deepseek-flash")
-                in_flight_budget_reservations[sid] = res_id
-            except BudgetExhausted as exc:
-                return _err_response(rid, exc)
 
         try:
             worker = _worker_for(sid)
             result = worker.call("prompt", {"sessionId": sid, "messageId": message_id, "content": content})
         except WorkerOpError as exc:
-            in_flight_budget_reservations.pop(sid, None)
             mapped = _worker_op_error(exc)
             if isinstance(mapped, WorkerOpError):
                 return _err_response(rid, exc)
             return _err_response(rid, mapped)
         except (UpstreamFailed, NotFound) as exc:
-            in_flight_budget_reservations.pop(sid, None)
             return _err_response(rid, exc)
         manager.mark_running(sid)
         status = str(result.get("status") or "ACCEPTED")
@@ -483,6 +506,7 @@ def create_app(
     @app.post("/agent/v1/sessions/{sid}/stop")
     async def stop(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
+        _authorize_session(sid, request, body)
         rid = str(body.get("requestId") or _new_rid())
         rec = manager.get(sid)
         if rec is None:
@@ -500,13 +524,17 @@ def create_app(
             return _err_response(rid, mapped)
         except (UpstreamFailed, NotFound) as exc:
             return _err_response(rid, exc)
-        manager.stop(sid, reason=str(body.get("reason") or "user"))
+        with manager._lock:
+            current = manager.get(sid)
+            if current and current.status == "RUNNING":
+                manager.stop(sid, reason=str(body.get("reason") or "user"))
         snapshot = manager.snapshot(sid)
         return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid, "status": snapshot["status"]}))
 
     @app.post("/agent/v1/sessions/{sid}/close")
     async def close(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
+        _authorize_session(sid, request, body)
         rid = str(body.get("requestId") or _new_rid())
         rec = manager.get(sid)
         if rec is None:
@@ -530,7 +558,8 @@ def create_app(
         return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid}))
 
     @app.get("/agent/v1/sessions/{sid}/snapshot")
-    async def snapshot(sid: str) -> JSONResponse:
+    async def snapshot(sid: str, request: Request) -> JSONResponse:
+        _authorize_session(sid, request)
         with workers_lock:
             worker = workers.get(sid)
         if worker is not None:
@@ -542,8 +571,9 @@ def create_app(
         return JSONResponse(snap)
 
     @app.get("/agent/v1/sessions/{sid}/events/range")
-    async def events_range(sid: str, frm: int = 1, to: int | None = None) -> JSONResponse:
+    async def events_range(sid: str, request: Request, frm: int = 1, to: int | None = None) -> JSONResponse:
         """REST 事件区间（证据/快照恢复用）；from=1 表示首条。"""
+        _authorize_session(sid, request)
         try:
             events = manager.read_events(sid, subscribe_from=frm)
         except SequenceExpired as exc:
@@ -555,7 +585,8 @@ def create_app(
         return JSONResponse({"sessionId": sid, "events": events})
 
     @app.get("/agent/v1/sessions/{sid}/events")
-    async def events(sid: str, subscribeFrom: int = 0) -> StreamingResponse:
+    async def events(sid: str, request: Request, subscribeFrom: int = 0) -> StreamingResponse:
+        _authorize_session(sid, request)
         try:
             initial = manager.read_events(sid, subscribe_from=subscribeFrom, wait_for_future=True)
         except SequenceExpired as exc:
@@ -572,6 +603,9 @@ def create_app(
                 yield f"data: {json.dumps(e, ensure_ascii=False)}\n\n".encode()
             for _ in range(1800):  # ~3 分钟 SSE 存活窗口
                 await asyncio.sleep(0.1)
+                rec = manager.get(sid)
+                if rec and rec.extra.get("mode") == "deepseek-official" and (authorization_revoked or not secret_store.get_key(access.owner)):
+                    return
                 try:
                     tail = manager.read_events(sid, subscribe_from=last_seq + 1)
                 except (SequenceExpired, NotFound):

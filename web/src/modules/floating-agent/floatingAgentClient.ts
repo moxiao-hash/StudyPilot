@@ -81,15 +81,65 @@ async function parseEnvelope(resp: Response): Promise<Record<string, unknown>> {
   }
   if (!resp.ok) {
     const err = (body.error ?? {}) as { code?: string; message?: string }
-    throw new Error(`${err.code ?? resp.status}: ${err.message ?? resp.statusText}`)
+    throw new Error(`${err.code ?? resp.status}: ${err.message ?? body.detail ?? resp.statusText}`)
   }
   return body
+}
+
+// Local control authorization lives only in this client's memory, never in Pinia or storage.
+const trialTokens = new Map<string, string>()
+
+export function forgetTrialAuthorization(baseUrl: string): void {
+  trialTokens.delete(baseUrl)
+}
+
+export function hasTrialAuthorization(baseUrl: string): boolean {
+  return trialTokens.has(baseUrl)
+}
+
+function authHeaders(baseUrl: string): Record<string, string> {
+  const token = trialTokens.get(baseUrl)
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+export async function authorizeLocalTrial(baseUrl: string, token: string): Promise<void> {
+  const url = new URL(baseUrl)
+  if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('本地试用授权仅支持回环地址')
+  }
+  trialTokens.set(baseUrl, token)
+  try {
+    await getKeyStatus(baseUrl)
+  } catch (error) {
+    forgetTrialAuthorization(baseUrl)
+    throw error
+  }
+}
+
+function requestBase(url: string): string {
+  return url.split('/sessions')[0]!.split('/settings')[0]!
+}
+
+export async function getSessionData(baseUrl: string, sessionId: string, resource: string): Promise<Record<string, unknown>> {
+  return parseEnvelope(await fetch(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/${resource}`, {
+    headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
+  }))
+}
+
+export async function logoutLocalTrial(baseUrl: string): Promise<void> {
+  try {
+    await parseEnvelope(await postJson(`${baseUrl}/settings/logout`, {}))
+  } finally {
+    forgetTrialAuthorization(baseUrl)
+  }
 }
 
 function postJson(url: string, body: unknown): Promise<Response> {
   return fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders(requestBase(url)) },
+    redirect: 'error',
+    credentials: 'omit',
     body: JSON.stringify(body),
   })
 }
@@ -107,21 +157,21 @@ export interface KeyStatusResult {
 }
 
 /** 获取本地开发临时 API Key 状态与预算信息（不含明文 Key）。 */
-export async function getKeyStatus(baseUrl: string, owner = 'offline-demo'): Promise<KeyStatusResult> {
-  const resp = await fetch(`${baseUrl}/settings/key?owner=${encodeURIComponent(owner)}`)
+export async function getKeyStatus(baseUrl: string): Promise<KeyStatusResult> {
+  const resp = await fetch(`${baseUrl}/settings/key`, { headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit' })
   return (await parseEnvelope(resp)) as unknown as KeyStatusResult
 }
 
 /** 提交本地开发临时 API Key（纯内存暂存，服务重启或撤销后清空）。 */
-export async function submitKey(baseUrl: string, owner: string, key: string): Promise<void> {
-  const resp = await postJson(`${baseUrl}/settings/key`, { owner, key })
+export async function submitKey(baseUrl: string, key: string): Promise<void> {
+  const resp = await postJson(`${baseUrl}/settings/key`, { key })
   await parseEnvelope(resp)
 }
 
 /** 撤销本地开发临时 API Key 并清空。 */
-export async function clearKey(baseUrl: string, owner = 'offline-demo'): Promise<void> {
-  const resp = await fetch(`${baseUrl}/settings/key?owner=${encodeURIComponent(owner)}`, {
-    method: 'DELETE',
+export async function clearKey(baseUrl: string): Promise<void> {
+  const resp = await fetch(`${baseUrl}/settings/key`, {
+    method: 'DELETE', headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
   })
   await parseEnvelope(resp)
 }
@@ -130,12 +180,11 @@ export async function clearKey(baseUrl: string, owner = 'offline-demo'): Promise
 export async function createSession(
   baseUrl: string,
   mode: 'offline-mock' | 'deepseek-official' = 'offline-mock',
-  configVersion = 'cfg-m1-z1-offline01',
+  configVersion = mode === 'deepseek-official' ? 'cfg-m1-official-01' : 'cfg-m1-z1-offline01',
 ): Promise<CreateSessionResult> {
   const resp = await postJson(`${baseUrl}/sessions`, {
     protocolVersion: '1.0-draft',
-    requester: { owner: 'offline-demo' },
-    identity: offlineIdentity(),
+    ...(mode === 'offline-mock' ? { requester: { owner: 'offline-demo' }, identity: offlineIdentity() } : {}),
     configVersion,
     mode,
   })
@@ -149,8 +198,7 @@ export async function createSession(
 export async function resumeSession(baseUrl: string, sessionId: string): Promise<CreateSessionResult> {
   const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/resume`, {
     protocolVersion: '1.0-draft',
-    requester: { owner: 'offline-demo' },
-    identity: offlineIdentity(),
+    ...(hasTrialAuthorization(baseUrl) ? {} : { requester: { owner: 'offline-demo' }, identity: offlineIdentity() }),
   })
   const body = await parseEnvelope(resp)
   const session = (body.session ?? {}) as { sessionId?: string; configVersion?: string }
@@ -163,7 +211,7 @@ export async function sendPrompt(baseUrl: string, sessionId: string, messageId: 
   const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/prompt`, {
     protocolVersion: '1.0-draft',
     prompt: { messageId, content },
-    identity: offlineIdentity(),
+    ...(hasTrialAuthorization(baseUrl) ? {} : { identity: offlineIdentity() }),
   })
   const body = await parseEnvelope(resp)
   const turn = body.turn as { turnId?: string } | undefined
@@ -174,7 +222,7 @@ export async function sendPrompt(baseUrl: string, sessionId: string, messageId: 
 export async function stopTurn(baseUrl: string, sessionId: string): Promise<void> {
   const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/stop`, {
     reason: 'user',
-    identity: offlineIdentity(),
+    ...(hasTrialAuthorization(baseUrl) ? {} : { identity: offlineIdentity() }),
   })
   await parseEnvelope(resp)
 }
@@ -182,7 +230,7 @@ export async function stopTurn(baseUrl: string, sessionId: string): Promise<void
 /** 关闭会话（幂等）。 */
 export async function closeSession(baseUrl: string, sessionId: string): Promise<void> {
   const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/close`, {
-    identity: offlineIdentity(),
+    ...(hasTrialAuthorization(baseUrl) ? {} : { identity: offlineIdentity() }),
   })
   await parseEnvelope(resp)
 }
@@ -191,7 +239,63 @@ export async function closeSession(baseUrl: string, sessionId: string): Promise<
  * 订阅会话事件流。断线后自动按 `getCursor()+1` 续传重连（有界退避），
  * 超过 maxRetries 上报 fatal，由界面显示真实故障状态。
  */
+/** Authenticated SSE uses fetch so authorization never appears in URLs or events. */
+function openAuthorizedEventStream(opts: EventStreamOptions): EventStreamHandle {
+  let closed = false
+  let controller: AbortController | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let retries = 0
+  const connect = async (from: number): Promise<void> => {
+    if (closed) return
+    controller = new AbortController()
+    try {
+      const response = await fetch(`${opts.baseUrl}/sessions/${encodeURIComponent(opts.sessionId)}/events?subscribeFrom=${from}`, {
+        headers: authHeaders(opts.baseUrl), signal: controller.signal, redirect: 'error', credentials: 'omit',
+      })
+      if (!response.ok) {
+        if ([401, 403].includes(response.status)) {
+          opts.onStateChange?.('fatal')
+          return
+        }
+        throw new Error('event stream rejected')
+      }
+      const reader = response.body?.getReader()
+      if (!reader) throw new Error('event stream unavailable')
+      retries = 0
+      opts.onStateChange?.('connected')
+      const decoder = new TextDecoder()
+      let pending = ''
+      while (!closed) {
+        const chunk = await reader.read()
+        if (chunk.done) break
+        pending += decoder.decode(chunk.value, { stream: true }).replace(/\r\n/g, '\n')
+        let boundary: number
+        while ((boundary = pending.indexOf('\n\n')) >= 0) {
+          const frame = pending.slice(0, boundary)
+          pending = pending.slice(boundary + 2)
+          const data = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
+          if (!data) continue
+          try {
+            const event = JSON.parse(data) as WireEvent
+            if (typeof event.sequence === 'number') opts.onEvent(event)
+          } catch { /* Ignore keepalive frames. */ }
+        }
+      }
+    } catch {
+      if (closed) return
+    }
+    if (closed) return
+    retries++
+    if (retries > (opts.maxRetries ?? 6)) { opts.onStateChange?.('fatal'); return }
+    opts.onStateChange?.('reconnecting')
+    timer = setTimeout(() => { void connect(Math.max(opts.getCursor(), 0) + 1) }, Math.min((opts.backoffBaseMs ?? 500) * 2 ** (retries - 1), 5000))
+  }
+  void connect(Math.max(opts.initialFrom, 0))
+  return { close() { closed = true; controller?.abort(); if (timer) clearTimeout(timer) } }
+}
+
 export function openEventStream(opts: EventStreamOptions): EventStreamHandle {
+  if (hasTrialAuthorization(opts.baseUrl)) return openAuthorizedEventStream(opts)
   const maxRetries = opts.maxRetries ?? 6
   const backoffBaseMs = opts.backoffBaseMs ?? 500
   const factory = opts.eventSourceFactory ?? ((url: string) => new EventSource(url))

@@ -233,7 +233,6 @@ function onTriggerClick() {
   store.openPanel()
   // 面板打开即建立/复用会话并订阅事件流；失败仅显示在本面板，不阻断业务页
   void store.initSession()
-  void store.refreshKeyStatus()
 }
 
 function onNewConversation() {

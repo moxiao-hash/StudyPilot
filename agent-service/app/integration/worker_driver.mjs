@@ -19,6 +19,8 @@
  * op or stdin EOF ends the worker through the launcher's bounded exit.
  */
 
+import { acceptBudgetResponse } from './official_transport.mjs'
+
 const DRIVER_NAME = 'studypilot-m1z1-worker-driver'
 
 export const name = DRIVER_NAME
@@ -145,6 +147,7 @@ async function main(ctx) {
       emit({ type: 'log', level: 'warn', message: 'dropping non-JSON stdin line' })
       return
     }
+    if (acceptBudgetResponse(req)) return
     if (req.type !== 'op') return
     if (req.op === 'shutdown') {
       shuttingDown = true

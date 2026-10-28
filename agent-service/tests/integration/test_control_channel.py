@@ -188,9 +188,13 @@ def test_stop_cancels_real_dispatch(client, chain_env):
     after = _mock_request_count(chain_env)
     assert after == before, f"new model dispatch after Stop: {before} -> {after}"
 
-    # Stop 后新 prompt 被拒绝
+    # cancel ends the current turn; a new explicit prompt may continue the same session.
     r2 = _prompt(client, sid, "msg-after-stop", "还在吗？")
-    assert r2.status_code == 409
+    assert r2.status_code == 200
+    deadline = time.time() + 10
+    while _mock_request_count(chain_env) <= after and time.time() < deadline:
+        time.sleep(0.05)
+    assert _mock_request_count(chain_env) > after
 
 
 def test_message_id_retry_after_worker_restart_is_no_op(client, chain_env):

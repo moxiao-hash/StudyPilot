@@ -1,42 +1,22 @@
-"""Integration tests for DeepSeek official API mode with fake wire server (TDD RED).
-
-Validates:
-- Ephemeral key ingress (loopback only, masked status, 401 when missing, no mock fallback).
-- Persistent 5.00 CNY budget pre-dispatch reservation and settlement.
-- Worker env scrubbing (no ambient leak).
-- Full stream round-trip through actual Harness llm-deepseek adapter + synthetic tool loop.
-- Stop cancellation and budget retention.
-- Zero external network requests made (100% offline).
-"""
+"""Offline actual original Harness/native adapter probes; never use a real key/endpoint."""
 from __future__ import annotations
 
 import json
+import time
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.runtime.trial_budget import BATCH_ID, TOTAL_TRIAL_BUDGET_CNY, TrialBudgetManager
+from app.runtime.trial_budget import TrialBudgetManager
 from tests.integration.fake_wire_server import FakeWireServer
 
 HARNESS_ROOT = "/Users/moxiao/Desktop/Deepseek Harness"
 PLUGIN_WORKTREE = "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek"
-
-
-def identity(subject: str = "subject-official-test") -> dict:
-    import datetime
-
-    now = datetime.datetime.now(datetime.timezone.utc)
-    fmt = "%Y-%m-%dT%H:%M:%SZ"
-    return {
-        "subjectRef": subject,
-        "issuer": "studypilot-java",
-        "audience": "studypilot-agent-service",
-        "scopes": ["agent.session"],
-        "issuedAt": now.strftime(fmt),
-        "expiresAt": (now + datetime.timedelta(hours=1)).strftime(fmt),
-    }
+OWNER = "dev-owner"
+TOKEN = "fake-local-control-token-32bytes-plus"
+HEADERS = {"Origin": "http://localhost:5173", "Authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture()
@@ -47,170 +27,171 @@ def fake_wire():
 
 
 @pytest.fixture()
-def official_env(tmp_path: Path, fake_wire: FakeWireServer) -> dict:
-    runtime_root = tmp_path / "rt"
-    runtime_root.mkdir()
-    return {
-        "runtime_root": str(runtime_root),
-        "harness_root": HARNESS_ROOT,
-        "plugin_worktree": PLUGIN_WORKTREE,
-        "mock_requests": str(runtime_root / "requests.jsonl"),
-        "base_url": fake_wire.base_url,
-    }
-
-
-@pytest.fixture()
-def client(official_env):
+def client(tmp_path, fake_wire):
     from app.api.main import create_app
 
-    state_dir = Path(official_env["runtime_root"]) / "state"
-    app = create_app(state_dir=state_dir, integration=official_env)
-    with TestClient(app) as c:
+    rt = tmp_path / "runtime"
+    budget = TrialBudgetManager(tmp_path / "trial" / "budget.json", bootstrap=True)
+    app = create_app(
+        state_dir=tmp_path / "state",
+        integration={"runtime_root": str(rt), "harness_root": HARNESS_ROOT,
+                     "plugin_worktree": PLUGIN_WORKTREE, "mock_requests": str(rt / "mock.jsonl"),
+                     "base_url": fake_wire.base_url},
+        official_trial={"enabled": True, "owner": OWNER, "access_token": TOKEN,
+                        "allowed_origins": ["http://localhost:5173"], "allowed_hosts": ["testserver"]},
+        official_test_client_hosts=("testclient",), trial_budget_manager=budget,
+    )
+    app.state.evidence_dir = tmp_path
+    with TestClient(app, headers=HEADERS) as c:
         yield c
+        state = budget.get_state()
+        records = json.loads(budget.file_path.read_text())
+        (tmp_path / "wire-summary.json").write_text(json.dumps({
+            "actualHttpRequests": len(fake_wire.requests), "ledgerDispatches": state.dispatches,
+            "nativeSessionDispatches": sum(e['sessionId'] in app.state.workers for group in (records['active_reservations'], records['settlements']) for e in group.values()),
+            "spentCny": str(state.spent_cny), "reservedCny": str(state.reserved_cny),
+            "requests": [{"path": r["path"], "model": r["body"].get("model"),
+                          "maxTokens": r["body"].get("max_tokens"),
+                          "bodyBytes": len(json.dumps(r["body"], ensure_ascii=False).encode())}
+                         for r in fake_wire.requests],
+        }, indent=2))
 
 
-def test_settings_key_security_and_masking(client):
-    # 1. Non-loopback origin must be rejected with 403
-    r_bad = client.get("/agent/v1/settings/key", headers={"Origin": "https://evil-attacker.com"})
-    assert r_bad.status_code == 403
-
-    # 2. Loopback origin accepted; unconfigured by default
-    r1 = client.get("/agent/v1/settings/key", headers={"Origin": "http://localhost:5173"})
-    assert r1.status_code == 200
-    b1 = r1.json()
-    assert b1["configured"] is False
-    assert b1["provider"] == "deepseek-official"
-    assert b1["model"] == "deepseek-flash"
-    assert b1["budget"]["totalCny"] == 5.0
-    assert "key" not in b1
-
-    # 3. Submit valid key
-    r_set = client.post(
-        "/agent/v1/settings/key",
-        headers={"Origin": "http://localhost:5173"},
-        json={"owner": "user-test-01", "key": "sk-1234567890abcdef1234567890abcdef"},
-    )
-    assert r_set.status_code == 200
-    assert r_set.json()["configured"] is True
-
-    # 4. Status reflects configured but NEVER echoes key
-    r2 = client.get("/agent/v1/settings/key?owner=user-test-01", headers={"Origin": "http://localhost:5173"})
-    b2 = r2.json()
-    assert b2["configured"] is True
-    assert "sk-" not in str(b2)
-    assert "1234567890" not in str(b2)
-
-    # 5. Clear key
-    r_clear = client.post("/agent/v1/settings/key/clear", headers={"Origin": "http://localhost:5173"}, json={"owner": "user-test-01"})
-    assert r_clear.status_code == 200
-    r3 = client.get("/agent/v1/settings/key?owner=user-test-01", headers={"Origin": "http://localhost:5173"})
-    assert r3.json()["configured"] is False
+def create(client):
+    key = client.post("/agent/v1/settings/key", json={"key": "sk-test-valid-key-12345678901234"})
+    assert key.status_code == 200, key.text
+    response = client.post("/agent/v1/sessions", json={"mode": "deepseek-official"})
+    assert response.status_code == 200, response.text
+    return response.json()["session"]["sessionId"]
 
 
-def test_missing_key_fails_closed_without_mock_fallback(client):
-    # Attempting to create official mode session without configured key must return 401
-    r = client.post(
-        "/agent/v1/sessions",
-        json={
-            "protocolVersion": "1.0-draft",
-            "requester": {"owner": "unauthed-user"},
-            "identity": identity("unauthed-user"),
-            "mode": "deepseek-official",
-        },
-    )
-    assert r.status_code == 401
-    assert r.json()["error"]["code"] == "UNAUTHENTICATED"
-    assert "missing API key" in r.json()["error"]["message"]
+def prompt(client, sid, mid, text):
+    response = client.post(f"/agent/v1/sessions/{sid}/prompt", json={"prompt": {"messageId": mid, "content": text}})
+    assert response.status_code == 200, response.text
 
 
-def test_official_flow_with_fake_wire_full_tool_loop(client, fake_wire, official_env):
-    owner = "official-user-01"
-    # 1. Configure key
-    client.post(
-        "/agent/v1/settings/key",
-        headers={"Origin": "http://localhost:5173"},
-        json={"owner": owner, "key": "sk-test-valid-key-12345678901234"},
-    )
-
-    # 2. Create official session
-    r_sess = client.post(
-        "/agent/v1/sessions",
-        json={
-            "protocolVersion": "1.0-draft",
-            "requester": {"owner": owner},
-            "identity": identity(owner),
-            "mode": "deepseek-official",
-        },
-    )
-    assert r_sess.status_code == 200, r_sess.text
-    sid = r_sess.json()["session"]["sessionId"]
-
-    # 3. Send prompt that triggers tool call in fake wire
-    r_prompt = client.post(
-        f"/agent/v1/sessions/{sid}/prompt",
-        json={
-            "protocolVersion": "1.0-draft",
-            "prompt": {"messageId": "msg-wire-01", "content": "我现在进度怎样？"},
-            "identity": identity(owner),
-        },
-    )
-    assert r_prompt.status_code == 200
-    assert r_prompt.json()["status"] == "ACCEPTED"
-
-    # 4. Wait for turn completion
-    import time
-    deadline = time.time() + 30
-    finished = None
-    while time.time() < deadline:
-        r_ev = client.get(f"/agent/v1/sessions/{sid}/events/range", params={"frm": 1})
-        events = r_ev.json().get("events", [])
-        finished = next((e for e in events if e["type"] == "TURN_FINISHED"), None)
-        if finished:
-            break
-        time.sleep(0.3)
-
-    assert finished is not None, "TURN_FINISHED never arrived from official worker"
-    assert finished["payload"]["endReason"] == "COMPLETED"
-
-    # Verify fake wire was contacted with correct auth header and model
-    assert len(fake_wire.requests) >= 2  # Turn 1: initial tool-call + subsequent tool-result completion
-    req0 = fake_wire.requests[0]
-    assert req0["headers"]["authorization"] == "Bearer sk-test-valid-key-12345678901234"
-    assert req0["body"]["model"] == "deepseek-flash"
-
-    # Verify tool events and assistant message
-    r_all = client.get(f"/agent/v1/sessions/{sid}/events/range", params={"frm": 1}).json()["events"]
-    tool_events = [e for e in r_all if e["type"] == "CALL_STARTED"]
-    assert any(e["payload"]["toolName"] == "roadmap.current.get" for e in tool_events)
-    assistant_msgs = [e["payload"]["content"] for e in r_all if e["type"] == "ASSISTANT_MESSAGE"]
-    assert any("3/8" in m for m in assistant_msgs)
-
-    # Verify budget settled
-    b_status = client.get(f"/agent/v1/settings/key?owner={owner}", headers={"Origin": "http://localhost:5173"}).json()
-    assert b_status["budget"]["dispatches"] >= 1
-    assert b_status["budget"]["spentCny"] > 0
-    assert b_status["budget"]["remainingCny"] < 5.0
+def events(client, sid):
+    response = client.get(f"/agent/v1/sessions/{sid}/events/range?frm=1")
+    assert response.status_code == 200, response.text
+    return response.json()["events"]
 
 
-def test_official_budget_exhaustion_blocks_further_dispatches(client):
-    owner = "exhaustion-user"
-    client.post(
-        "/agent/v1/settings/key",
-        headers={"Origin": "http://localhost:5173"},
-        json={"owner": owner, "key": "sk-test-valid-key-12345678901234"},
-    )
-    budget_mgr = client.app.state.budget_manager
-    r_id = budget_mgr.reserve(Decimal("5.000000"), session_id="sess-drain")
-    budget_mgr.settle(r_id, actual_cny=Decimal("5.000000"))
+def wait_turn(client, sid, count=1):
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        turns = [e for e in events(client, sid) if e["type"] == "TURN_FINISHED"]
+        if len(turns) >= count:
+            return turns[-1]
+        time.sleep(0.05)
+    pytest.fail("native adapter turn did not finish")
 
-    r = client.post(
-        "/agent/v1/sessions",
-        json={
-            "protocolVersion": "1.0-draft",
-            "requester": {"owner": owner},
-            "identity": identity(owner),
-            "mode": "deepseek-official",
-        },
-    )
-    assert r.status_code == 409
-    assert r.json()["error"]["code"] == "BUDGET_EXHAUSTED"
+
+def test_missing_key_fails_closed(client):
+    response = client.post("/agent/v1/sessions", json={"mode": "deepseek-official"})
+    assert response.status_code == 401
+
+
+def test_actual_http_count_tool_loop_multiturn_stop_resume(client, fake_wire):
+    sid = create(client)
+    prompt(client, sid, "wire-msg-1", "我现在进度怎样？")
+    assert wait_turn(client, sid)["payload"]["endReason"] == "COMPLETED"
+    assert len(fake_wire.requests) == 2
+    state = client.app.state.budget_manager.get_state()
+    assert state.dispatches == len(fake_wire.requests)
+    assert state.reserved_cny == 0
+    # 80 input +25 output, then (190 miss+50 hit)+48 output, exact CNY pricing.
+    assert state.spent_cny == Decimal("0.001149")
+    assert all(r["body"]["model"] == "deepseek-flash" and r["body"]["max_tokens"] <= 2048 for r in fake_wire.requests)
+    assert any(e["type"] == "CALL_STARTED" for e in events(client, sid))
+    prompt(client, sid, "wire-msg-2", "今天只有三十分钟呢？")
+    assert wait_turn(client, sid, 2)["payload"]["endReason"] == "COMPLETED"
+    assert client.app.state.budget_manager.get_state().dispatches == len(fake_wire.requests) == 3
+    prompt(client, sid, "wire-stop", "取消演示")
+    deadline = time.monotonic() + 10
+    while len(fake_wire.requests) < 4 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert client.post(f"/agent/v1/sessions/{sid}/stop", json={}).status_code == 200
+    assert wait_turn(client, sid, 3)["payload"]["endReason"] == "CANCELLED"
+    assert client.app.state.budget_manager.get_state().reserved_cny == Decimal(".25")
+    # The fixture's cancel branch sleeps five seconds; subsequent request waits for this local server.
+    prompt(client, sid, "wire-after-stop", "继续合成问答")
+    assert wait_turn(client, sid, 4)["payload"]["endReason"] == "COMPLETED"
+    worker = client.app.state.workers[sid]
+    old_pid = worker.pid
+    worker.kill()
+    response = client.post(f"/agent/v1/sessions/{sid}/resume", json={})
+    assert response.status_code == 200, response.text
+    assert client.app.state.workers[sid].pid != old_pid
+    before = len(fake_wire.requests)
+    prompt(client, sid, "wire-after-stop", "继续合成问答")
+    assert len(fake_wire.requests) == before
+    prompt(client, sid, "wire-after-resume", "恢复后的新一轮")
+    assert wait_turn(client, sid, 5)["payload"]["endReason"] == "COMPLETED"
+    assert client.app.state.budget_manager.get_state().dispatches == len(fake_wire.requests) == 6
+    for path in client.app.state.evidence_dir.rglob('*'):
+        if path.is_file() and path.suffix in ('.json', '.jsonl', '.yml', '.log'):
+            assert b'sk-test-valid-key-12345678901234' not in path.read_bytes(), str(path)
+
+
+@pytest.mark.parametrize("status", [401, 429, 500, 302])
+def test_native_errors_no_retry_and_unknown_usage_retained(client, fake_wire, status):
+    fake_wire.handler_fn = lambda *_: (status, {"Content-Type": "application/json", "Location": "http://127.0.0.1:1/never"}, [json.dumps({"error": {"message": "offline injected failure"}})])
+    sid = create(client)
+    prompt(client, sid, "wire-error", "离线错误探针")
+    terminal = wait_turn(client, sid)
+    assert terminal["payload"]["endReason"] != "COMPLETED"
+    assert len(fake_wire.requests) == client.app.state.budget_manager.get_state().dispatches == 1
+    assert client.app.state.budget_manager.get_state().reserved_cny == Decimal(".25")
+    assert client.app.state.budget_manager.get_state().spent_cny == 0
+
+
+def test_unknown_wire_usage_retains_reservation(client, fake_wire):
+    chunk = {"choices": [{"index": 0, "delta": {"content": "合成文本"}, "finish_reason": "stop"}]}
+    fake_wire.handler_fn = lambda *_: (200, {"Content-Type": "text/event-stream"}, [f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"])
+    sid = create(client)
+    prompt(client, sid, "unknown-usage", "无用量探针")
+    assert wait_turn(client, sid)["payload"]["endReason"] == "COMPLETED"
+    state = client.app.state.budget_manager.get_state()
+    assert state.dispatches == len(fake_wire.requests) == 1
+    assert state.reserved_cny == Decimal(".25")
+    assert state.spent_cny == 0
+
+
+def test_two_native_workers_compete_for_last_network_slot(client, fake_wire):
+    from concurrent.futures import ThreadPoolExecutor
+
+    first = create(client)
+    # Creating another session must not replace the key and kill the first worker.
+    second_response = client.post('/agent/v1/sessions', json={'mode': 'deepseek-official'})
+    assert second_response.status_code == 200
+    second = second_response.json()['session']['sessionId']
+    budget = client.app.state.budget_manager
+    occupied = budget.reserve(Decimal('4.75'), 'preexisting-conservative-occupancy')
+    before = budget.get_state().dispatches
+    chunk = {'choices': [{'index': 0, 'delta': {'content': '合成文本'}, 'finish_reason': 'stop'}]}
+    fake_wire.handler_fn = lambda *_: (200, {'Content-Type': 'text/event-stream'}, [f'data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n'])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(prompt, client, sid, 'last-slot-message', '最后槽位探针') for sid in (first, second)]
+        for future in futures:
+            future.result()
+    terminals = [wait_turn(client, sid) for sid in (first, second)]
+    assert sum(t['payload']['endReason'] == 'COMPLETED' for t in terminals) == 1
+    assert len(fake_wire.requests) == budget.get_state().dispatches - before == 1
+    assert budget.get_state().reserved_cny == Decimal('5')
+    assert occupied in json.loads(budget.file_path.read_text())['active_reservations']
+
+
+def test_exhaustion_and_oversize_block_before_actual_http(client, fake_wire):
+    sid = create(client)
+    prompt(client, sid, "too-large-message", "合" * 18000)
+    assert wait_turn(client, sid)["payload"]["endReason"] != "COMPLETED"
+    assert len(fake_wire.requests) == client.app.state.budget_manager.get_state().dispatches == 0
+    budget = client.app.state.budget_manager
+    reservation = budget.reserve(Decimal("5"), "drain")
+    budget.settle(reservation, Decimal("5"))
+    response = client.post(f"/agent/v1/sessions/{sid}/prompt", json={"prompt": {"messageId": "exhausted", "content": "test"}})
+    if response.status_code == 200:
+        assert wait_turn(client, sid, 2)["payload"]["endReason"] != "COMPLETED"
+    else:
+        assert response.status_code == 409
+    assert len(fake_wire.requests) == 0

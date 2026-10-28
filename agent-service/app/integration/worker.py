@@ -109,7 +109,16 @@ def build_worker_command(
     link.symlink_to(plugin_dir, target_is_directory=True)
 
     if mode == "deepseek-official":
+        from urllib.parse import urlsplit
         endpoint = base_url or "https://api.deepseek.com"
+        parsed = urlsplit(endpoint)
+        if endpoint != "https://api.deepseek.com" and not (
+            parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
+            and parsed.port and parsed.path in ("", "/") and not parsed.query
+            and not parsed.fragment and not parsed.username and not parsed.password
+        ):
+            raise UpstreamFailed("official target must be fixed official URL or explicit offline loopback wire")
+        endpoint = endpoint.rstrip("/")
         patch = (
             "# M1-Z1 official API overlay (ZCode Owner; synthetic data trial).\n"
             "- id: llm-deepseek\n"
@@ -120,11 +129,22 @@ def build_worker_command(
             "    apiKeyEnv: STUDYPILOT_DEEPSEEK_KEY\n"
             "    thinking: disabled\n"
             "    reasoningEffort: off\n"
-            "    maxTokens: 2048\n\n"
+            "    maxTokens: 2048\n"
+            "    retryPolicy:\n"
+            "      mode: normal\n"
+            "      maxRetries: 0\n\n"
             "- id: agent-default-model\n"
             "  config:\n"
             "    provider: deepseek-official\n"
             "    model: deepseek-flash\n\n"
+            "- id: system-prompt\n"
+            "  config:\n"
+            "    personaPrefix: >-\n"
+            "      你是 StudyPilot 学习助手。当前通过真实模型接口处理固定合成业务事实，\n"
+            "      不是生产业务或真实用户数据。只使用四个只读工具返回的合成事实与会话历史。\n"
+            "      区分系统记录、用户约束、建议和未知项；不得声称修改记录或执行写操作。\n"
+            "      使用简体中文，先结论后依据。\n"
+            "    personaSuffix: ''\n\n"
             "- insert:\n"
             f"    - id: studypilot-worker-driver\n"
             f"      name: '{driver}'\n"
@@ -153,7 +173,7 @@ def build_worker_command(
     # 最小白名单环境变量，绝不展开 **os.environ
     whitelist_vars = [
         "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP",
-        "SYSTEMROOT", "WINDIR", "NODE_PATH", "HOME", "USER", "LOGNAME"
+        "SYSTEMROOT", "WINDIR"
     ]
     env = {k: os.environ[k] for k in whitelist_vars if k in os.environ}
     env.update({
@@ -162,8 +182,18 @@ def build_worker_command(
         "DSH_TELEMETRY_DISABLED": "1",
         "DEEPSEEK_API_KEY": "",  # 显式空字符串，屏蔽宿主机全局 Key 回退
         "STUDYPILOT_DEEPSEEK_KEY": api_key or "",
+        "HOME": str(home),
     })
-    command = [node, str(cli), "--profile", "m1z1"]
+    command = [node]
+    if mode == "deepseek-official":
+        env.update({
+            "STUDYPILOT_OFFICIAL_TRANSPORT": "1",
+            "STUDYPILOT_OFFICIAL_SESSION": session_id,
+        })
+        if base_url is not None:
+            env["STUDYPILOT_OFFICIAL_TEST_TARGET"] = endpoint + "/chat/completions"
+        command += ["--import", str(driver.parent / "official_transport.mjs")]
+    command += [str(cli), "--profile", "m1z1"]
     return command, env
 
 
@@ -187,6 +217,7 @@ class ControlWorker:
         on_event: Callable[[str, dict], None] | None = None,
         op_timeout_seconds: float = 120.0,
         ready_timeout_seconds: float = 120.0,
+        budget_manager=None,
     ) -> None:
         self.session_id = session_id
         self.command = command
@@ -195,6 +226,9 @@ class ControlWorker:
         self.on_event = on_event
         self.op_timeout_seconds = op_timeout_seconds
         self.ready_timeout_seconds = ready_timeout_seconds
+        self.budget_manager = budget_manager
+        self._budget_reservations: set[str] = set()
+        self._stdin_lock = threading.Lock()
 
         self._proc: subprocess.Popen | None = None
         self._pending: dict[str, threading.Event] = {}
@@ -244,7 +278,9 @@ class ControlWorker:
             except json.JSONDecodeError:
                 continue
             kind = msg.get("type")
-            if kind == "ready":
+            if kind == "budget":
+                self._handle_budget(msg)
+            elif kind == "ready":
                 self.ready_info = msg
                 self._ready.set()
             elif kind == "event":
@@ -264,6 +300,43 @@ class ControlWorker:
                     ev.set()
         # EOF：进程退出
         self._ready.set()
+
+    def _handle_budget(self, msg: dict) -> None:
+        from decimal import Decimal
+
+        response = {"type": "budgetResponse", "requestId": msg.get("requestId"), "ok": False}
+        try:
+            if self.budget_manager is None:
+                raise UpstreamFailed("official budget controller unavailable")
+            action = msg.get("action")
+            if action == "reserve":
+                reservation = self.budget_manager.reserve(Decimal("0.25"), self.session_id)
+                self._budget_reservations.add(reservation)
+                result = {"reservationId": reservation}
+            else:
+                reservation = msg.get("reservationId")
+                if reservation not in self._budget_reservations:
+                    raise UpstreamFailed("reservation not bound to this worker")
+                if action == "settle":
+                    settled = self.budget_manager.settle_wire_usage(reservation, msg.get("usage"))
+                    result = {"settled": settled}
+                elif action == "notSent":
+                    self.budget_manager.release_not_sent(reservation, proven_not_sent=True)
+                    self._budget_reservations.remove(reservation)
+                    result = {}
+                else:
+                    raise UpstreamFailed("invalid budget operation")
+            response.update(ok=True, result=result)
+        except Exception:
+            # Never echo provider credentials, body, or file contents through the bridge.
+            response["error"] = "official budget rejected request"
+        if self._proc and self._proc.stdin:
+            try:
+                with self._stdin_lock:
+                    self._proc.stdin.write(json.dumps(response) + "\n")
+                    self._proc.stdin.flush()
+            except (OSError, ValueError):
+                pass
 
     def _drain_stderr(self) -> None:
         assert self._proc is not None and self._proc.stderr is not None
@@ -291,8 +364,9 @@ class ControlWorker:
             ensure_ascii=False,
         )
         try:
-            self._proc.stdin.write(payload + "\n")
-            self._proc.stdin.flush()
+            with self._stdin_lock:
+                self._proc.stdin.write(payload + "\n")
+                self._proc.stdin.flush()
         except (OSError, ValueError) as exc:
             with self._lock:
                 self._pending.pop(rid, None)
