@@ -284,6 +284,7 @@ def create_app(
         bstate = budget_manager.get_state()
         return {
             **status,
+            "owner": access.owner,
             "budget": {
                 "batchId": bstate.batch_id,
                 "totalBudgetCny": float(bstate.total_budget_cny),

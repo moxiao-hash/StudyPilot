@@ -12,8 +12,8 @@
       :aria-expanded="store.open"
       tabindex="0"
       @click="onTriggerClick"
-      @keydown.enter.prevent="store.openPanel"
-      @keydown.space.prevent="store.openPanel"
+      @keydown.enter.prevent="onTriggerClick"
+      @keydown.space.prevent="onTriggerClick"
     >
       <span class="trigger-icon" aria-hidden="true">✦</span>
       <span v-if="store.working" class="working-dot" aria-label="生成中" />
@@ -72,7 +72,11 @@
       <aside data-testid="offline-demo-banner" class="demo-banner">
         <span class="banner-icon" aria-hidden="true">ℹ️</span>
         <div class="banner-body">
-          <p v-if="store.runtimeMode === 'deepseek-official' && store.keyConfigured" class="banner-text">
+          <p v-if="store.awaitingAuthorization" class="banner-text" data-testid="official-restore-waiting">
+            <strong>等待本机授权恢复官方会话</strong>
+            <span>请在设置中重新授权，继续原会话；不会自动切换 Mock。</span>
+          </p>
+          <p v-else-if="store.runtimeMode === 'deepseek-official' && store.keyConfigured" class="banner-text">
             <strong>真实模型 · 合成数据模式</strong>
             <span>（DeepSeek-Flash + 离线合成数据，无真实账户与写操作）</span>
           </p>

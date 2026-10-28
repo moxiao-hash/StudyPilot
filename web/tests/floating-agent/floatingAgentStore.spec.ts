@@ -1,10 +1,13 @@
 // M1-Z1 悬浮 Agent 客户端 store 失败测试（TDD RED 阶段）
 // 覆盖：离线演示标注、消息/工具/Working/Stop 状态流、断线与恢复、事件去重。
 import { describe, expect, it, beforeEach } from 'vitest'
+import { authorizeLocalTrial, forgetTrialAuthorization, defaultBaseUrl } from '@/modules/floating-agent/floatingAgentClient'
 import { createPinia, setActivePinia } from 'pinia'
 import { useFloatingAgentStore } from '@/modules/floating-agent/floatingAgentStore'
 
 beforeEach(() => {
+  sessionStorage.clear()
+  forgetTrialAuthorization(defaultBaseUrl())
   setActivePinia(createPinia())
 })
 
@@ -87,6 +90,7 @@ describe('floatingAgentStore (M1 offline)', () => {
   it('restartSession creates a new session ID and does not reuse old ID even if close is delayed (R-Z5)', async () => {
     const store = useFloatingAgentStore()
     sessionStorage.setItem('studypilot.m1.floatingSessionId', 'sess-existing-synthetic')
+    sessionStorage.setItem('studypilot.m1.floatingSession.v2:' + encodeURIComponent('http://synthetic-api'), JSON.stringify({ mode: 'offline-mock', baseUrl: 'http://synthetic-api', owner: 'offline-demo', sessionId: 'sess-existing-synthetic', configVersion: 'cfg-01' }))
     store.sessionId = 'sess-existing-synthetic'
 
     let createCalls = 0
@@ -143,6 +147,7 @@ describe('floatingAgentStore (M1 offline)', () => {
           JSON.stringify({
             status: 'ACCEPTED',
             configured: postedBodies.length > 0,
+            owner: 'test-owner',
             provider: 'deepseek-official',
             model: 'deepseek-flash',
             budget: {
@@ -159,6 +164,7 @@ describe('floatingAgentStore (M1 offline)', () => {
     }) as unknown) as typeof fetch
 
     try {
+      await authorizeLocalTrial(defaultBaseUrl(), 'fake-local-control-token-for-store-test')
       await store.setRuntimeMode('deepseek-official')
       expect(store.runtimeMode).toBe('deepseek-official')
 

@@ -146,6 +146,7 @@ function postJson(url: string, body: unknown): Promise<Response> {
 
 export interface KeyStatusResult {
   configured: boolean
+  owner?: string
   provider: string
   model: string
   budget?: {

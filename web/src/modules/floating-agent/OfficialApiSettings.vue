@@ -156,6 +156,7 @@ async function onAuthorize() {
     await authorizeLocalTrial(defaultBaseUrl(), token)
     authorized.value = true
     await store.refreshKeyStatus()
+    if (store.runtimeMode === 'deepseek-official') await store.initSession()
   } catch (error) {
     authorized.value = false
     errorMessage.value = error instanceof Error ? error.message : String(error)

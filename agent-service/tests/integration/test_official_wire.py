@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import json
 import time
+from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -43,18 +45,22 @@ def client(tmp_path, fake_wire):
     )
     app.state.evidence_dir = tmp_path
     with TestClient(app, headers=HEADERS) as c:
-        yield c
-        state = budget.get_state()
-        records = json.loads(budget.file_path.read_text())
-        (tmp_path / "wire-summary.json").write_text(json.dumps({
-            "actualHttpRequests": len(fake_wire.requests), "ledgerDispatches": state.dispatches,
-            "nativeSessionDispatches": sum(e['sessionId'] in app.state.workers for group in (records['active_reservations'], records['settlements']) for e in group.values()),
-            "spentCny": str(state.spent_cny), "reservedCny": str(state.reserved_cny),
-            "requests": [{"path": r["path"], "model": r["body"].get("model"),
-                          "maxTokens": r["body"].get("max_tokens"),
-                          "bodyBytes": len(json.dumps(r["body"], ensure_ascii=False).encode())}
-                         for r in fake_wire.requests],
-        }, indent=2))
+        try:
+            yield c
+        finally:
+            state = budget.get_state()
+            records = json.loads(budget.file_path.read_text())
+            native_sessions = {path.name for path in rt.iterdir() if path.is_dir()} if rt.exists() else set()
+            (tmp_path / "wire-summary.json").write_text(json.dumps({
+                "actualHttpRequests": len(fake_wire.requests), "ledgerDispatches": state.dispatches,
+                "nativeSessionDispatches": sum(e['sessionId'] in native_sessions for group in (records['active_reservations'], records['settlements']) for e in group.values()),
+                "spentCny": str(state.spent_cny), "reservedCny": str(state.reserved_cny),
+                "pricingBasis": "local conservative ledger, not official billed cost",
+                "requests": [{"path": r["path"], "model": r["body"].get("model"),
+                              "maxTokens": r["body"].get("max_tokens"),
+                              "bodyBytes": len(json.dumps(r["body"], ensure_ascii=False).encode())}
+                             for r in fake_wire.requests],
+            }, indent=2))
 
 
 def create(client):
@@ -131,6 +137,112 @@ def test_actual_http_count_tool_loop_multiturn_stop_resume(client, fake_wire):
     for path in client.app.state.evidence_dir.rglob('*'):
         if path.is_file() and path.suffix in ('.json', '.jsonl', '.yml', '.log'):
             assert b'sk-test-valid-key-12345678901234' not in path.read_bytes(), str(path)
+
+
+def test_official_client_reauthorization_and_worker_resume_do_not_replay(client, fake_wire, monkeypatch):
+    manager = client.app.state.manager
+    create_spy = Mock(wraps=manager.create)
+    monkeypatch.setattr(manager, "create", create_spy)
+    sid = create(client)
+    prompt(client, sid, "wire-refresh-1", "我现在进度怎样？")
+    first_turn = wait_turn(client, sid)
+    assert first_turn["payload"]["endReason"] == "COMPLETED"
+    assert len(fake_wire.requests) == 2
+    budget = client.app.state.budget_manager
+    assert budget.get_state().dispatches == 2
+    history = events(client, sid)
+    tools = [e for e in history if e["type"] in ("CALL_STARTED", "CALL_FINISHED")]
+    assert any(e["type"] == "CALL_STARTED" for e in tools)
+    assert any(e["type"] == "CALL_FINISHED" for e in tools)
+    assert any(e["type"] == "ASSISTANT_MESSAGE" and e["payload"].get("content") for e in history)
+    snapshot = client.get(f"/agent/v1/sessions/{sid}/snapshot").json()
+    worker = client.app.state.workers[sid]
+    old_pid = worker.pid
+    assert snapshot["sessionId"] == sid
+    assert snapshot["workerPid"] == old_pid
+    session_dirs = set(manager.state_dir.iterdir())
+
+    # A fresh HTTP client loses only its local control token. Do not re-enter the
+    # app lifespan: the original server, in-memory API key and worker stay alive.
+    with closing(TestClient(client.app, headers={"Origin": HEADERS["Origin"]})) as refreshed:
+        for route in ("snapshot", "events/range?frm=1"):
+            denied = refreshed.get(f"/agent/v1/sessions/{sid}/{route}")
+            assert denied.status_code == 401, denied.text
+        assert refreshed.get("/agent/v1/settings/key").status_code == 401
+        assert client.app.state.workers[sid] is worker
+        assert worker.is_alive()
+        assert len(fake_wire.requests) == budget.get_state().dispatches == 2
+
+        # Local reauthorization restores the header, not the API key (posting the
+        # key again would revoke the current worker and test a different path).
+        refreshed.headers["Authorization"] = HEADERS["Authorization"]
+        status = refreshed.get("/agent/v1/settings/key")
+        assert status.status_code == 200, status.text
+        metadata = status.json()
+        assert metadata["configured"] is True
+        assert metadata["provider"] == "deepseek-official"
+        assert metadata["model"] == "deepseek-flash"
+        if "owner" in metadata:
+            assert metadata["owner"] == OWNER
+        for _ in range(2):
+            restored = refreshed.get(f"/agent/v1/sessions/{sid}/snapshot")
+            assert restored.status_code == 200, restored.text
+            assert restored.json() == snapshot
+            assert events(refreshed, sid) == history
+        create_spy.assert_called_once()
+        assert set(manager.state_dir.iterdir()) == session_dirs
+        assert client.app.state.workers == {sid: worker}
+        assert len(fake_wire.requests) == budget.get_state().dispatches == 2
+
+        # Kill exactly the fixture's session worker, then use the original
+        # controller's resume lifecycle against its persisted Harness history.
+        worker.kill()
+        assert not worker.is_alive()
+        lost = refreshed.get(f"/agent/v1/sessions/{sid}/snapshot")
+        assert lost.status_code == 200, lost.text
+        assert lost.json()["status"] == "LOST"
+        resumed = refreshed.post(f"/agent/v1/sessions/{sid}/resume", json={})
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()["session"] == {
+            "sessionId": sid, "configVersion": snapshot["configVersion"],
+        }
+        replacement = client.app.state.workers[sid]
+        assert replacement.is_alive()
+        assert replacement.pid != old_pid
+        restored = refreshed.get(f"/agent/v1/sessions/{sid}/snapshot")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["sessionId"] == sid
+        assert restored.json()["status"] == "READY"
+        assert restored.json()["workerPid"] == replacement.pid
+        assert restored.json()["configVersion"] == snapshot["configVersion"]
+        resumed_history = events(refreshed, sid)
+        assert resumed_history[:len(history)] == history
+        assert any(e["type"] == "PROGRESS" and e["payload"].get("kind") == "CONTEXT_LOADED"
+                   for e in resumed_history[len(history):])
+        assert [e for e in resumed_history if e["type"] in ("CALL_STARTED", "CALL_FINISHED")] == tools
+        assert [e for e in resumed_history if e["type"] == "TURN_FINISHED"] == [first_turn]
+        create_spy.assert_called_once()
+        assert set(manager.state_dir.iterdir()) == session_dirs
+        assert client.app.state.workers == {sid: replacement}
+        assert len(fake_wire.requests) == budget.get_state().dispatches == 2
+
+        before_sequence = resumed_history[-1]["sequence"]
+        prompt(refreshed, sid, "wire-refresh-2", "今天只有三十分钟呢？")
+        second_turn = wait_turn(refreshed, sid, 2)
+        assert second_turn["payload"]["endReason"] == "COMPLETED"
+        assert second_turn["sequence"] > before_sequence
+        assert second_turn["turnId"] != first_turn["turnId"]
+        assert len(fake_wire.requests) == budget.get_state().dispatches == 3
+        new_events = [e for e in events(refreshed, sid) if e["sequence"] > before_sequence]
+        assert not any(e["type"] in ("CALL_STARTED", "CALL_FINISHED") for e in new_events)
+        assert any(e["type"] == "ASSISTANT_MESSAGE" and e.get("turnId") == second_turn["turnId"]
+                   and "30 分钟" in e["payload"].get("content", "") for e in new_events)
+        messages = fake_wire.requests[-1]["body"]["messages"]
+        assert any(m.get("role") == "tool" for m in messages)
+        assert any(m.get("role") == "user" and "进度" in str(m.get("content")) for m in messages)
+        create_spy.assert_called_once()
+        assert set(manager.state_dir.iterdir()) == session_dirs
+        assert client.app.state.workers == {sid: replacement}
 
 
 @pytest.mark.parametrize("status", [401, 429, 500, 302])

@@ -10,7 +10,7 @@ describe('OfficialApiSettings Component', () => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
     client.forgetTrialAuthorization(client.defaultBaseUrl())
-    vi.spyOn(client, 'getKeyStatus').mockResolvedValue({ configured: false, provider: 'deepseek-official', model: 'deepseek-flash' })
+    vi.spyOn(client, 'getKeyStatus').mockResolvedValue({ configured: false, owner: 'test-owner', provider: 'deepseek-official', model: 'deepseek-flash' })
   })
 
   it('renders mode switch options and switches mode in store', async () => {
@@ -18,7 +18,7 @@ describe('OfficialApiSettings Component', () => {
     expect(store.runtimeMode).toBe('offline-mock')
 
     const wrapper = mount(OfficialApiSettings)
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ configured: false, provider: 'deepseek-official', model: 'deepseek-flash' })))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ configured: false, owner: 'test-owner', provider: 'deepseek-official', model: 'deepseek-flash' })))
     expect(wrapper.text()).toContain('离线 Mock 演示')
     expect(wrapper.text()).toContain('DeepSeek 官方 API')
 

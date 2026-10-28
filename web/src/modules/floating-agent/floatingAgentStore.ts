@@ -51,10 +51,44 @@ export interface ChatMessage {
   content: string
 }
 
+export type RuntimeMode = 'offline-mock' | 'deepseek-official'
+interface SessionMetadata {
+  mode: RuntimeMode
+  baseUrl: string
+  owner: string
+  sessionId: string | null
+  configVersion: string | null
+}
+const METADATA_PREFIX = 'studypilot.m1.floatingSession.v2:'
+function metadataKey(baseUrl: string) { return METADATA_PREFIX + encodeURIComponent(baseUrl) }
+function readMetadata(baseUrl: string): SessionMetadata | null {
+  try {
+    const raw = sessionStorage.getItem(metadataKey(baseUrl))
+    if (!raw) return null
+    const data = JSON.parse(raw) as SessionMetadata
+    if (Object.keys(data).some(key => !['mode', 'baseUrl', 'owner', 'sessionId', 'configVersion'].includes(key))
+      || data.baseUrl !== baseUrl || !['offline-mock', 'deepseek-official'].includes(data.mode)
+      || typeof data.owner !== 'string' || !(data.sessionId === null || typeof data.sessionId === 'string')
+      || !(data.configVersion === null || typeof data.configVersion === 'string')) throw Error('会话恢复信息无效')
+    return data
+  } catch (error) {
+    if (error instanceof SyntaxError) throw Error('会话恢复信息损坏，请明确退出或重新选择模式')
+    throw error
+  }
+}
+
 export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   // 离线演示与运行模式
   const offlineDemo = ref(true)
-  const runtimeMode = ref<'offline-mock' | 'deepseek-official'>('offline-mock')
+  const runtimeMode = ref<RuntimeMode>('offline-mock')
+  const awaitingAuthorization = ref(false)
+  const restorePending = ref(false)
+  const configVersion = ref<string | null>(null)
+  const sessionOwner = ref('offline-demo')
+  let activeBaseUrl = defaultBaseUrl()
+  let retained: SessionMetadata | null = null
+  let initialized = false
+  let initPromise: Promise<void> | null = null
   const keyConfigured = ref(false)
   const budgetInfo = ref<KeyStatusResult['budget'] | null>(null)
   const showSettings = ref(false)
@@ -197,56 +231,108 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const restarting = ref(false)
   let restartPromise: Promise<void> | null = null
 
-  /** 面板打开时调用：优先复用 sessionStorage 中未关闭会话，避免刷新重复创建。 */
+  function retain(baseUrl: string): void {
+    retained = { mode: runtimeMode.value, baseUrl, owner: sessionOwner.value, sessionId: sessionId.value, configVersion: configVersion.value }
+    sessionStorage.setItem(metadataKey(baseUrl), JSON.stringify(retained))
+    if (runtimeMode.value === 'offline-mock' && sessionId.value) sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, sessionId.value)
+  }
+
+  function selectService(baseUrl: string): void {
+    if (initialized && activeBaseUrl === baseUrl) return
+    sessionGen++
+    eventStream?.close()
+    eventStream = null
+    sessionId.value = null
+    configVersion.value = null
+    newTurn()
+    messages.value = []
+    activeBaseUrl = baseUrl
+    retained = readMetadata(baseUrl)
+    initialized = true
+    runtimeMode.value = retained?.mode ?? 'offline-mock'
+    sessionOwner.value = retained?.owner ?? 'offline-demo'
+    configVersion.value = retained?.configVersion ?? null
+    restorePending.value = retained?.sessionId != null
+    awaitingAuthorization.value = runtimeMode.value === 'deepseek-official' && !hasTrialAuthorization(baseUrl)
+    if (awaitingAuthorization.value) showSettings.value = true
+  }
+
+  function clearRetained(baseUrl: string): void {
+    sessionStorage.removeItem(metadataKey(baseUrl))
+    sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
+    retained = null
+    configVersion.value = null
+    restorePending.value = false
+  }
+
+  async function officialAccess(baseUrl: string): Promise<void> {
+    awaitingAuthorization.value = true
+    if (!hasTrialAuthorization(baseUrl)) {
+      awaitingAuthorization.value = true
+      showSettings.value = true
+      throw Error('等待本机授权恢复官方会话；不会自动创建 Mock 或新会话')
+    }
+    const generation = sessionGen
+    const result = await apiGetKeyStatus(baseUrl)
+    if (generation !== sessionGen) throw Error('本机授权恢复已取消')
+    if (!result.owner) throw Error('服务未返回授权 owner，不能恢复官方会话')
+    if (retained?.mode === 'deepseek-official' && retained.owner && retained.owner !== result.owner) throw Error('授权 owner 与已保存会话不匹配；请使用原 owner 授权或明确退出')
+    sessionOwner.value = result.owner
+    keyConfigured.value = result.configured
+    budgetInfo.value = result.budget ?? null
+    if (!result.configured) throw Error('官方 Key 未配置；保留原会话等待本机录入')
+    awaitingAuthorization.value = false
+  }
+
+  /** Only nonsecret metadata is restored before authorization; reads/resume never create a replacement. */
   async function initSession(baseUrl = defaultBaseUrl()): Promise<void> {
-    if (sessionId.value !== null) { ensureStream(baseUrl); return }
-    connState.value = 'connecting'
-
-    // 1. 尝试从 sessionStorage 复用已有会话（页面刷新不新建 worker 实例）
-    try {
-      const savedSid = runtimeMode.value === 'offline-mock' ? sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY) : null
-      if (savedSid) {
-        const snap = await getSessionData(baseUrl, savedSid, 'snapshot')
-        if (snap) {
-          if (snap.status !== 'CLOSED') {
-            sessionId.value = savedSid
-            lastError.value = null
-            // 恢复历史事件
-            try {
-              const evData = await getSessionData(baseUrl, savedSid, 'events/range?frm=1')
-              if (evData) {
-                for (const ev of ((evData.events ?? []) as WireEvent[])) {
-                  applyEvent(ev)
-                }
-              }
-            } catch {
-              // ignore
-            }
-            ensureStream(baseUrl)
-            return
-          }
-        }
-        sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
-      }
-    } catch {
-      // ignore
-    }
-
-    // 2. 正常新建会话
-    try {
-      const out = await apiCreate(baseUrl, runtimeMode.value)
-      sessionId.value = out.sessionId
+    if (initPromise) return initPromise
+    initPromise = (async () => {
       try {
-        if (runtimeMode.value === 'offline-mock') sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
-      } catch {
-        // ignore
+        selectService(baseUrl)
+        const generation = sessionGen
+        const stillCurrent = () => generation === sessionGen && activeBaseUrl === baseUrl
+        if (runtimeMode.value === 'deepseek-official') await officialAccess(baseUrl)
+        if (!stillCurrent()) return
+        if (sessionId.value !== null) { ensureStream(baseUrl); return }
+        connState.value = 'connecting'
+        const saved = retained?.sessionId
+        if (saved) {
+          const snap = await getSessionData(baseUrl, saved, 'snapshot')
+          if (!stillCurrent()) return
+          if (snap.sessionId !== saved || snap.configVersion !== retained?.configVersion) throw Error('原会话标识或配置版本不匹配')
+          if (!['READY', 'RUNNING', 'CANCELLING', 'LOST'].includes(String(snap.status))) throw Error(`原会话不可恢复（${String(snap.status)}）；请明确新建或退出`)
+          if (snap.owner !== undefined && snap.owner !== sessionOwner.value) throw Error('原会话 owner 不匹配')
+          if (snap.mode !== undefined && snap.mode !== runtimeMode.value) throw Error('原会话模式不匹配')
+          if (snap.status === 'LOST') {
+            const resumed = await apiResume(baseUrl, saved)
+            if (resumed.sessionId !== saved || resumed.configVersion !== retained?.configVersion) throw Error('resume 返回了不同会话或配置')
+          }
+          const history = await getSessionData(baseUrl, saved, 'events/range?frm=1')
+          if (!stillCurrent()) return
+          newTurn()
+          messages.value = []
+          for (const event of (history.events ?? []) as WireEvent[]) applyEvent(event)
+          working.value = snap.status === 'RUNNING' || snap.status === 'CANCELLING'
+          sessionId.value = saved
+          restorePending.value = false
+          lastError.value = null
+          ensureStream(baseUrl)
+          return
+        }
+        const out = await apiCreate(baseUrl, runtimeMode.value)
+        if (!stillCurrent()) { await apiClose(baseUrl, out.sessionId); return }
+        sessionId.value = out.sessionId
+        configVersion.value = out.configVersion
+        retain(baseUrl)
+        lastError.value = null
+        ensureStream(baseUrl)
+      } catch (error) {
+        connState.value = 'disconnected'
+        lastError.value = error instanceof Error ? error.message : String(error)
       }
-      lastError.value = null
-      ensureStream(baseUrl)
-    } catch (e) {
-      connState.value = 'disconnected'
-      lastError.value = e instanceof Error ? e.message : String(e)
-    }
+    })().finally(() => { initPromise = null })
+    return initPromise
   }
 
   /** 发送用户输入：乐观上屏，messageId 幂等键。 */
@@ -256,8 +342,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     if (content.length === 0 || working.value || sendInFlight) return
     sendInFlight = true
     try {
-      if (sessionId.value === null) await initSession(baseUrl)
-      if (sessionId.value === null) return
+      if (sessionId.value === null || restorePending.value || runtimeMode.value === 'deepseek-official') await initSession(baseUrl)
+      if (sessionId.value === null || awaitingAuthorization.value || restorePending.value) return
       const messageId = `msg-${crypto.randomUUID()}`
       messages.value.push({ role: 'user', content })
       working.value = true
@@ -315,10 +401,16 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       return restartPromise
     }
     restarting.value = true
-    const myGen = ++sessionGen
+    let myGen = ++sessionGen
     restartPromise = (async () => {
       try {
-        const old = sessionId.value ?? (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY) : null)
+        selectService(baseUrl)
+        myGen = sessionGen
+        if (runtimeMode.value === 'deepseek-official') await officialAccess(baseUrl)
+        const old = sessionId.value ?? retained?.sessionId ?? null
+        if (old !== null) await apiClose(baseUrl, old)
+        if (myGen !== sessionGen) return
+        clearRetained(baseUrl)
         eventStream?.close()
         eventStream = null
         try {
@@ -331,16 +423,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         messages.value.splice(0, messages.value.length)
         streamFatal.value = false
 
-        let closeError: string | null = null
-        // R-Z5: 显式等待旧会话关闭
-        if (old !== null) {
-          try {
-            await apiClose(baseUrl, old)
-          } catch (err) {
-            closeError = err instanceof Error ? err.message : String(err)
-            lastError.value = closeError
-          }
-        }
+        // Close was acknowledged before discarding the retained session.
+        const closeError: string | null = null
 
         // R-Z8: 如果在等待关闭期间触发了 closeAndReset() / 退出演示，放弃新建
         if (myGen !== sessionGen) {
@@ -353,11 +437,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           const out = await apiCreate(baseUrl, runtimeMode.value)
           if (myGen !== sessionGen) return
           sessionId.value = out.sessionId
-          try {
-            if (runtimeMode.value === 'offline-mock') sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, out.sessionId)
-          } catch {
-            // ignore
-          }
+          configVersion.value = out.configVersion
+          retain(baseUrl)
           if (closeError) {
             lastError.value = `Close error: ${closeError}`
           } else {
@@ -368,6 +449,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           connState.value = 'disconnected'
           lastError.value = e instanceof Error ? e.message : String(e)
         }
+      } catch (error) {
+        lastError.value = error instanceof Error ? error.message : String(error)
       } finally {
         restarting.value = false
         restartPromise = null
@@ -378,16 +461,14 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   /** 演示退出或登出：彻底清理本模式会话、SSE、ID 与游标。 */
   async function closeAndReset(baseUrl = defaultBaseUrl()): Promise<void> {
+    try { selectService(baseUrl) }
+    catch { initialized = true; activeBaseUrl = baseUrl }
     sessionGen++
-    const old = sessionId.value ?? (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY) : null)
+    const old = sessionId.value ?? retained?.sessionId ?? null
     eventStream?.close()
     eventStream = null
     sessionId.value = null
-    try {
-      sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
-    } catch {
-      // ignore
-    }
+    clearRetained(baseUrl)
     newTurn()
     messages.value.splice(0, messages.value.length)
     streamFatal.value = false
@@ -406,6 +487,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     keyConfigured.value = false
     budgetInfo.value = null
     runtimeMode.value = 'offline-mock'
+    awaitingAuthorization.value = false
+    sessionOwner.value = 'offline-demo'
   }
 
   /** 获取 API Key 配置与预算状态。 */
@@ -424,10 +507,18 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   /** 切换运行模式；若有活跃会话则重新创建，避免静默切换 provider。 */
   async function setRuntimeMode(mode: 'offline-mock' | 'deepseek-official', baseUrl = defaultBaseUrl()): Promise<void> {
+    selectService(baseUrl)
+    sessionGen++
     if (runtimeMode.value === mode) return
-    if (mode === 'deepseek-official') await refreshKeyStatus(baseUrl)
+    if (mode === 'deepseek-official') {
+      const status = await apiGetKeyStatus(baseUrl)
+      if (!hasTrialAuthorization(baseUrl) || !status.owner) throw Error('官方模式需要本机授权和服务端 owner')
+      keyConfigured.value = status.configured
+      budgetInfo.value = status.budget ?? null
+      sessionOwner.value = status.owner
+    }
     const previousMode = runtimeMode.value
-    const previousSession = sessionId.value
+    const previousSession = sessionId.value ?? retained?.sessionId
     if (previousSession) {
       // Keep the previous provider selected unless its session was actually closed.
       await apiClose(baseUrl, previousSession)
@@ -438,7 +529,11 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       newTurn()
       messages.value = []
     }
+    clearRetained(baseUrl)
     runtimeMode.value = mode
+    if (mode === 'offline-mock') sessionOwner.value = 'offline-demo'
+    awaitingAuthorization.value = false
+    retain(baseUrl)
     if (previousMode !== mode && (mode === 'offline-mock' || keyConfigured.value)) await initSession(baseUrl)
   }
 
@@ -458,7 +553,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     eventStream?.close()
     eventStream = null
     sessionId.value = null
-    sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
+    clearRetained(baseUrl)
+    if (runtimeMode.value === 'deepseek-official') retain(baseUrl)
     newTurn()
     messages.value = []
     await refreshKeyStatus(baseUrl)
@@ -476,6 +572,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   return {
     offlineDemo,
+    awaitingAuthorization,
+    restorePending,
+    configVersion,
+    sessionOwner,
     runtimeMode,
     keyConfigured,
     budgetInfo,
