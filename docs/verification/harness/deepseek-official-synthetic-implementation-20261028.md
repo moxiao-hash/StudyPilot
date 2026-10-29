@@ -1,4 +1,62 @@
-# DeepSeek 官方合成试用：R-O1～R-O5 整改交付（2026-10-28）
+# 真实 Agent 接线与诚实运行来源（agent-real-trial-zcode-20261028）
+
+## 本轮交付与停点（2026-10-29）
+
+基线187540017abb91dccc2f1dc178231b0d95065a29，原m1-zcode树/分支。用户实际试用中的路线3/8固定回复来自FakeWire QA服务被协调器交付为试用页面，不归因于R-O5刷新修复，也不能用关键词FAQ修补。本轮只完成本Owner真实接线、来源标识和固定启动路径，不声称真实模型效果已经验收。历史R-O5报告留在下方，历史测试数量不代表本轮重跑结果。
+
+### 实际来源而非模式/Key标签
+
+- `app/api/main.py:208` `_runtime_binding` 从实际integration/worker_factory/base_url装配生成transport/provider/model/protocol/endpoint，持久绑定session及config；create/resume信封、snapshot与认证settings返回`runtimeSource`。snapshot保持原来源；resume拒绝来源缺失/变化，不能把旧FakeWire会话换接成官方会话。
+- 四种transport：`offline-mock`为固定mock、`fake-wire`为loopback覆盖或测试worker_factory、`official`为固定官方装配、`unavailable`为装配缺失/非法。即使假Key、前端伪造runtimeSource、H01完成事件或FakeWire完整响应，也不能变成官方请求已确认。settings只有全局装配待Key/已配置状态，不借用别的会话成功证据。
+- `worker.py:340` 专用request RPC绑定当前worker持有的reservation：attempt、response真实HTTP状态、complete/failed。只有已预留、实际响应2xx且完整流验证并正确结算后才允许complete；未绑定/未结算/非2xx完成被拒。`official_transport.mjs:80`保留逐HTTP预算、固定目标、纯文本/完整输入/输出边界、重定向拒绝和零自动重试。
+- 原生adapter在[DONE]就返回，直接等EOF结算会被parser取消；已在原版Harness测试复现后修复：缓存含[DONE]最终块至底层EOF核验/结算完成，再交给原解析器，正常delta仍流式发送。未知usage/取消/超时保留占用，不冒报花费。
+- UI的触发球、panel标签、横幅、设置统一使用同一来源标签：工程测试Fake Wire、官方接线等待Key、官方接线尚未确认请求、官方请求已确认、官方请求失败。`floatingAgentStore.ts:98`要求来源sessionId/config与当前会话相符，且官方provider/model/protocol/endpoint一致。不把mode+configured当作实际调用；来源不入storage，刷新后重新向服务端核验。TURN_FINISHED后只GET snapshot更新来源，不发模型请求。401/429保留错误/HTTP状态，不回固定答案。
+
+### 原Harness与待DSH精确pin
+
+删除worker.py中本Owner整段system-prompt覆盖，不新增普通问题模板、关键词路由或强制工具调用。原loop、SDK、控制插件、合成只读工具和安全禁用能力保持。上游persona由DSH Owner负责；历史208fd5e中仍有普通问答限制，本端没有另加override掩盖它。
+
+接受pin仍为控制插件208fd5ebebf3720583adfe74cc4d0967acb5c7b3、Harness ddefc45fbc7f8e46dd73185e68295696d1297887。实际DSH Owner工作树目前为afb8b62e7848286e6a955cefc019f3cfe2d57732，未经本轮Codex精确指定，不自动接受。**当前正式启动预检失败关闭，等待Codex审过新DSH提交后派发精确pin。** 本端自身修复先提交。
+
+### 固定官方启动路径（本轮仅运行preflight，未开服务）
+
+新增唯一启动器`agent-service/scripts/official_trial.py:172`：隔离Python运行、剥离ambient配置、固定官方端点/协议/模型，完整原profile；禁止CLI改endpoint/model/pin/预算路径或注入test worker。检查真实builder的临时装配、无persona override、精确上游提交和干净代码，只打开既有稳定TrialBudgetManager()，不bootstrap/reset。控制token由不回显getpass录入，DeepSeek Key只能用户本机UI输入，不从宿主环境/旧服务读取。
+
+启动器传`official_only=True`，官方试用服务拒绝默认mock创建、旧mock会话resume/prompt/读取等路径，防止页面默认mock选择导致fixture返回。用户先本机控制授权，再明确选官方接口配置及录Key；缺Key等待，不启动假回答。普通mock工程入口仍保留在原通用开发服务，不会被官方启动器使用。
+
+可审查命令（18100需由操作者确认空闲；本轮未启动/重启任何用户服务）：
+
+```bash
+/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/.venv/bin/python -I \
+  /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/agent-service/scripts/official_trial.py \
+  --dev --enable-official-trial --owner local-reviewer \
+  --origin http://localhost:5173 --host 127.0.0.1:18100 --bind 127.0.0.1 --port 18100 \
+  --harness-root '/Users/moxiao/Desktop/Deepseek Harness' \
+  --plugin-worktree /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek \
+  --runtime-root /Users/moxiao/IdeaProjects/StudyPilot/.studypilot-runtime/official-trial/workers \
+  --state-dir /Users/moxiao/IdeaProjects/StudyPilot/.studypilot-runtime/official-trial/sessions \
+  --preflight
+```
+
+实跑结果exit1：`Official trial refused during assembly (requires accepted clean upstream pins; pending pins require Codex review).` 未创建app/listener/worker，未提示输入token或Key。精确pin审阅完成且preflight通过后，操作者才移除`--preflight`启动，并将开发前端`VITE_AGENT_API_BASE`指向`http://127.0.0.1:18100/agent/v1`，从`/login?trial=synthetic`进入现有合成工作台。本轮没有运行这一步，不改模型配置/Key/已有服务。
+
+### 本轮验证事实
+
+- 红：前端来源7例中6失败/1通过；后端来源5项及transport2项红；启动器缺失红，限制性persona注入回归红后绿。
+- 最终后端：`STUDYPILOT_PLUGIN_WORKTREE=/var/folders/dh/wntx38ln18n5nksw2jwwlj380000gn/T/studypilot-accepted208-g_9ult3y/plugin .venv/bin/python -m pytest -q --disable-warnings agent-service/tests` → **256 passed，37.04秒**。
+- 为保持旧精确pin，上述测试使用本机临时shared clone detached208fd5e，既有依赖symlink，只读原Owner源码，不新建永久worktree/不改DSH树。原native FakeWire工具循环2HTTP=2dispatch/2结算/reserved0，多轮Stop/resume6HTTP通过；来源始终fake-wire/engineering-test。**这些是工程链路证据，不是模型智能/自然问答效果证据**。
+- Node transport+NDJSON：**11 passed**。官方确认正例用guard RPC/响应证据模拟，负例未绑定reservation/未结算/401/429拒绝；没有向官方发送请求。
+- 启动器57项包含真实builder临时装配检查，但上游verifier/源码目录stub；app/uvicorn启动用mock，不能叫真实Harness启动证据。实际原Harness启动证据来自上面native fake-wire测试。
+- 前端`npm --prefix web test -- tests/floating-agent` → **11文件68 passed**；来源8例、既有刷新15例全部保留。类型检查通过，Vite生产构建271模块通过；新构建后生产边界扫描1 passed，新来源标记也排除。
+- CNY5固定批次、逐HTTP0.25预留、最小环境、Key与控制token纯内存、Origin/Host与owner授权均保持；预算文件未清理/初始化。缓存0.50元/M是本地保守计价，不是官方实际扣费；FakeWire费用数值是合成usage本地计算，真实官方请求仍0。
+
+本轮未做真实模型多样问答/浏览器人工效果验收，未读真实Key，未重启既有8100/5173或操作用户会话，未改上游/Java/H01/P004/协调JSON，未push/merge/deploy。`backend/mvnw.cmd`既有差异未暂存。任务知识记录限本Owner报告，按派发边界不写P004主档案。
+
+**READY_FOR_CODEX_GENUINE_AGENT_WIRING**
+
+---
+
+# 历史：DeepSeek 官方合成试用 R-O1～R-O5 整改（2026-10-28）
 
 任务：`deepseek-official-refresh-remediation-20261028`。工作树 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode`，分支 `codex/harness-m1-zcode`，基线提交 `3ae88149c35060a97434532d690a2c239b698de2`。本文件记录 R-O1～R-O4 验收通过后，针对 R-O5（官方模式刷新丢失会话及静默回退 Mock 反例）的整改与完整离线验证。
 

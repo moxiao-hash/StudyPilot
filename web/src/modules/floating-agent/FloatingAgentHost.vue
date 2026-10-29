@@ -1,5 +1,5 @@
 <template>
-  <div class="floating-agent-root" role="region" aria-label="StudyPilot 离线悬浮助手">
+  <div class="floating-agent-root" role="region" aria-label="StudyPilot 悬浮助手">
     <!-- 悬浮触发球：兼顾鼠标点击/拖动、键盘 Space/Enter、触屏 touchstart -->
     <button
       v-if="!store.open"
@@ -7,7 +7,7 @@
       data-testid="floating-agent-trigger"
       class="floating-trigger"
       :class="{ 'is-working': store.working }"
-      aria-label="打开 StudyPilot Agent 悬浮助手（离线演示）"
+      aria-label="打开 StudyPilot Agent 悬浮助手"
       aria-haspopup="dialog"
       :aria-expanded="store.open"
       tabindex="0"
@@ -17,7 +17,7 @@
     >
       <span class="trigger-icon" aria-hidden="true">✦</span>
       <span v-if="store.working" class="working-dot" aria-label="生成中" />
-      <span class="trigger-badge">M1 离线</span>
+      <span class="trigger-badge">{{ store.sourceLabel }}</span>
     </button>
 
     <!-- 悬浮对话面板 -->
@@ -33,7 +33,7 @@
         <div class="header-title-wrap">
           <span class="panel-icon" aria-hidden="true">✦</span>
           <h2 id="panel-title" class="panel-title">StudyPilot Agent</h2>
-          <span class="panel-tag">离线演示</span>
+          <span class="panel-tag">{{ store.sourceLabel }}</span>
         </div>
         <div class="header-actions">
           <button
@@ -76,17 +76,9 @@
             <strong>等待本机授权恢复官方会话</strong>
             <span>请在设置中重新授权，继续原会话；不会自动切换 Mock。</span>
           </p>
-          <p v-else-if="store.runtimeMode === 'deepseek-official' && store.keyConfigured" class="banner-text">
-            <strong>真实模型 · 合成数据模式</strong>
-            <span>（DeepSeek-Flash + 离线合成数据，无真实账户与写操作）</span>
-          </p>
-          <p v-else-if="store.runtimeMode === 'deepseek-official' && !store.keyConfigured" class="banner-text">
-            <strong>真实模型试用模式</strong>
-            <span class="banner-warn">（未配置 API Key，请点击右上角 ⚙️ 录入临时密钥）</span>
-          </p>
-          <p v-else class="banner-text">
-            <strong>离线演示 · 合成数据</strong>
-            <span>（M1 工程闭环，不使用真实模型/用户数据/付费 API/写操作）</span>
+          <p class="banner-text" data-testid="runtime-source-banner">
+            <strong>{{ store.sourceLabel }}</strong>
+            <span>{{ store.sourceDescription }}</span>
           </p>
         </div>
       </aside>
@@ -199,7 +191,7 @@
             v-model="inputQuery"
             class="chat-input"
             type="text"
-            placeholder="输入关于学习进度、路线的问题..."
+            placeholder="向 Agent 提问..."
             :disabled="store.working"
             aria-label="输入消息"
             @keydown.enter.prevent="onFormSubmit"

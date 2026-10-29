@@ -79,6 +79,7 @@ def create_app(
     official_trial: dict | None = None,
     official_test_client_hosts: tuple[str, ...] = (),
     trial_budget_manager: TrialBudgetManager | None = None,
+    official_only: bool = False,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -109,6 +110,10 @@ def create_app(
                     except Exception:
                         pass
                     manager.sync_worker_state(sid, worker_alive=False)
+                    with manager._lock:
+                        current = manager.get(sid)
+                        current.extra.setdefault("runtimeEvidence", {"attempts": 0})["status"] = "request-failed"
+                        manager._write_state(current)
 
     secret_store = DevEphemeralSecretStore(on_revoked=_on_key_revoked)
 
@@ -200,6 +205,100 @@ def create_app(
                     reaped.append(sid)
         return reaped
 
+    def _runtime_binding(mode: str) -> dict:
+        """Only server assembly facts define provenance; client metadata is ignored."""
+        from urllib.parse import urlsplit
+
+        official = mode == "deepseek-official"
+        target = None
+        required = ("runtime_root", "harness_root", "plugin_worktree") + (() if official else ("mock_requests",))
+        valid = bool(integration and all(integration.get(k) for k in required))
+        override = integration.get("base_url") if integration and official else None
+        if official and valid:
+            base = override or "https://api.deepseek.com"
+            try:
+                parsed = urlsplit(base)
+                allowed = base == "https://api.deepseek.com" or (
+                    parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
+                    and parsed.port and parsed.path in ("", "/") and not parsed.query
+                    and not parsed.fragment and not parsed.username and not parsed.password)
+                if allowed:
+                    target = base.rstrip("/")
+                else:
+                    valid = False
+            except (ValueError, TypeError):
+                valid = False
+        transport = ("fake-wire" if worker_factory is not None else
+                     "unavailable" if not valid else
+                     "offline-mock" if not official else
+                     "fake-wire" if override is not None else "official")
+        return {
+            "transport": transport,
+            "provider": "deepseek-official" if official else "mock",
+            "model": "deepseek-flash" if official else "mock-m1",
+            "protocol": "chat-completions" if official else "mock",
+            "endpoint": target if worker_factory is None else None,
+            "assembly": "worker-factory" if worker_factory is not None else "native-guard-v1",
+        }
+
+    def _runtime_source(rec=None) -> dict:
+        binding = rec.extra.get("runtimeBinding") if rec else _runtime_binding("deepseek-official")
+        evidence = rec.extra.get("runtimeEvidence", {}) if rec else {}
+        if not binding:
+            binding = {"transport": "unavailable", "provider": None, "model": None,
+                       "protocol": None, "endpoint": None}
+        transport = binding["transport"]
+        status = ("mock" if transport == "offline-mock" else
+                  "engineering-test" if transport == "fake-wire" else
+                  "request-failed" if transport == "unavailable" else
+                  evidence.get("status", "configured") if rec else
+                  "configured" if secret_store.get_key(access.owner) else "awaiting-key")
+        if transport == "official" and rec and not secret_store.get_key(rec.owner):
+            status = "awaiting-key"
+        source = {k: binding[k] for k in ("transport", "provider", "model", "protocol", "endpoint")}
+        source.update(sessionId=rec.session_id if rec else None,
+                      configVersion=rec.config_version if rec else None, status=status,
+                      attempts=evidence.get("attempts", 0))
+        if "lastHttpStatus" in evidence:
+            source["lastHttpStatus"] = evidence["lastHttpStatus"]
+        return source
+
+    def _bind_runtime(rec, mode: str) -> None:
+        with manager._lock:
+            rec.extra["mode"] = mode
+            rec.extra["runtimeBinding"] = _runtime_binding(mode)
+            rec.extra["runtimeEvidence"] = {"attempts": 0}
+            manager._write_state(rec)
+
+    def _assert_runtime_binding(rec) -> None:
+        if official_only and rec.extra.get("mode") != "deepseek-official":
+            raise Conflict("official trial service cannot resume an offline session")
+        if rec.extra.get("runtimeBinding") != _runtime_binding(rec.extra.get("mode", "offline-mock")):
+            raise Conflict("session runtime assembly changed or original provenance is unavailable; create a new session")
+        if rec.extra["runtimeBinding"]["transport"] == "unavailable":
+            raise UpstreamFailed("session runtime assembly is unavailable")
+
+    def _on_request(session_id: str, evidence: dict) -> None:
+        # Dedicated guard RPC, never inferred from generic H01 events or worker ready metadata.
+        with manager._lock:
+            rec = manager.get(session_id)
+            if rec is None:
+                raise UpstreamFailed("request session unavailable")
+            _assert_runtime_binding(rec)
+            state = rec.extra.setdefault("runtimeEvidence", {"attempts": 0})
+            action = evidence["action"]
+            if action == "attempt":
+                state["attempts"] += 1
+                state["status"] = "configured"
+                state.pop("lastHttpStatus", None)
+            elif action == "response":
+                state["lastHttpStatus"] = evidence["httpStatus"]
+            elif action == "complete":
+                state["status"] = "request-confirmed"
+            elif action == "failed":
+                state["status"] = "request-failed"
+            manager._write_state(rec)
+
     def _start_real_worker(rec) -> ControlWorker:
         assert integration is not None
         mode = rec.extra.get("mode", "offline-mock")
@@ -223,11 +322,13 @@ def create_app(
             runtime_root=Path(integration["runtime_root"]),
             on_event=_on_worker_event,
             budget_manager=budget_manager,
+            on_request=_on_request,
         )
         worker.start()
         return worker
 
     def _start_worker(rec) -> ControlWorker:
+        _assert_runtime_binding(rec)
         if worker_factory is not None:
             return worker_factory(rec.session_id)
         if integration is None:
@@ -267,6 +368,8 @@ def create_app(
 
     def _authorize_session(sid: str, request: Request, body: dict | None = None, require_key: bool = False) -> None:
         rec = manager.get(sid)
+        if official_only and rec is not None and rec.extra.get("mode") != "deepseek-official":
+            raise HTTPException(403, "official trial service cannot access an offline session")
         if rec is not None and rec.extra.get("mode") == "deepseek-official":
             _assert_official_access(request)
             _assert_owner(request, body)
@@ -285,6 +388,7 @@ def create_app(
         return {
             **status,
             "owner": access.owner,
+            "runtimeSource": _runtime_source(),
             "budget": {
                 "batchId": bstate.batch_id,
                 "totalBudgetCny": float(bstate.total_budget_cny),
@@ -308,7 +412,7 @@ def create_app(
             secret_store.set_key(access.owner, key)
         except InvalidKeyError as exc:
             return JSONResponse({"status": "REJECTED", "error": {"code": exc.code, "message": str(exc)}}, status_code=400)
-        return JSONResponse({"status": "ACCEPTED", "configured": True})
+        return JSONResponse({"status": "ACCEPTED", "configured": True, "runtimeSource": _runtime_source()})
 
     @app.delete("/agent/v1/settings/key")
     @app.post("/agent/v1/settings/key/clear")
@@ -318,7 +422,7 @@ def create_app(
         body = json.loads(raw) if raw else {}
         _assert_owner(request, body)
         secret_store.clear_key(access.owner)
-        return JSONResponse({"status": "ACCEPTED", "configured": False})
+        return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
 
     @app.post("/agent/v1/settings/logout")
     async def logout(request: Request) -> JSONResponse:
@@ -328,7 +432,7 @@ def create_app(
         _assert_owner(request, json.loads(raw) if raw else {})
         authorization_revoked = True
         secret_store.clear_key(access.owner)
-        return JSONResponse({"status": "ACCEPTED", "configured": False})
+        return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
 
     @app.get("/agent/v1/health")
     async def health() -> dict:
@@ -344,6 +448,8 @@ def create_app(
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
         mode = str(body.get("mode") or "offline-mock")
+        if official_only and mode != "deepseek-official":
+            raise HTTPException(403, "this official trial service only accepts deepseek-official sessions")
         if mode not in ("offline-mock", "deepseek-official"):
             raise HTTPException(400, "unsupported runtime mode")
         identity = body.get("identity") or {}
@@ -375,16 +481,14 @@ def create_app(
         _reap_closed_or_dead_workers()
         try:
             rec = manager.create(owner=owner, config_version=config_version)
-            rec.extra["mode"] = mode
-            manager._write_state(rec)
+            _bind_runtime(rec, mode)
         except Conflict as exc:
             evicted_sid = manager._reclaim_oldest_ready(grace_seconds=10)
             if evicted_sid:
                 _reap_closed_or_dead_workers()
                 try:
                     rec = manager.create(owner=owner, config_version=config_version)
-                    rec.extra["mode"] = mode
-                    manager._write_state(rec)
+                    _bind_runtime(rec, mode)
                 except Conflict as exc2:
                     return _err_response(rid, exc2)
             else:
@@ -409,7 +513,7 @@ def create_app(
         turn = result.get("turn")
         return JSONResponse(_envelope(
             rid, "ACCEPTED",
-            session={"sessionId": rec.session_id, "configVersion": config_version},
+            session={"sessionId": rec.session_id, "configVersion": config_version, "runtimeSource": _runtime_source(manager.get(rec.session_id))},
             turn=turn,
         ))
 
@@ -422,6 +526,8 @@ def create_app(
         owner = access.owner if existing and existing.extra.get("mode") == "deepseek-official" else str((body.get("requester") or {}).get("owner") or (body.get("identity") or {}).get("subjectRef") or "anonymous")
         _reap_closed_or_dead_workers()
         try:
+            if existing is not None:
+                _assert_runtime_binding(existing)
             rec = manager.open_for_resume(sid, owner=owner)
         except (NotFound, UpstreamFailed, Conflict) as exc:
             return _err_response(rid, exc)
@@ -466,7 +572,7 @@ def create_app(
             manager.record_worker_lost(sid, detail=str(exc))
             return _err_response(rid, exc)
         manager.mark_worker_started(sid, worker.pid or 0, worker.ready_info)
-        return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid, "configVersion": rec.config_version}))
+        return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid, "configVersion": rec.config_version, "runtimeSource": _runtime_source(manager.get(sid))}))
 
     @app.post("/agent/v1/sessions/{sid}/prompt")
     async def prompt(sid: str, request: Request) -> JSONResponse:
@@ -569,6 +675,7 @@ def create_app(
             snap = manager.snapshot(sid)
         except NotFound as exc:
             raise HTTPException(404, str(exc)) from exc
+        snap["runtimeSource"] = _runtime_source(manager.get(sid))
         return JSONResponse(snap)
 
     @app.get("/agent/v1/sessions/{sid}/events/range")

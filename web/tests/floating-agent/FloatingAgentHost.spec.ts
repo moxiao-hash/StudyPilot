@@ -123,14 +123,13 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     store.runtimeMode = 'deepseek-official'
     store.keyConfigured = false
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('真实模型试用模式')
-    expect(wrapper.text()).toContain('未配置 API Key')
+    expect(wrapper.text()).toContain('运行来源待核验')
 
-    // Configure key
+    // A configured key does not establish the actual runtime source.
     store.keyConfigured = true
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('真实模型 · 合成数据模式')
-    expect(wrapper.text()).toContain('DeepSeek-Flash + 离线合成数据')
+    expect(wrapper.text()).toContain('运行来源待核验')
+    expect(wrapper.text()).not.toContain('真实模型 · 合成数据模式')
   })
 })
 

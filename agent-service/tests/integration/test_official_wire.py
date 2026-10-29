@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from contextlib import closing
 from decimal import Decimal
@@ -15,7 +16,7 @@ from app.runtime.trial_budget import TrialBudgetManager
 from tests.integration.fake_wire_server import FakeWireServer
 
 HARNESS_ROOT = "/Users/moxiao/Desktop/Deepseek Harness"
-PLUGIN_WORKTREE = "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek"
+PLUGIN_WORKTREE = os.environ.get("STUDYPILOT_PLUGIN_WORKTREE", "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek")
 OWNER = "dev-owner"
 TOKEN = "fake-local-control-token-32bytes-plus"
 HEADERS = {"Origin": "http://localhost:5173", "Authorization": f"Bearer {TOKEN}"}
@@ -99,9 +100,17 @@ def test_missing_key_fails_closed(client):
 
 def test_actual_http_count_tool_loop_multiturn_stop_resume(client, fake_wire):
     sid = create(client)
+    initial_source = client.get(f'/agent/v1/sessions/{sid}/snapshot').json()['runtimeSource']
+    assert initial_source['transport'] == 'fake-wire'
+    assert initial_source['status'] == 'engineering-test'
+    assert initial_source['endpoint'] == fake_wire.base_url
     prompt(client, sid, "wire-msg-1", "我现在进度怎样？")
     assert wait_turn(client, sid)["payload"]["endReason"] == "COMPLETED"
     assert len(fake_wire.requests) == 2
+    source = client.get(f'/agent/v1/sessions/{sid}/snapshot').json()['runtimeSource']
+    assert source['transport'] == 'fake-wire' and source['status'] == 'engineering-test'
+    assert source['attempts'] == 2 and source['lastHttpStatus'] == 200
+    assert client.get('/agent/v1/settings/key').json()['runtimeSource']['attempts'] == 0
     state = client.app.state.budget_manager.get_state()
     assert state.dispatches == len(fake_wire.requests)
     assert state.reserved_cny == 0
@@ -205,6 +214,7 @@ def test_official_client_reauthorization_and_worker_resume_do_not_replay(client,
         assert resumed.status_code == 200, resumed.text
         assert resumed.json()["session"] == {
             "sessionId": sid, "configVersion": snapshot["configVersion"],
+            "runtimeSource": snapshot["runtimeSource"],
         }
         replacement = client.app.state.workers[sid]
         assert replacement.is_alive()
@@ -255,6 +265,14 @@ def test_native_errors_no_retry_and_unknown_usage_retained(client, fake_wire, st
     assert len(fake_wire.requests) == client.app.state.budget_manager.get_state().dispatches == 1
     assert client.app.state.budget_manager.get_state().reserved_cny == Decimal(".25")
     assert client.app.state.budget_manager.get_state().spent_cny == 0
+    source = client.get(f'/agent/v1/sessions/{sid}/snapshot').json()['runtimeSource']
+    assert source['transport'] == 'fake-wire' and source['status'] == 'engineering-test'
+    assert source['attempts'] == 1
+    if status == 302:
+        # redirect:error yields a network exception; no response status reaches the guard.
+        assert 'lastHttpStatus' not in source
+    else:
+        assert source['lastHttpStatus'] == status
 
 
 def test_unknown_wire_usage_retains_reservation(client, fake_wire):

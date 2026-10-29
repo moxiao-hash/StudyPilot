@@ -65,7 +65,7 @@ test('real loopback fetch timeout and redirect never release unknown occupancy',
   const f = createGuardedFetch({ endpoint: url, sessionId: 's1', apiKey: 'fake', timeoutMs: 50, rpc: async action => { actions.push(action); return { reservationId: 'timeout-r' } }, fetchImpl: globalThis.fetch })
   try {
     await assert.rejects(async () => (await f(url, options())).text())
-    assert.deepEqual(actions, ['reserve'])
+    assert.deepEqual(actions, ['reserve', 'attempt', 'response', 'failed'])
   } finally {
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
@@ -74,12 +74,15 @@ test('real loopback fetch timeout and redirect never release unknown occupancy',
 
 test('raw wire usage is associated with its reservation after DONE, missing/error/cancel retains', async () => {
   const usage = { prompt_tokens: 240, completion_tokens: 48, prompt_cache_hit_tokens: 50, prompt_cache_miss_tokens: 190 }
-  const s = setup(() => new Response(`data: ${JSON.stringify({ usage })}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } }))
+  const s = setup(() => new Response(`data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }] })}\n\ndata: ${JSON.stringify({ usage })}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } }))
   await (await s.fetch(endpoint, options())).text()
-  assert.deepEqual(s.rpcCalls[1], { action: 'settle', reservationId: 'r1', usage })
+  assert.deepEqual(s.rpcCalls.find(c => c.action === 'settle'), { action: 'settle', reservationId: 'r1', usage })
+  assert.deepEqual(s.rpcCalls.map(c => c.action), ['reserve', 'attempt', 'response', 'settle', 'complete'])
+  assert.deepEqual(s.rpcCalls.find(c => c.action === 'response'), { action: 'response', reservationId: 'r1', httpStatus: 200 })
   for (const response of [() => new Response('data: [DONE]\n\n'), () => new Response('data: {}\n\n'), () => new Response('error', { status: 429 })]) {
     const x = setup(response)
     await (await x.fetch(endpoint, options())).text()
-    assert.equal(x.rpcCalls.length, 1)
+    assert.equal(x.rpcCalls.at(-1).action, 'failed')
+    assert.equal(x.rpcCalls.some(c => c.action === 'complete'), false)
   }
 })

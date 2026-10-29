@@ -20,7 +20,7 @@ describe('OfficialApiSettings Component', () => {
     const wrapper = mount(OfficialApiSettings)
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ configured: false, owner: 'test-owner', provider: 'deepseek-official', model: 'deepseek-flash' })))
     expect(wrapper.text()).toContain('离线 Mock 演示')
-    expect(wrapper.text()).toContain('DeepSeek 官方 API')
+    expect(wrapper.text()).toContain('官方接口试用配置')
 
     const officialRadio = wrapper.find('input[value="deepseek-official"]')
     expect(officialRadio.attributes('disabled')).toBeDefined()

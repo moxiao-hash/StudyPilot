@@ -39,6 +39,9 @@ describe('Production Bundle Boundary (M1-Z1 Codex requirement)', () => {
       'deepseek-official',
       'deepseek-official-first-trial',
       'api.deepseek.com',
+      'runtime-source-banner',
+      'runtime-source-settings',
+      '工程测试 · Fake Wire',
     ]
 
     for (const file of files) {

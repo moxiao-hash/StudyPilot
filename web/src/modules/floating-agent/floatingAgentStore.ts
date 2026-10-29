@@ -2,7 +2,7 @@
 // 仅消费 M1 契约事件（ASSISTANT_DELTA, CALL_*, TURN_*, INTERACTION_REQUIRED 等）。
 // 不订阅第二套 AgentHandle；后端唯一 TS 控制插件负责真实 Runtime。
 // R-Z2：网络动作经 floatingAgentClient 走真实 Python 管理面 API。
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
   clearKey as apiClearKey,
@@ -20,6 +20,7 @@ import {
   stopTurn as apiStop,
   type EventStreamHandle,
   type KeyStatusResult,
+  type RuntimeSource,
   type WireEvent,
 } from './floatingAgentClient'
 
@@ -92,6 +93,31 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const keyConfigured = ref(false)
   const budgetInfo = ref<KeyStatusResult['budget'] | null>(null)
   const showSettings = ref(false)
+  const runtimeSource = ref<RuntimeSource | null>(null)
+  const settingsSource = ref<RuntimeSource | null>(null)
+  const sourceLabel = computed(() => {
+    const source = runtimeSource.value
+    const validSession = source && source.sessionId !== null && source.configVersion !== null && source.sessionId === sessionId.value && source.configVersion === configVersion.value
+    const current = validSession ? source : sessionId.value === null && runtimeMode.value === 'deepseek-official' ? settingsSource.value : null
+    if (!current) return runtimeMode.value === 'offline-mock' ? '离线演示 · 合成数据' : '运行来源待核验'
+    if (current.transport === 'fake-wire') return '工程测试 · Fake Wire'
+    if (current.transport === 'offline-mock') return '离线演示 · 合成数据'
+    if (current.transport !== 'official' || current.provider !== 'deepseek-official' || current.model !== 'deepseek-flash'
+      || current.protocol !== 'chat-completions' || current.endpoint !== 'https://api.deepseek.com') return '运行来源待核验'
+    if (current.status === 'awaiting-key') return '官方接线 · 等待 Key'
+    if (current.status === 'request-confirmed' && validSession) return '官方请求已确认'
+    if (current.status === 'request-failed' && validSession) return '官方请求失败'
+    return '官方接线 · 尚未确认请求'
+  })
+  const sourceDescription = computed(() => {
+    if (sourceLabel.value === '工程测试 · Fake Wire') return '固定模拟回包，仅用于工程链路测试，不代表真实模型能力。业务工具使用合成数据。'
+    if (sourceLabel.value === '官方请求已确认') return '服务端已确认本会话收到官方接口完整响应；业务工具仍为合成只读数据。'
+    if (sourceLabel.value === '官方请求失败') return `本次官方请求失败${runtimeSource.value?.lastHttpStatus ? `（HTTP ${runtimeSource.value.lastHttpStatus}）` : ''}，未回退模拟回答；请查看错误状态。业务工具仍为合成只读数据。`
+    if (sourceLabel.value === '官方接线 · 等待 Key') return '等待用户本机录入 API Key；尚未验证真实请求。'
+    if (sourceLabel.value === '官方接线 · 尚未确认请求') return '已装配官方接口，尚未确认本会话真实请求；配置状态不代表连通或模型效果。'
+    if (sourceLabel.value === '运行来源待核验') return '等待服务端核验当前会话运行来源；模式选择与 Key 配置不代表真实模型已调用。'
+    return '固定离线响应，不使用真实模型。业务工具使用合成数据。'
+  })
 
   const demoLabel = ref('离线演示 · 合成数据（M1，不接真实模型/用户数据）')
 
@@ -169,6 +195,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         working.value = false
         stopRequested.value = false
         endReason.value = (e.payload?.endReason as string) ?? 'FAILED'
+        void refreshRuntimeSource(activeBaseUrl)
         if (activeTurn.value !== null && activeTurn.value.textContent.length > 0) {
           messages.value.push({ role: 'assistant', content: activeTurn.value.textContent })
           activeTurn.value = null
@@ -177,6 +204,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       case 'ERROR':
         working.value = false
         endReason.value = 'FAILED'
+        lastError.value = typeof e.payload?.message === 'string' ? e.payload.message : 'Agent 请求失败，请检查运行来源与服务状态'
+        void refreshRuntimeSource(activeBaseUrl)
         break
     }
   }
@@ -209,6 +238,21 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   let eventStream: EventStreamHandle | null = null
   let sendInFlight = false
   let sessionGen = 0
+
+  async function refreshRuntimeSource(baseUrl = defaultBaseUrl()): Promise<void> {
+    const sid = sessionId.value
+    const cfg = configVersion.value
+    const generation = sessionGen
+    if (!sid) return
+    try {
+      const snap = await getSessionData(baseUrl, sid, 'snapshot')
+      if (generation === sessionGen && sid === sessionId.value && cfg === configVersion.value) {
+        runtimeSource.value = snap.sessionId === sid && snap.configVersion === cfg ? (snap.runtimeSource as RuntimeSource | undefined) ?? null : null
+      }
+    } catch {
+      if (generation === sessionGen && sid === sessionId.value) runtimeSource.value = null
+    }
+  }
 
   function ensureStream(baseUrl: string): void {
     if (eventStream !== null || sessionId.value === null) return
@@ -243,6 +287,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     eventStream?.close()
     eventStream = null
     sessionId.value = null
+    runtimeSource.value = null
+    settingsSource.value = null
     configVersion.value = null
     newTurn()
     messages.value = []
@@ -261,6 +307,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     sessionStorage.removeItem(metadataKey(baseUrl))
     sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY)
     retained = null
+    runtimeSource.value = null
+    settingsSource.value = null
     configVersion.value = null
     restorePending.value = false
   }
@@ -279,6 +327,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     if (retained?.mode === 'deepseek-official' && retained.owner && retained.owner !== result.owner) throw Error('授权 owner 与已保存会话不匹配；请使用原 owner 授权或明确退出')
     sessionOwner.value = result.owner
     keyConfigured.value = result.configured
+    settingsSource.value = result.runtimeSource ?? null
     budgetInfo.value = result.budget ?? null
     if (!result.configured) throw Error('官方 Key 未配置；保留原会话等待本机录入')
     awaitingAuthorization.value = false
@@ -315,6 +364,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           for (const event of (history.events ?? []) as WireEvent[]) applyEvent(event)
           working.value = snap.status === 'RUNNING' || snap.status === 'CANCELLING'
           sessionId.value = saved
+          runtimeSource.value = (snap.runtimeSource as RuntimeSource | undefined) ?? null
           restorePending.value = false
           lastError.value = null
           ensureStream(baseUrl)
@@ -324,10 +374,13 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         if (!stillCurrent()) { await apiClose(baseUrl, out.sessionId); return }
         sessionId.value = out.sessionId
         configVersion.value = out.configVersion
+        runtimeSource.value = out.runtimeSource ?? null
         retain(baseUrl)
         lastError.value = null
         ensureStream(baseUrl)
       } catch (error) {
+        runtimeSource.value = null
+        settingsSource.value = null
         connState.value = 'disconnected'
         lastError.value = error instanceof Error ? error.message : String(error)
       }
@@ -360,7 +413,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         const errStr = String(e)
         if ((errStr.includes('resume') || errStr.includes('stopped')) && sessionId.value) {
           try {
-            await apiResume(baseUrl, sessionId.value)
+            const resumed = await apiResume(baseUrl, sessionId.value)
+            runtimeSource.value = resumed.runtimeSource ?? null
             lastError.value = null
             ensureStream(baseUrl)
             const out = await apiPrompt(baseUrl, sessionId.value, messageId, content)
@@ -438,6 +492,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           if (myGen !== sessionGen) return
           sessionId.value = out.sessionId
           configVersion.value = out.configVersion
+          runtimeSource.value = out.runtimeSource ?? null
           retain(baseUrl)
           if (closeError) {
             lastError.value = `Close error: ${closeError}`
@@ -496,9 +551,12 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     try {
       const res = await apiGetKeyStatus(baseUrl)
       keyConfigured.value = res.configured
+      settingsSource.value = res.runtimeSource ?? null
       budgetInfo.value = res.budget ?? null
     } catch (e) {
       keyConfigured.value = false
+      runtimeSource.value = null
+      settingsSource.value = null
       budgetInfo.value = null
       lastError.value = e instanceof Error ? e.message : String(e)
       throw e
@@ -510,8 +568,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     selectService(baseUrl)
     sessionGen++
     if (runtimeMode.value === mode) return
+    let selectedSource: RuntimeSource | null = null
     if (mode === 'deepseek-official') {
       const status = await apiGetKeyStatus(baseUrl)
+      selectedSource = status.runtimeSource ?? null
       if (!hasTrialAuthorization(baseUrl) || !status.owner) throw Error('官方模式需要本机授权和服务端 owner')
       keyConfigured.value = status.configured
       budgetInfo.value = status.budget ?? null
@@ -531,6 +591,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     }
     clearRetained(baseUrl)
     runtimeMode.value = mode
+    settingsSource.value = selectedSource
     if (mode === 'offline-mock') sessionOwner.value = 'offline-demo'
     awaitingAuthorization.value = false
     retain(baseUrl)
@@ -572,6 +633,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   return {
     offlineDemo,
+    runtimeSource,
+    sourceLabel,
+    sourceDescription,
+    refreshRuntimeSource,
     awaitingAuthorization,
     restorePending,
     configVersion,

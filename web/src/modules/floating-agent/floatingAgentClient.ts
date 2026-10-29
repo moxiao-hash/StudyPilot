@@ -14,9 +14,23 @@ export interface IdentityAssertion {
   expiresAt: string
 }
 
+export interface RuntimeSource {
+  transport: 'offline-mock' | 'fake-wire' | 'official' | 'unavailable'
+  status: 'mock' | 'engineering-test' | 'awaiting-key' | 'configured' | 'request-confirmed' | 'request-failed'
+  provider: string | null
+  model: string | null
+  protocol: string | null
+  endpoint: string | null
+  sessionId: string | null
+  configVersion: string | null
+  attempts?: number
+  lastHttpStatus?: number
+}
+
 export interface CreateSessionResult {
   sessionId: string
   configVersion: string
+  runtimeSource?: RuntimeSource
 }
 
 export interface PromptResult {
@@ -149,6 +163,7 @@ export interface KeyStatusResult {
   owner?: string
   provider: string
   model: string
+  runtimeSource?: RuntimeSource
   budget?: {
     totalBudgetCny: number
     spentCny: number
@@ -190,9 +205,9 @@ export async function createSession(
     mode,
   })
   const body = await parseEnvelope(resp)
-  const session = (body.session ?? {}) as { sessionId?: string; configVersion?: string }
+  const session = (body.session ?? {}) as { sessionId?: string; configVersion?: string; runtimeSource?: RuntimeSource }
   if (!session.sessionId) throw new Error('createSession: missing sessionId in response')
-  return { sessionId: session.sessionId, configVersion: session.configVersion ?? configVersion }
+  return { sessionId: session.sessionId, configVersion: session.configVersion ?? configVersion, runtimeSource: session.runtimeSource }
 }
 
 /** 恢复会话（原 session ID resume，不重发旧 prompt，无工具重放）。 */
@@ -202,9 +217,9 @@ export async function resumeSession(baseUrl: string, sessionId: string): Promise
     ...(hasTrialAuthorization(baseUrl) ? {} : { requester: { owner: 'offline-demo' }, identity: offlineIdentity() }),
   })
   const body = await parseEnvelope(resp)
-  const session = (body.session ?? {}) as { sessionId?: string; configVersion?: string }
+  const session = (body.session ?? {}) as { sessionId?: string; configVersion?: string; runtimeSource?: RuntimeSource }
   if (!session.sessionId) throw new Error('resumeSession: missing sessionId in response')
-  return { sessionId: session.sessionId, configVersion: session.configVersion ?? '' }
+  return { sessionId: session.sessionId, configVersion: session.configVersion ?? '', runtimeSource: session.runtimeSource }
 }
 
 /** 发送一轮用户输入；messageId 为幂等键（worker 重启后重试返回 NO_OP）。 */

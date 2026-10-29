@@ -25,6 +25,11 @@
       <p v-if="errorMessage" role="alert" data-testid="settings-error">{{ errorMessage }}</p>
     </div>
 
+    <div class="settings-section" data-testid="runtime-source-settings" role="status">
+      <strong>{{ store.sourceLabel }}</strong>
+      <p>{{ store.sourceDescription }}</p>
+    </div>
+
     <div class="settings-section">
       <label class="section-label">运行模式选择：</label>
       <div class="mode-options">
@@ -53,8 +58,8 @@
             @change="onModeChange('deepseek-official')"
           />
           <div class="option-content">
-            <span class="option-title">DeepSeek 官方 API</span>
-            <span class="option-desc">真实模型 + 离线合成数据，需录入临时 Key（总上限 ¥5.00）</span>
+            <span class="option-title">官方接口试用配置</span>
+            <span class="option-desc">请求来源以服务端核验为准，需本机录入 Key（整批总上限 ¥5.00）</span>
           </div>
         </label>
       </div>
@@ -71,7 +76,7 @@
             <span class="b-value">¥{{ (store.budgetInfo?.totalBudgetCny ?? 5).toFixed(2) }}</span>
           </div>
           <div class="budget-item">
-            <span class="b-label">已消耗</span>
+            <span class="b-label">本地保守计价</span>
             <span class="b-value spent">¥{{ (store.budgetInfo?.spentCny ?? 0).toFixed(2) }}</span>
           </div>
           <div class="budget-item">

@@ -137,14 +137,6 @@ def build_worker_command(
             "  config:\n"
             "    provider: deepseek-official\n"
             "    model: deepseek-flash\n\n"
-            "- id: system-prompt\n"
-            "  config:\n"
-            "    personaPrefix: >-\n"
-            "      你是 StudyPilot 学习助手。当前通过真实模型接口处理固定合成业务事实，\n"
-            "      不是生产业务或真实用户数据。只使用四个只读工具返回的合成事实与会话历史。\n"
-            "      区分系统记录、用户约束、建议和未知项；不得声称修改记录或执行写操作。\n"
-            "      使用简体中文，先结论后依据。\n"
-            "    personaSuffix: ''\n\n"
             "- insert:\n"
             f"    - id: studypilot-worker-driver\n"
             f"      name: '{driver}'\n"
@@ -218,6 +210,7 @@ class ControlWorker:
         op_timeout_seconds: float = 120.0,
         ready_timeout_seconds: float = 120.0,
         budget_manager=None,
+        on_request: Callable[[str, dict], None] | None = None,
     ) -> None:
         self.session_id = session_id
         self.command = command
@@ -227,6 +220,8 @@ class ControlWorker:
         self.op_timeout_seconds = op_timeout_seconds
         self.ready_timeout_seconds = ready_timeout_seconds
         self.budget_manager = budget_manager
+        self.on_request = on_request
+        self._request_evidence: dict[str, dict] = {}
         self._budget_reservations: set[str] = set()
         self._stdin_lock = threading.Lock()
 
@@ -278,7 +273,9 @@ class ControlWorker:
             except json.JSONDecodeError:
                 continue
             kind = msg.get("type")
-            if kind == "budget":
+            if kind == "request":
+                self._handle_request(msg)
+            elif kind == "budget":
                 self._handle_budget(msg)
             elif kind == "ready":
                 self.ready_info = msg
@@ -320,6 +317,8 @@ class ControlWorker:
                 if action == "settle":
                     settled = self.budget_manager.settle_wire_usage(reservation, msg.get("usage"))
                     result = {"settled": settled}
+                    if settled:
+                        self._request_evidence.setdefault(reservation, {})["settled"] = True
                 elif action == "notSent":
                     self.budget_manager.release_not_sent(reservation, proven_not_sent=True)
                     self._budget_reservations.remove(reservation)
@@ -330,6 +329,49 @@ class ControlWorker:
         except Exception:
             # Never echo provider credentials, body, or file contents through the bridge.
             response["error"] = "official budget rejected request"
+        if self._proc and self._proc.stdin:
+            try:
+                with self._stdin_lock:
+                    self._proc.stdin.write(json.dumps(response) + "\n")
+                    self._proc.stdin.flush()
+            except (OSError, ValueError):
+                pass
+
+    def _handle_request(self, msg: dict) -> None:
+        """Guard evidence is bound to one reserved dispatch, separate from H01 events."""
+        response = {"type": "requestResponse", "requestId": msg.get("requestId"), "ok": False}
+        try:
+            reservation = msg.get("reservationId")
+            if reservation not in self._budget_reservations:
+                raise UpstreamFailed("request reservation not bound to worker")
+            state = self._request_evidence.setdefault(reservation, {})
+            action = msg.get("action")
+            evidence = {"action": action}
+            if action == "attempt":
+                if state.get("attempted"):
+                    raise UpstreamFailed("duplicate HTTP attempt")
+                state["attempted"] = True
+            elif action == "response":
+                status = msg.get("httpStatus")
+                if not state.get("attempted") or "httpStatus" in state or type(status) is not int or not 100 <= status <= 599:
+                    raise UpstreamFailed("invalid HTTP response evidence")
+                state["httpStatus"] = status
+                evidence["httpStatus"] = status
+            elif action == "complete":
+                if not state.get("settled") or not 200 <= state.get("httpStatus", 0) < 300 or state.get("finished"):
+                    raise UpstreamFailed("unverified HTTP completion")
+                state["finished"] = True
+            elif action == "failed":
+                if not state.get("attempted") or state.get("finished"):
+                    raise UpstreamFailed("invalid HTTP failure evidence")
+                state["finished"] = True
+            else:
+                raise UpstreamFailed("invalid request evidence action")
+            if self.on_request:
+                self.on_request(self.session_id, evidence)
+            response.update(ok=True, result={})
+        except Exception:
+            response["error"] = "official request evidence rejected"
         if self._proc and self._proc.stdin:
             try:
                 with self._stdin_lock:

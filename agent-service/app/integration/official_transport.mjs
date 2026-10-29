@@ -6,7 +6,7 @@ const MAX_RESPONSE_BYTES = 2_000_000
 const tools = new Set(['roadmap.current.get', 'roadmap.node.get', 'learning.tasks.list', 'assessment.mastery.list'])
 
 export function acceptBudgetResponse(message) {
-  if (message.type !== 'budgetResponse') return false
+  if (!['budgetResponse', 'requestResponse'].includes(message.type)) return false
   const entry = pending.get(message.requestId)
   if (entry) {
     pending.delete(message.requestId)
@@ -24,8 +24,9 @@ function budgetRpc(action, payload) {
       pending.delete(requestId)
       reject(new Error('official budget controller unavailable'))
     }, 10_000)
+    const type = ['attempt', 'response', 'complete', 'failed'].includes(action) ? 'request' : 'budget'
     pending.set(requestId, { resolve, reject, timer })
-    process.stdout.write(`${JSON.stringify({ type: 'budget', requestId, action, ...payload })}\n`)
+    process.stdout.write(`${JSON.stringify({ type, requestId, action, ...payload })}\n`)
   })
 }
 
@@ -88,11 +89,29 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
       init.signal.throwIfAborted()
     }
     const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(init.signal ? [init.signal] : [])])
-    // Only server launch facts supply the endpoint, key and session. No model headers are forwarded.
-    const response = await fetchImpl(endpoint, { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'text/event-stream' }, body: init.body, redirect: 'error', signal })
-    if (response.status >= 300 && response.status < 400) throw Error('official redirect blocked')
-    if (!response.ok || !response.body) return response
-    let bytes = 0, line = '', usage, usages = 0, done = false, invalid = false
+    await rpc('attempt', { reservationId })
+    let finished = false
+    const failed = async () => {
+      if (!finished) {
+        finished = true
+        await rpc('failed', { reservationId })
+      }
+    }
+    let response
+    try {
+      // Only server launch facts supply endpoint/key/session; no model headers leave.
+      response = await fetchImpl(endpoint, { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'text/event-stream' }, body: init.body, redirect: 'error', signal })
+      await rpc('response', { reservationId, httpStatus: response.status })
+      if (response.status >= 300 && response.status < 400) throw Error('official redirect blocked')
+      if (!response.ok || !response.body) {
+        await failed()
+        return response
+      }
+    } catch (error) {
+      await failed()
+      throw error
+    }
+    let bytes = 0, line = '', usage, usages = 0, done = false, invalid = false, terminal = false
     const decoder = new TextDecoder()
     const consume = text => {
       line += text
@@ -102,35 +121,62 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
         line = line.slice(index + 1)
         if (!current.startsWith('data:')) continue
         const data = current.slice(5).trim()
+        if (done) { invalid = true; continue }
         if (data === '[DONE]') { done = true; continue }
         try {
           const event = JSON.parse(data)
           if (event.error) invalid = true
+          if (event.choices?.some(choice => ['stop', 'tool_calls', 'length'].includes(choice.finish_reason))) terminal = true
           if (event.usage != null) { usage = event.usage; usages++ }
         } catch { invalid = true }
       }
     }
-    let settled = false
-    const settle = async () => {
-      if (done && usages === 1 && !invalid && !settled) {
-        settled = true
-        if (!Number.isInteger(usage?.prompt_tokens) || usage.prompt_tokens < 0 || usage.prompt_tokens > 64_000 || !Number.isInteger(usage?.completion_tokens) || usage.completion_tokens < 0 || usage.completion_tokens > 2048) return
-        await rpc('settle', { reservationId, usage })
-      }
-    }
-    const stream = response.body.pipeThrough(new TransformStream({
-      async transform(chunk, controller) {
-        bytes += chunk.byteLength
-        if (bytes > MAX_RESPONSE_BYTES) throw Error('official response byte limit')
-        consume(decoder.decode(chunk, { stream: true }))
-        await settle()
-        controller.enqueue(chunk)
+    // Finish evidence is emitted only at verified stream EOF, never on H01 completion.
+    const reader = response.body.getReader()
+    const held = []
+    const stream = new ReadableStream({
+      async pull(controller) {
+        try {
+          let eof = false
+          while (!eof) {
+            const next = await reader.read()
+            eof = next.done
+            if (eof) break
+            bytes += next.value.byteLength
+            if (bytes > MAX_RESPONSE_BYTES) throw Error('official response byte limit')
+            consume(decoder.decode(next.value, { stream: true }))
+            if (done) {
+              // Native adapter returns at DONE. Withhold its final chunk until EOF
+              // validation/settlement so that parser cancellation cannot bypass evidence.
+              held.push(next.value)
+            } else {
+              controller.enqueue(next.value)
+              return
+            }
+          }
+          consume(decoder.decode() + '\n')
+          const validUsage = Number.isInteger(usage?.prompt_tokens) && usage.prompt_tokens >= 0 && usage.prompt_tokens <= 64_000 && Number.isInteger(usage?.completion_tokens) && usage.completion_tokens >= 0 && usage.completion_tokens <= 2048
+          if (done && usages === 1 && !invalid && validUsage) {
+            const result = await rpc('settle', { reservationId, usage })
+            if (terminal && result?.settled !== false) {
+              await rpc('complete', { reservationId })
+              finished = true
+            }
+          }
+          await failed()
+          for (const chunk of held) controller.enqueue(chunk)
+          controller.close()
+        } catch (error) {
+          await failed()
+          await reader.cancel().catch(() => {})
+          controller.error(error)
+        }
       },
-      async flush() {
-        consume(decoder.decode() + '\n')
-        await settle()
+      async cancel(reason) {
+        await failed()
+        await reader.cancel(reason)
       },
-    }))
+    })
     return new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers })
   }
 }
