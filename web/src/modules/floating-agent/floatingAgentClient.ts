@@ -174,8 +174,28 @@ export interface KeyStatusResult {
 
 /** 获取本地开发临时 API Key 状态与预算信息（不含明文 Key）。 */
 export async function getKeyStatus(baseUrl: string): Promise<KeyStatusResult> {
-  const resp = await fetch(`${baseUrl}/settings/key`, { headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit' })
-  return (await parseEnvelope(resp)) as unknown as KeyStatusResult
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const body = await Promise.race([
+      (async () => {
+        const resp = await fetch(`${baseUrl}/settings/key`, {
+          headers: authHeaders(baseUrl), signal: controller.signal, redirect: 'error', credentials: 'omit',
+        })
+        return parseEnvelope(resp)
+      })(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('连接状态核验超时，请重新核验'))
+          controller.abort()
+        }, 5_000)
+      }),
+    ])
+    if (typeof body.configured !== 'boolean') throw new Error('服务返回的连接状态无效，请重新核验')
+    return body as unknown as KeyStatusResult
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** 提交本地开发临时 API Key（纯内存暂存，服务重启或撤销后清空）。 */

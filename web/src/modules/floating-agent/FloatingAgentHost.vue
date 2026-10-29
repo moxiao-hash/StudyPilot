@@ -28,6 +28,10 @@
       role="dialog"
       aria-modal="false"
       aria-labelledby="panel-title"
+      @wheel="onPanelWheel"
+      @touchstart.passive="onTouchStart"
+      @touchmove="onPanelTouchMove"
+      @keydown="onPanelKeydown"
     >
       <header class="panel-header">
         <div class="header-title-wrap">
@@ -65,6 +69,7 @@
         </div>
       </header>
 
+      <div ref="scrollRegion" class="panel-scroll" role="region" aria-label="设置与聊天内容" tabindex="0" data-testid="floating-agent-scroll" @scroll="onContentScroll">
       <!-- 开发试用设置面板 -->
       <OfficialApiSettings v-if="store.showSettings" />
 
@@ -183,6 +188,7 @@
           <div class="msg-text">{{ store.activeTurn.textContent }}</div>
         </div>
       </div>
+      </div>
 
       <!-- 输入栏 -->
       <footer class="panel-footer">
@@ -211,12 +217,65 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import OfficialApiSettings from './OfficialApiSettings.vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
 
 const store = useFloatingAgentStore()
 const inputQuery = ref('')
+const scrollRegion = ref<HTMLElement | null>(null)
+let followLatest = true
+let touchY = 0
+
+function onContentScroll() {
+  const region = scrollRegion.value
+  if (region) followLatest = region.scrollHeight - region.clientHeight - region.scrollTop < 32
+}
+
+function scrollContent(delta: number) {
+  scrollRegion.value?.scrollBy({ top: delta, behavior: 'instant' })
+}
+
+function onPanelWheel(event: WheelEvent) {
+  const region = scrollRegion.value
+  if (!region || event.ctrlKey) return
+  event.stopPropagation()
+  const inside = region.contains(event.target as Node)
+  const atBoundary = event.deltaY < 0 ? region.scrollTop <= 0 : region.scrollTop + region.clientHeight >= region.scrollHeight - 1
+  if (!inside || atBoundary) {
+    event.preventDefault()
+    if (!inside) scrollContent(event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? region.clientHeight : 1))
+  }
+}
+
+function onTouchStart(event: TouchEvent) { touchY = event.touches[0]?.clientY ?? 0 }
+function onPanelTouchMove(event: TouchEvent) {
+  const region = scrollRegion.value
+  const y = event.touches[0]?.clientY ?? touchY
+  const delta = touchY - y
+  touchY = y
+  if (!region || event.touches.length !== 1) return
+  event.stopPropagation()
+  const inside = region.contains(event.target as Node)
+  const atBoundary = delta < 0 ? region.scrollTop <= 0 : region.scrollTop + region.clientHeight >= region.scrollHeight - 1
+  if (!inside || atBoundary) { event.preventDefault(); if (!inside) scrollContent(delta) }
+}
+
+function onPanelKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement
+  if (target.closest('input,textarea,select,button,[contenteditable="true"]')) return
+  const region = scrollRegion.value
+  if (!region) return
+  const deltas: Record<string, number> = { ArrowDown: 40, ArrowUp: -40, PageDown: region.clientHeight * .85, PageUp: -region.clientHeight * .85, Home: -region.scrollHeight, End: region.scrollHeight, ' ': region.clientHeight * (event.shiftKey ? -.85 : .85) }
+  if (event.key in deltas) { event.preventDefault(); event.stopPropagation(); scrollContent(deltas[event.key]!) }
+}
+
+watch(() => [store.messages.length, store.activeTurn?.textContent], async () => {
+  if (!followLatest || store.showSettings) return
+  await nextTick()
+  const region = scrollRegion.value
+  if (region) region.scrollTop = region.scrollHeight
+})
 
 // 派发卡要求提供的固定多轮测试问题（§11 / 设计 §7）
 const quickStarters = [
@@ -254,8 +313,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .floating-agent-root {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  right: 16px;
+  bottom: 16px;
   z-index: 9999;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
@@ -316,7 +375,9 @@ onBeforeUnmount(() => {
   width: 380px;
   max-width: calc(100vw - 32px);
   height: 540px;
-  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   background: #ffffff;
   color: #1e293b;
   border: 1px solid #e2e8f0;
@@ -327,7 +388,20 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.panel-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+}
+
 .panel-header {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -337,6 +411,9 @@ onBeforeUnmount(() => {
 }
 
 .header-title-wrap {
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -359,6 +436,7 @@ onBeforeUnmount(() => {
 }
 
 .header-actions {
+  flex: 0 0 auto;
   display: flex;
   gap: 6px;
 }
@@ -401,6 +479,8 @@ onBeforeUnmount(() => {
 }
 
 .status-strip {
+  flex-wrap: wrap;
+  gap: 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -477,9 +557,7 @@ onBeforeUnmount(() => {
 }
 
 .panel-body {
-  flex: 1;
   padding: 12px 14px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -543,6 +621,7 @@ onBeforeUnmount(() => {
 }
 
 .panel-footer {
+  flex: 0 0 auto;
   padding: 10px 14px;
   border-top: 1px solid #f1f5f9;
   background: #ffffff;
@@ -554,6 +633,8 @@ onBeforeUnmount(() => {
 }
 
 .chat-input {
+  min-width: 0;
+  width: 0;
   flex: 1;
   padding: 8px 12px;
   border: 1px solid #cbd5e1;

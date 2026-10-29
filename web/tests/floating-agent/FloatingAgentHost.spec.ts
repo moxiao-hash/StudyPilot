@@ -1,6 +1,6 @@
 // M1-Z1 悬浮组件交互测试（TDD RED 阶段）
 // 覆盖：无障碍键盘/触屏支持、明确离线演示标识、工具卡片展开、Stop 派发、预设快捷问题。
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import FloatingAgentHost from '@/modules/floating-agent/FloatingAgentHost.vue'
@@ -33,8 +33,8 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
     const banner = wrapper.find('[data-testid="offline-demo-banner"]')
     expect(banner.exists()).toBe(true)
-    expect(banner.text()).toContain('离线演示')
-    expect(banner.text()).toContain('合成数据')
+    expect(banner.text()).toContain('运行来源待核验')
+    expect(banner.text()).not.toContain('真实模型已连接')
   })
 
   it('shows working indicator when store.working=true and provides Stop button', async () => {
@@ -104,6 +104,66 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     expect(wrapper.find('[data-testid="reconnecting-badge"]').exists()).toBe(true)
   })
 
+  it('contains settings and history in the same focusable scroll region while controls stay outside', async () => {
+    const store = useFloatingAgentStore(); store.openPanel(); store.showSettings = true
+    const wrapper = mount(FloatingAgentHost)
+    const region = wrapper.get('[data-testid="floating-agent-scroll"]')
+    expect(region.attributes('tabindex')).toBe('0')
+    expect(region.find('[data-testid="official-api-settings"]').exists()).toBe(true)
+    expect(region.find('.panel-body').exists()).toBe(true)
+    expect(region.find('.panel-header').exists()).toBe(false)
+    expect(region.find('.panel-footer').exists()).toBe(false)
+  })
+
+  it('prevents wheel chaining at both bounds and handles focused keyboard scrolling', async () => {
+    const store = useFloatingAgentStore(); store.openPanel()
+    const wrapper = mount(FloatingAgentHost)
+    const region = wrapper.get('[data-testid="floating-agent-scroll"]').element as HTMLElement
+    Object.defineProperties(region, { clientHeight: { value: 200 }, scrollHeight: { value: 600 }, scrollTop: { value: 400, writable: true } })
+    region.scrollBy = vi.fn()
+    const wheel = new WheelEvent('wheel', { deltaY: 150, bubbles: true, cancelable: true })
+    region.dispatchEvent(wheel)
+    expect(wheel.defaultPrevented).toBe(true)
+    region.scrollTop = 0
+    const up = new WheelEvent('wheel', { deltaY: -150, bubbles: true, cancelable: true })
+    region.dispatchEvent(up)
+    expect(up.defaultPrevented).toBe(true)
+    await wrapper.get('[data-testid="floating-agent-scroll"]').trigger('keydown', { key: 'PageDown' })
+    expect(region.scrollBy).toHaveBeenCalledWith({ top: 170, behavior: 'instant' })
+  })
+
+  it('contains touch gestures at the top and bottom boundary', async () => {
+    const store = useFloatingAgentStore(); store.openPanel()
+    const wrapper = mount(FloatingAgentHost)
+    const region = wrapper.get('[data-testid="floating-agent-scroll"]').element as HTMLElement
+    Object.defineProperties(region, { clientHeight: { value: 200 }, scrollHeight: { value: 600 }, scrollTop: { value: 400, writable: true } })
+    const gesture = (type: string, y: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'touches', { value: [{ clientY: y }] })
+      region.dispatchEvent(event)
+      return event
+    }
+    gesture('touchstart', 200)
+    expect(gesture('touchmove', 100).defaultPrevented).toBe(true)
+    region.scrollTop = 0
+    gesture('touchstart', 100)
+    expect(gesture('touchmove', 200).defaultPrevented).toBe(true)
+  })
+
+  it('does not scroll incoming messages over settings or a user reading older messages', async () => {
+    const store = useFloatingAgentStore(); store.openPanel()
+    const wrapper = mount(FloatingAgentHost)
+    const region = wrapper.get('[data-testid="floating-agent-scroll"]').element as HTMLElement
+    Object.defineProperties(region, { clientHeight: { value: 200 }, scrollHeight: { value: 1000 }, scrollTop: { value: 250, writable: true } })
+    await wrapper.get('[data-testid="floating-agent-scroll"]').trigger('scroll')
+    store.messages.push({ role: 'assistant', content: '合成新消息' }); await wrapper.vm.$nextTick(); await wrapper.vm.$nextTick()
+    expect(region.scrollTop).toBe(250)
+    region.scrollTop = 800; await wrapper.get('[data-testid="floating-agent-scroll"]').trigger('scroll')
+    store.showSettings = true
+    store.messages.push({ role: 'assistant', content: '设置阅读期间追加' }); await wrapper.vm.$nextTick(); await wrapper.vm.$nextTick()
+    expect(region.scrollTop).toBe(800)
+  })
+
   it('toggles settings panel and updates banner dynamically based on mode and key status', async () => {
     const wrapper = mount(FloatingAgentHost)
     const store = useFloatingAgentStore()
@@ -111,7 +171,7 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
 
     // Initial state: mock mode
     expect(wrapper.find('[data-testid="official-api-settings"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('离线演示 · 合成数据')
+    expect(wrapper.text()).toContain('运行来源待核验')
 
     // Toggle settings
     const toggleBtn = wrapper.find('[data-testid="toggle-settings-btn"]')

@@ -36,6 +36,32 @@ beforeEach(() => {
 })
 
 describe('official real Pinia reload boundary R-O5', () => {
+  it('invalidates a checked connection on prompt failure and fatal SSE without dropping credentials', async () => {
+    const s = await official()
+    await s.refreshKeyStatus(BASE)
+    expect(s.trialConnectionVerifiedAt).toEqual(expect.any(Number))
+    vi.spyOn(client, 'sendPrompt').mockRejectedValue(Error('network offline'))
+    await s.sendUserMessage('synthetic connection check', BASE)
+    expect(s.trialConnectionVerifiedAt).toBeNull()
+    expect(s.connState).toBe('disconnected')
+    await s.refreshKeyStatus(BASE)
+    const options = vi.mocked(client.openEventStream).mock.calls[0]![0]
+    options.onStateChange?.('fatal')
+    expect(s.trialConnectionVerifiedAt).toBeNull()
+    expect(s.connState).toBe('disconnected')
+    expect(client.hasTrialAuthorization(BASE)).toBe(true)
+  })
+
+  it('does not let a stale successful status response undo a later connection failure', async () => {
+    const s = store()
+    let resolve!: (value: client.KeyStatusResult) => void
+    vi.mocked(client.getKeyStatus).mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    const pending = s.refreshKeyStatus(BASE)
+    s.markDisconnected()
+    resolve({ configured: true, provider: 'deepseek-official', model: 'deepseek-flash' })
+    await pending
+    expect(s.trialConnectionVerifiedAt).toBeNull()
+  })
   it('waits without token and reauthorizes SAME session/history over repeated reloads', async () => {
     const before = await official(); before.dispose()
     expect(before.sessionId).toBe('session-official-1')

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { authorizeLocalTrial, clearKey, createSession, forgetTrialAuthorization, hasTrialAuthorization, logoutLocalTrial, openEventStream, submitKey } from '@/modules/floating-agent/floatingAgentClient'
+import { authorizeLocalTrial, clearKey, createSession, forgetTrialAuthorization, getKeyStatus, hasTrialAuthorization, logoutLocalTrial, openEventStream, submitKey } from '@/modules/floating-agent/floatingAgentClient'
 
 const BASE = 'http://localhost:8100/agent/v1'
 const TOKEN = 'fake-local-control-token-for-client-probes'
@@ -13,6 +13,27 @@ describe('official authenticated client boundary', () => {
     await expect(authorizeLocalTrial('https://evil.invalid/agent/v1', TOKEN)).rejects.toThrow('回环')
     expect(fetch).not.toHaveBeenCalled()
     await expect(authorizeLocalTrial(BASE, TOKEN)).rejects.toThrow('unauthorized')
+    expect(hasTrialAuthorization(BASE)).toBe(false)
+  })
+
+  it('bounds a stalled status request including its response body and retains an existing token', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetch = vi.fn().mockResolvedValueOnce(json({ configured: false }))
+        .mockResolvedValueOnce({ ok: true, text: () => new Promise(() => {}) })
+      vi.stubGlobal('fetch', fetch)
+      await authorizeLocalTrial(BASE, TOKEN)
+      const status = expect(getKeyStatus(BASE)).rejects.toThrow('超时')
+      await vi.advanceTimersByTimeAsync(5_001)
+      await status
+      expect(hasTrialAuthorization(BASE)).toBe(true)
+      expect(fetch.mock.calls[1]![1].signal.aborted).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('rejects malformed status rather than treating HTTP 200 as verification', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({})))
+    await expect(authorizeLocalTrial(BASE, TOKEN)).rejects.toThrow('状态')
     expect(hasTrialAuthorization(BASE)).toBe(false)
   })
 

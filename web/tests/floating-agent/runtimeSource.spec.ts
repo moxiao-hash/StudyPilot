@@ -10,6 +10,13 @@ beforeEach(() => { sessionStorage.clear(); setActivePinia(createPinia()); vi.res
 const source = (transport: string, status: string) => ({ transport, status, provider: 'deepseek-official', model: 'deepseek-flash', protocol: 'chat-completions', endpoint: transport === 'official' ? 'https://api.deepseek.com' : 'http://127.0.0.1:19999', sessionId: 'session-source-01', configVersion: 'config-source-01' })
 
 describe('runtime provenance UI boundary', () => {
+  it('requires server provenance even when the selected mode is offline mock', () => {
+    const store = useFloatingAgentStore()
+    expect(store.sourceLabel).toBe('运行来源待核验')
+    store.sessionId = 'session-source-01'; store.configVersion = 'config-source-01'
+    store.runtimeSource = source('offline-mock', 'mock') as client.RuntimeSource
+    expect(store.sourceLabel).toBe('离线演示 · 合成数据')
+  })
   it('mode, configured key and old metadata cannot claim official request confirmation', async () => {
     const store = useFloatingAgentStore()
     store.openPanel(); store.runtimeMode = 'deepseek-official'; store.keyConfigured = true

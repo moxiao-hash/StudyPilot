@@ -16,12 +16,14 @@
     <div class="settings-section">
       <label class="section-label" for="local-trial-token">本地试用控制令牌</label>
       <div class="key-input-row">
-        <input id="local-trial-token" v-model="inputToken" type="password" autocomplete="off"
+        <input id="local-trial-token" v-model="inputToken" class="key-input" type="password" autocomplete="off"
           data-testid="trial-token-input" placeholder="由本机开发启动者提供" :disabled="loading" />
         <button data-testid="trial-authorize-btn" :disabled="loading || !inputToken.trim()" @click="onAuthorize">授权</button>
       </div>
       <p class="key-hint">服务端需显式启用开发试用。令牌仅留在当前页面内存，刷新后需重新授权。</p>
-      <p v-if="authorized" data-testid="trial-authorized">本地授权已验证</p>
+      <p v-if="authorized" data-testid="trial-authorized">本次连接已核验 · <time :datetime="verifiedTime">{{ verifiedTime }}</time></p>
+      <p v-else data-testid="trial-unverified">{{ tokenPresent ? '令牌保留在本页内存，当前连接尚未核验。' : '当前连接尚未核验，请录入本地试用控制令牌。' }}</p>
+      <button v-if="tokenPresent" data-testid="trial-recheck-btn" :disabled="loading" @click="recheckConnection">重新核验连接</button>
       <p v-if="errorMessage" role="alert" data-testid="settings-error">{{ errorMessage }}</p>
     </div>
 
@@ -136,16 +138,64 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
 import { authorizeLocalTrial, defaultBaseUrl, hasTrialAuthorization } from './floatingAgentClient'
 
 const store = useFloatingAgentStore()
 const inputToken = ref('')
-const authorized = ref(hasTrialAuthorization(defaultBaseUrl()))
+const tokenPresent = ref(hasTrialAuthorization(defaultBaseUrl()))
+const authorized = computed(() => tokenPresent.value && store.trialConnectionBaseUrl === defaultBaseUrl() && store.trialConnectionVerifiedAt !== null)
+const verifiedTime = computed(() => store.trialConnectionVerifiedAt === null ? '' : new Date(store.trialConnectionVerifiedAt).toISOString())
 const errorMessage = ref('')
 const inputKey = ref('')
 const loading = ref(false)
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+watch(() => store.trialConnectionVerifiedAt, verifiedAt => {
+  clearTimeout(expiryTimer)
+  if (verifiedAt !== null) {
+    expiryTimer = setTimeout(() => store.invalidateTrialConnection(), Math.max(0, verifiedAt + 60_000 - Date.now()))
+  }
+})
+
+async function recheckConnection() {
+  tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
+  if (!tokenPresent.value || loading.value || disposed) return
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    await store.refreshKeyStatus()
+  } catch (error) {
+    store.invalidateTrialConnection()
+    errorMessage.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
+    loading.value = false
+  }
+}
+function invalidateConnection() { store.invalidateTrialConnection() }
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') invalidateConnection()
+  else void recheckConnection()
+}
+onMounted(() => {
+  invalidateConnection()
+  window.addEventListener('focus', recheckConnection)
+  window.addEventListener('blur', invalidateConnection)
+  window.addEventListener('offline', invalidateConnection)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  void recheckConnection()
+})
+onUnmounted(() => {
+  disposed = true
+  clearTimeout(expiryTimer)
+  invalidateConnection()
+  window.removeEventListener('focus', recheckConnection)
+  window.removeEventListener('blur', invalidateConnection)
+  window.removeEventListener('offline', invalidateConnection)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
 
 const canSubmitKey = computed(() => {
   const k = inputKey.value.trim()
@@ -159,11 +209,12 @@ async function onAuthorize() {
   errorMessage.value = ''
   try {
     await authorizeLocalTrial(defaultBaseUrl(), token)
-    authorized.value = true
+    tokenPresent.value = true
     await store.refreshKeyStatus()
-    if (store.runtimeMode === 'deepseek-official') await store.initSession()
+    if (store.runtimeMode === 'deepseek-official' && store.restorePending) await store.initSession()
   } catch (error) {
-    authorized.value = false
+    store.invalidateTrialConnection()
+    tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
@@ -176,6 +227,7 @@ async function onModeChange(mode: 'offline-mock' | 'deepseek-official') {
   try {
     await store.setRuntimeMode(mode)
   } catch (error) {
+    store.invalidateTrialConnection()
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
@@ -190,6 +242,7 @@ async function onSubmitKey() {
   try {
     await store.submitApiKey(keyToSubmit)
   } catch (error) {
+    store.invalidateTrialConnection()
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
@@ -201,6 +254,7 @@ async function onClearKey() {
   try {
     await store.revokeApiKey()
   } catch (error) {
+    store.invalidateTrialConnection()
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
@@ -210,6 +264,7 @@ async function onClearKey() {
 
 <style scoped>
 .official-settings-panel {
+  min-width: 0;
   background: #f8fafc;
   border-bottom: 1px solid #e2e8f0;
   padding: 14px 16px;
@@ -385,6 +440,8 @@ async function onClearKey() {
 }
 
 .key-input {
+  min-width: 0;
+  width: 0;
   flex: 1;
   border: 1px solid #cbd5e1;
   border-radius: 4px;

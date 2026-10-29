@@ -95,11 +95,19 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const showSettings = ref(false)
   const runtimeSource = ref<RuntimeSource | null>(null)
   const settingsSource = ref<RuntimeSource | null>(null)
+  const trialConnectionVerifiedAt = ref<number | null>(null)
+  const trialConnectionBaseUrl = ref<string | null>(null)
+  let verificationGeneration = 0
+  function invalidateTrialConnection(): void {
+    verificationGeneration++
+    trialConnectionVerifiedAt.value = null
+    trialConnectionBaseUrl.value = null
+  }
   const sourceLabel = computed(() => {
     const source = runtimeSource.value
     const validSession = source && source.sessionId !== null && source.configVersion !== null && source.sessionId === sessionId.value && source.configVersion === configVersion.value
     const current = validSession ? source : sessionId.value === null && runtimeMode.value === 'deepseek-official' ? settingsSource.value : null
-    if (!current) return runtimeMode.value === 'offline-mock' ? '离线演示 · 合成数据' : '运行来源待核验'
+    if (!current) return '运行来源待核验'
     if (current.transport === 'fake-wire') return '工程测试 · Fake Wire'
     if (current.transport === 'offline-mock') return '离线演示 · 合成数据'
     if (current.transport !== 'official' || current.provider !== 'deepseek-official' || current.model !== 'deepseek-flash'
@@ -202,6 +210,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         }
         break
       case 'ERROR':
+        invalidateTrialConnection()
         working.value = false
         endReason.value = 'FAILED'
         lastError.value = typeof e.payload?.message === 'string' ? e.payload.message : 'Agent 请求失败，请检查运行来源与服务状态'
@@ -212,7 +221,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   function markConnecting() { connState.value = 'connecting' }
   function markConnected() { connState.value = 'connected' }
-  function markDisconnected() { connState.value = 'disconnected' }
+  function markDisconnected() {
+    connState.value = 'disconnected'
+    invalidateTrialConnection()
+  }
 
   function stop() {
     stopRequested.value = true
@@ -250,7 +262,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         runtimeSource.value = snap.sessionId === sid && snap.configVersion === cfg ? (snap.runtimeSource as RuntimeSource | undefined) ?? null : null
       }
     } catch {
-      if (generation === sessionGen && sid === sessionId.value) runtimeSource.value = null
+      if (generation === sessionGen && sid === sessionId.value) {
+        runtimeSource.value = null
+        markDisconnected()
+      }
     }
   }
 
@@ -265,8 +280,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       onEvent: (e: WireEvent) => applyEvent(e),
       onStateChange: (s) => {
         if (s === 'connected') { connState.value = 'connected'; streamFatal.value = false }
-        else if (s === 'reconnecting') connState.value = 'disconnected'
-        else { connState.value = 'disconnected'; streamFatal.value = true; lastError.value = '事件流连接失败（Agent 服务不可达）' }
+        else if (s === 'reconnecting') markDisconnected()
+        else { markDisconnected(); streamFatal.value = true; lastError.value = '事件流连接失败（Agent 服务不可达）' }
       },
     })
   }
@@ -284,6 +299,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   function selectService(baseUrl: string): void {
     if (initialized && activeBaseUrl === baseUrl) return
     sessionGen++
+    invalidateTrialConnection()
     eventStream?.close()
     eventStream = null
     sessionId.value = null
@@ -381,7 +397,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       } catch (error) {
         runtimeSource.value = null
         settingsSource.value = null
-        connState.value = 'disconnected'
+        markDisconnected()
         lastError.value = error instanceof Error ? error.message : String(error)
       }
     })().finally(() => { initPromise = null })
@@ -409,6 +425,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           working.value = false
         }
       } catch (e: unknown) {
+        markDisconnected()
         // 如果 worker 进程死亡或会话因 stop 停止，自动调用 resumeSession 恢复同一 session 后重发
         const errStr = String(e)
         if ((errStr.includes('resume') || errStr.includes('stopped')) && sessionId.value) {
@@ -430,7 +447,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           }
         }
         working.value = false
-        lastError.value = e instanceof Error ? e.message : String(e)
+        markDisconnected(); lastError.value = e instanceof Error ? e.message : String(e)
       }
     } finally {
       sendInFlight = false
@@ -445,7 +462,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       await apiStop(baseUrl, sessionId.value)
       lastError.value = null
     } catch (e) {
-      lastError.value = e instanceof Error ? e.message : String(e)
+      markDisconnected(); lastError.value = e instanceof Error ? e.message : String(e)
     }
   }
 
@@ -501,10 +518,11 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           }
           ensureStream(baseUrl)
         } catch (e) {
-          connState.value = 'disconnected'
+          markDisconnected()
           lastError.value = e instanceof Error ? e.message : String(e)
         }
       } catch (error) {
+        markDisconnected()
         lastError.value = error instanceof Error ? error.message : String(error)
       } finally {
         restarting.value = false
@@ -519,6 +537,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     try { selectService(baseUrl) }
     catch { initialized = true; activeBaseUrl = baseUrl }
     sessionGen++
+    invalidateTrialConnection()
     const old = sessionId.value ?? retained?.sessionId ?? null
     eventStream?.close()
     eventStream = null
@@ -537,7 +556,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     }
     if (hasTrialAuthorization(baseUrl)) {
       try { await logoutLocalTrial(baseUrl) }
-      catch (e) { lastError.value = e instanceof Error ? e.message : String(e) }
+      catch (e) { markDisconnected(); lastError.value = e instanceof Error ? e.message : String(e) }
     }
     keyConfigured.value = false
     budgetInfo.value = null
@@ -548,23 +567,35 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   /** 获取 API Key 配置与预算状态。 */
   async function refreshKeyStatus(baseUrl = defaultBaseUrl()): Promise<void> {
+    const generation = ++verificationGeneration
+    trialConnectionVerifiedAt.value = null
+    trialConnectionBaseUrl.value = null
     try {
       const res = await apiGetKeyStatus(baseUrl)
+      if (generation !== verificationGeneration) return
       keyConfigured.value = res.configured
       settingsSource.value = res.runtimeSource ?? null
       budgetInfo.value = res.budget ?? null
+      if (hasTrialAuthorization(baseUrl)) {
+        trialConnectionBaseUrl.value = baseUrl
+        trialConnectionVerifiedAt.value = Date.now()
+      }
     } catch (e) {
-      keyConfigured.value = false
-      runtimeSource.value = null
-      settingsSource.value = null
-      budgetInfo.value = null
-      lastError.value = e instanceof Error ? e.message : String(e)
+      if (generation === verificationGeneration) {
+        markDisconnected()
+        keyConfigured.value = false
+        runtimeSource.value = null
+        settingsSource.value = null
+        budgetInfo.value = null
+        lastError.value = e instanceof Error ? e.message : String(e)
+      }
       throw e
     }
   }
 
   /** 切换运行模式；若有活跃会话则重新创建，避免静默切换 provider。 */
   async function setRuntimeMode(mode: 'offline-mock' | 'deepseek-official', baseUrl = defaultBaseUrl()): Promise<void> {
+    invalidateTrialConnection()
     selectService(baseUrl)
     sessionGen++
     if (runtimeMode.value === mode) return
@@ -600,15 +631,21 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   /** 提交本地开发临时 API Key（提交后内存保存，清空前端临时值）。 */
   async function submitApiKey(key: string, baseUrl = defaultBaseUrl()): Promise<void> {
-    await apiSubmitKey(baseUrl, key)
-    await refreshKeyStatus(baseUrl)
-    if (runtimeMode.value === 'deepseek-official' && sessionId.value === null) {
-      await initSession(baseUrl)
+    try {
+      await apiSubmitKey(baseUrl, key)
+      await refreshKeyStatus(baseUrl)
+      if (runtimeMode.value === 'deepseek-official' && sessionId.value === null) {
+        await initSession(baseUrl)
+      }
+    } catch (error) {
+      markDisconnected()
+      throw error
     }
   }
 
   /** 撤销本地开发临时 API Key；若处于官方模式立即关闭活跃会话。 */
   async function revokeApiKey(baseUrl = defaultBaseUrl()): Promise<void> {
+    invalidateTrialConnection()
     await apiClearKey(baseUrl)
     keyConfigured.value = false
     eventStream?.close()
@@ -646,6 +683,9 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     budgetInfo,
     showSettings,
     toggleSettings,
+    trialConnectionVerifiedAt,
+    trialConnectionBaseUrl,
+    invalidateTrialConnection,
     refreshKeyStatus,
     setRuntimeMode,
     submitApiKey,

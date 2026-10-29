@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>悬浮窗滚动隔离测试</title>
+<style>body{margin:0;font:14px sans-serif;background:#edf2f7}main{min-height:2200px;padding:24px}.test-controls{display:flex;gap:8px;flex-wrap:wrap;max-width:520px}button{padding:6px} .background-marker{margin-top:650px}</style></head>
+<body><main><h1>滚动测试 · 合成页面</h1><p>只挂载真实组件，网络请求全部由本测试页面拦截；无服务、模型或用户数据。</p><div id="app"></div><p class="background-marker">背景位置标记</p></main>
+<script type="module">
+import {createApp, h} from 'vue'
+import {createPinia} from 'pinia'
+import FloatingAgentHost from '/src/modules/floating-agent/FloatingAgentHost.vue'
+import {useFloatingAgentStore} from '/src/modules/floating-agent/floatingAgentStore'
+const status = {configured:false, owner:'scroll-test',provider:'deepseek-official',model:'deepseek-flash',runtimeSource:{transport:'fake-wire',status:'engineering-test',provider:'deepseek-official',model:'deepseek-flash',protocol:'chat-completions',endpoint:'http://127.0.0.1:1',sessionId:null,configVersion:null}}
+let online=true
+window.fetch=async()=> { if(!online) throw Error('隔离测试：连接已断开'); return new Response(JSON.stringify(status),{status:200,headers:{'Content-Type':'application/json'}}) }
+const pinia=createPinia()
+createApp({setup(){const store=useFloatingAgentStore();store.openPanel();store.showSettings=true;store.runtimeMode='deepseek-official';store.runtimeSource=status.runtimeSource
+function add(){store.messages.push({role:'assistant',content:'合成追加消息。'.repeat(18)})}
+function long(){store.showSettings=false;store.messages=Array.from({length:32},(_,i)=>({role:i%2?'assistant':'user',content:`第 ${i+1} 条合成消息：`+'长聊天内容与代码解释 '.repeat(15)}))}
+return ()=>h('div',[h('div',{class:'test-controls'},[h('button',{onClick:long},'载入长聊天'),h('button',{onClick:add},'追加消息'),h('button',{onClick:()=>{store.showSettings=true;store.runtimeMode='deepseek-official'}},'展开官方设置'),h('button',{onClick:()=>{online=false}},'模拟连接断开'),h('button',{onClick:()=>{online=true}},'恢复测试连接')]),h(FloatingAgentHost)])}}).use(pinia).mount('#app')
+</script></body></html>
