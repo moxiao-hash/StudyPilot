@@ -131,7 +131,7 @@ def test_official_request_evidence_requires_bound_attempt_response_and_settlemen
         session = create(client)
         sid = session['sessionId']
         worker = client.app.state.workers[sid]
-        worker._proc = SimpleNamespace(stdin=io.StringIO(), pid=123)
+        worker._proc = SimpleNamespace(stdin=io.StringIO(), pid=123, poll=lambda: 0, wait=lambda timeout=None: 0)
         root = f'/agent/v1/sessions/{sid}/snapshot'
         assert session['runtimeSource']['status'] == 'configured'
 

@@ -96,7 +96,7 @@ describe('Pairing Probe CLI (Subprocess Interoperability)', () => {
     const startResp = await waitForLine((l) => l.status === 'pending' && l.compareCode)
     expect(startResp.ok).toBe(true)
     expect(startResp.pairId).toBeTruthy()
-    expect(startResp.compareCode).toMatch(/^\d{6}$/)
+    expect(startResp.compareCode).toMatch(/^\d{4}-\d{4}$/)
     expect(startResp.owner).toBe('probe-tester')
 
     // 2. Poll while pending

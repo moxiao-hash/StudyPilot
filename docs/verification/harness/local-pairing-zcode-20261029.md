@@ -13,9 +13,9 @@
 
 在此前的实现中，为防止未授权网页调用本地 Agent 服务消耗预算，引入了 32 位随机生成的本地控制令牌（Control Token）。虽然边界安全有效，但要求测试者在终端和网页之间手动复制粘贴该长字符串，体验繁琐易错。
 
-本轮整改在**完全保留服务端本地访问控制、精确 Origin/Host/owner 绑定和 CNY 5.00 预算守卫**的前提下，将“手动复制粘贴口令”升级为**“浏览器发起配对请求，本机终端人工比对 6 位短码并一键确认，内部自动通过加密信道协商并下发短期 Bearer 凭据”**：
+本轮整改在**完全保留服务端本地访问控制、精确 Origin/Host/owner 绑定和 CNY 5.00 预算守卫**的前提下，将“手动复制粘贴口令”升级为**“浏览器发起配对请求，本机终端人工比对 8 位短码（`XXXX-XXXX`）并一键确认，内部自动通过加密信道协商并下发短期 Bearer 凭据”**：
 1. **用户端操作**：打开悬浮窗设置，直接点击 **“连接本机 Agent”**；
-2. **终端操作**：终端控制台输出显式的配对提示卡片（仅包含非秘密的 Origin、Host、Owner 与 6 位比较码），操作者在终端输入 `approve <比较码>`；
+2. **终端操作**：终端控制台输出显式的配对提示卡片（仅包含非秘密的 Origin、Host、Owner 与 8 位比较码 `XXXX-XXXX`），操作者在终端输入 `approve <比较码>`；
 3. **网页端变化**：网页端轮询收到确认后，在内存中自动使用派生密钥解密 Bearer 凭据并存入客户端内存 Map，界面实时转为 **“✓ 本次连接已核验”**；
 4. **API Key 录入**：随后用户在受保护的密码框中录入 DeepSeek 官方 API Key（纯内存持有，不落盘）；
 5. **旧模式兼容**：保留折叠的 `<details>` 高级连接区域，允许在需要时手工输入静态口令。
@@ -54,7 +54,7 @@
   客户端每次轮询或取消时，递增单调正整数计数器 `counter`（1, 2, ...），生成消息 `["poll", pairId, counter]` 并计算 HMAC-SHA256 签名作为 `proof` 发送。计数器重放、回退或签名错误立即拒绝（403）。
 
 ### 3. 短码与单次下发（ONE retrieval）
-- **短比较码安全性**：6 位比较码（例如 `85GG-ZHP0`）仅用于人眼双向比对，**短码本身绝不参与密钥生成，知道短码的第三方无法逆向推导任何密钥或获取 Token**；
+- **短比较码安全性**：8 位比较码（格式 `XXXX-XXXX`，例如 `85GG-ZHP0`）仅用于人眼双向比对，**短码本身绝不参与密钥生成，知道短码的第三方无法逆向推导任何密钥或获取 Token**；
 - **单次提取保护**：操作者在终端确认 `approve <code>` 后，服务端生成随机高熵 Bearer Token（有效期 1800 秒），使用 `aes_key` + `client_aad` 加密为密文。客户端首次轮询成功提取后，该配对会话立即转为 `claimed` 终态，后续任何轮询均返回 404，杜绝重复提取与窃取。
 
 ### 4. 边界与生命周期规则
@@ -138,7 +138,14 @@
 - **控制台错误输入不回显**：`approve`/`reject` 失败分支不再回显输入内容，避免用户误粘贴 `sk-...` 或 token 被打印到终端；成功分支仅回显公开比较码。
 - 新增反例测试：`test_approved_unclaimed_session_expires_and_swept`、`test_sse_stream_terminates_on_paired_bearer_revocation`、`test_console_quit_and_eof_invokes_shutdown_fn`、`test_console_never_echoes_arbitrary_input_or_secret`、前端 `drops an expired installed grant` 与 `rejects a grant whose decrypted expiry is already past`。客户端内存凭据现在记录服务端绑定的过期时间，`hasTrialAuthorization` 在过期后立即清除，避免复用失效 Bearer。
 
-## 五、操作指引：启动器与配对流程
+## 五之补充、Owner 边界纠正（独立复验 ea9e264 后）
+
+- 独立复验指出：`5bb677b` 曾把未授权的 `agent-service/app/integration/worker.py` 中 `ControlWorker.shutdown` 的 `self._proc.poll()` / `self._proc.wait()` 改为 `hasattr` 兼容写法。该文件不在本任务卡允许范围，且会改变真实 Worker 的关闭行为。
+- 已执行 `git checkout 9aa151d -- agent-service/app/integration/worker.py`，该文件现与基线 `9aa151d` 逐字节一致（`git diff 9aa151d --` 输出为空）。真实进程的 poll/wait 语义完全保持原样。
+- 需要的兼容改在测试侧：`agent-service/tests/api/test_runtime_source.py` 的测试替身 `_proc` 现提供 `poll=lambda: 0` 与 `wait=lambda timeout=None: 0`，因此不再依赖生产代码放宽类型假设。全量后端 276 项通过，且不再出现此前的 `PytestUnhandledThreadExceptionWarning`。
+- 报告文案纠正：比较码实际为 8 位 `XXXX-XXXX`（例如 `85GG-ZHP0`），此前误写为“6 位”；同时把重复的“五、”章节改为“五、依赖版本与生命周期补充”与“六、操作指引”。前端测试夹具与断言、后端长度断言也统一为真实 `XXXX-XXXX` 格式，避免测试与文档继续背离实现。
+
+## 六、操作指引：启动器与配对流程
 
 在独立验收通过后，操作者无需再手动传递或输入 32 位长口令，步骤如下：
 
@@ -158,7 +165,7 @@
 2. **浏览器页面发起连接**：
    - 访问前端页面 `http://localhost:5173/dashboard`，打开右下角 Agent 面板 ⚙️ 设置；
    - 点击 **“连接本机 Agent”** 按钮；
-   - 面板显示 6 位比较码（例如 `85GG-ZHP0`），状态显示为 `⏳ 等待本机终端确认指令...`；
+   - 面板显示 8 位比较码（`XXXX-XXXX`，例如 `85GG-ZHP0`），状态显示为 `⏳ 等待本机终端确认指令...`；
 3. **终端比对并确认**：
    - 终端控制台会打印配对请求卡片：
      ```

@@ -65,7 +65,7 @@ def test_real_crypto_ecdh_hkdf_aesgcm_and_hmac_interoperability():
     assert start_res["owner"] == "fixed-dev-owner"
     assert start_res["origin"] == "http://localhost:5173"
     assert start_res["host"] == "127.0.0.1:18100"
-    assert len(start_res["compareCode"]) >= 6
+    assert len(start_res["compareCode"]) == 9  # XXXX-XXXX
     pair_id = start_res["pairId"]
     server_pub_b64 = start_res["serverPublicKey"]
 

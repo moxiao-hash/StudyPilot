@@ -105,7 +105,7 @@ export class LocalPairingServerFixture {
     const owner = overrides?.owner ?? this.defaultOwner
     const origin = overrides?.origin ?? this.defaultOrigin
     const host = overrides?.host ?? this.defaultHost
-    const compareCode = overrides?.compareCode ?? Math.floor(100000 + Math.random() * 900000).toString()
+    const compareCode = overrides?.compareCode ?? `${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`
     const expiresAt = overrides?.expiresAt ?? (Date.now() + 120_000)
 
     const aadArray = [

@@ -310,7 +310,7 @@ def test_python_server_pairs_with_node_webcrypto_cli(tmp_path):
         assert out1["owner"] == OWNER
         assert out1["origin"] == ORIGIN
         compare_code = out1["compareCode"]
-        assert len(compare_code) >= 6
+        assert len(compare_code) == 9  # XXXX-XXXX
 
         assert app.state.local_pairing.approve(compare_code) is True
 

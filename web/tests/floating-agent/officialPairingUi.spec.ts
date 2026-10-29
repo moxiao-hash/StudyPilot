@@ -88,7 +88,7 @@ describe('OfficialApiSettings Pairing UI Flow', () => {
     })
 
     // Pending card should appear with compare code, origin and owner
-    expect(wrapper.find('[data-testid="pairing-compare-code"]').text()).toMatch(/^\d{6}$/)
+    expect(wrapper.find('[data-testid="pairing-compare-code"]').text()).toMatch(/^\d{4}-\d{4}$/)
     expect(wrapper.find('[data-testid="pairing-origin"]').text()).toBe('http://localhost:5173')
     expect(wrapper.find('[data-testid="pairing-owner"]').text()).toBe('dev-bob')
     expect(wrapper.find('[data-testid="pairing-status-pending"]').exists()).toBe(true)

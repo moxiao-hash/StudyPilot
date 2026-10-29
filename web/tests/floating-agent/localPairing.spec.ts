@@ -70,7 +70,7 @@ describe('Local Pairing Protocol (WebCrypto native interoperability)', () => {
     expect(handle.owner).toBe('developer-alice')
     expect(handle.origin).toBe('http://localhost:5173')
     expect(handle.host).toBe('localhost:8100')
-    expect(handle.compareCode).toMatch(/^\d{6}$/)
+    expect(handle.compareCode).toMatch(/^\d{4}-\d{4}$/)
     expect(handle.expiresAt).toBeGreaterThan(Date.now())
     expect(hasTrialAuthorization(BASE_URL)).toBe(false)
 
