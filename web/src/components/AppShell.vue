@@ -57,7 +57,7 @@
       </header>
       <!-- 离线演示模式顶栏显著提示（仅在合成试用模式展示） -->
       <div v-if="auth.isDevSynthetic" class="dev-synthetic-strip" role="status">
-        <span>⚠ 离线演示 · 合成数据模式（M1 离线工程，未连接真实账户/数据库/付费模型）</span>
+        <span>⚠ 业务页使用合成数据，无真实账户与数据库；模型连接状态请查看 Agent 实际运行来源。</span>
       </div>
       <main class="content">
         <router-view />

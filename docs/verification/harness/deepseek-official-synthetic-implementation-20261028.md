@@ -1,6 +1,26 @@
 # 真实 Agent 接线与诚实运行来源（agent-real-trial-zcode-20261028）
 
-## 本轮交付与停点（2026-10-29）
+## 2026-10-29 依赖交接已完成（基线 f4e15ee）
+
+已完整读取派发卡末尾补充和`agent-natural-codex-review-20261029.md/json`。Codex明确接受DSH `afb8b62e7848286e6a955cefc019f3cfe2d57732`后，worker、官方启动器、原进程测试同步精确更新该pin，Harness仍锁定`ddefc45fbc7f8e46dd73185e68295696d1297887`，校验未放松。下方前一提交“等待新pin/预检拒绝”的说明为历史，现由本段替代。
+
+最终prompt装配没有system-prompt整行覆盖；驱动使用原`ctx.systemPrompt.section`追加单一`studypilot:runtime-source`段（order1100、非complete），只包含由Python装配写入的transport/provider/model与业务合成数据性质，不改上游通用问答策略。官方、FakeWire、Mock三种配置均严格校验，FakeWire明确“不是真实模型响应”，官方仅声明固定装配不等于请求成功。原生fake-wire测试实际截获adapter请求system文本，确认上游“一般知识问题直接用模型知识回答”“是否调用工具由你按问题意图自主判断”仍存在、新transport=fake-wire及provider/model正确、旧业务-only语句不存在。该证据仍是提示词结构/原loop证明，不是模型效果证明。
+
+仅额外修改授权的`web/src/components/AppShell.vue`合成页banner：说明“业务页使用合成数据，无真实账户与数据库；模型连接状态请查看 Agent 实际运行来源”，不再静态断言未连接付费模型，导航/页面设计/激活门禁未改。测试先红：新pin与追加context2失败、banner1失败；实现后均绿。
+
+正式账本只读预检使用下方既有官方启动命令（带`--preflight`），现 **exit0**：实际pluginCommit=afb8b62、固定https://api.deepseek.com/chat-completions、deepseek-flash、完整base+sdk-app+m1-control；状态configured-awaiting-ui-key、realProviderRequestVerified=false。未创建app/listener/worker，未录控制token或Key。正式批次总5、spent/reserved/dispatches均0；预检前后三工件SHA-256逐字节未变，且本轮所有工程测试预算使用tmp_path隔离：
+
+| 正式工件 | 预检前后共同SHA-256 |
+| --- | --- |
+| deepseek-official-first-trial.json | 47bb3e2a958fd94c12c7e59458bb3e86f782f44b6d2c078ccf4673c2bb96792f |
+| deepseek-official-first-trial.lock | e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 |
+| deepseek-official-first-trial.initialized | d1ee202edb18ae3645b67b360cab8125e20e578f8ac42bca0763f090fad8bcf5 |
+
+最终验证直接使用新DSH工作树，未再用历史208fd5e临时检出：后端完整 **258 passed / 36.69秒**；Node **11 passed**；受影响Vue **68 passed**；vue-tsc/Vite271模块构建通过，新构建productionBundleBoundary扫描1 passed。未运行官方模型请求或用户服务，未修改上游/Java/H01/模型配置/Key/正式账本/P004，无push/merge/deploy，既有wrapper差异未暂存。真实普通问答与多样问题效果仍需Codex安排用户本机录Key后在CNY5累计预算内验收。
+
+**READY_FOR_CODEX_GENUINE_AGENT_WIRING**
+
+## 前一提交交付与停点（2026-10-29，历史）
 
 基线187540017abb91dccc2f1dc178231b0d95065a29，原m1-zcode树/分支。用户实际试用中的路线3/8固定回复来自FakeWire QA服务被协调器交付为试用页面，不归因于R-O5刷新修复，也不能用关键词FAQ修补。本轮只完成本Owner真实接线、来源标识和固定启动路径，不声称真实模型效果已经验收。历史R-O5报告留在下方，历史测试数量不代表本轮重跑结果。
 

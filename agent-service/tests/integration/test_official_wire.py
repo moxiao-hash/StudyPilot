@@ -107,6 +107,12 @@ def test_actual_http_count_tool_loop_multiturn_stop_resume(client, fake_wire):
     prompt(client, sid, "wire-msg-1", "我现在进度怎样？")
     assert wait_turn(client, sid)["payload"]["endReason"] == "COMPLETED"
     assert len(fake_wire.requests) == 2
+    system = '\n'.join(m['content'] for m in fake_wire.requests[0]['body']['messages'] if m['role'] == 'system')
+    assert '一般知识问题直接用模型知识回答' in system
+    assert '是否调用工具由你按问题意图自主判断' in system
+    assert 'transport=fake-wire' in system and 'provider=deepseek-official' in system and 'model=deepseek-flash' in system
+    assert '不是真实模型响应' in system
+    assert '只使用四个只读工具返回的合成事实与会话历史' not in system
     source = client.get(f'/agent/v1/sessions/{sid}/snapshot').json()['runtimeSource']
     assert source['transport'] == 'fake-wire' and source['status'] == 'engineering-test'
     assert source['attempts'] == 2 and source['lastHttpStatus'] == 200

@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 import warnings
 
 HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
-PLUGIN_COMMIT = "208fd5ebebf3720583adfe74cc4d0967acb5c7b3"
+PLUGIN_COMMIT = "afb8b62e7848286e6a955cefc019f3cfe2d57732"
 SAFE_ENV = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR"})
 BUNDLES = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-sdk-app", "@studypilot/m1-control"]
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
@@ -159,7 +159,8 @@ def inspect_assembly(config):
             "- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: deepseek-flash\n\n"
         )
         driver = ("- insert:\n    - id: studypilot-worker-driver\n"
-                  f"      name: '{driver_dir / 'worker_driver.mjs'}'\n      config: {{}}\n")
+                  f"      name: '{driver_dir / 'worker_driver.mjs'}'\n"
+                  "      config:\n        transport: official\n        provider: deepseek-official\n        model: deepseek-flash\n")
         if not re.fullmatch(r"(?:#[^\n]*\n)*" + re.escape(llm + driver), patch):
             raise ValueError("unknown provider overlay fields, rows, endpoint, or model")
         link = profile / "node_modules/@studypilot/m1-control"

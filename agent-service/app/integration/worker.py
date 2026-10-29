@@ -26,7 +26,7 @@ from typing import Callable
 from app.runtime.errors import UpstreamFailed
 
 LOCKED_HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
-ACCEPTED_PLUGIN_COMMIT = "208fd5ebebf3720583adfe74cc4d0967acb5c7b3"
+ACCEPTED_PLUGIN_COMMIT = "afb8b62e7848286e6a955cefc019f3cfe2d57732"
 DRIVER_RELATIVE = "app/integration/worker_driver.mjs"
 
 
@@ -140,7 +140,10 @@ def build_worker_command(
             "- insert:\n"
             f"    - id: studypilot-worker-driver\n"
             f"      name: '{driver}'\n"
-            "      config: {}\n"
+            "      config:\n"
+            f"        transport: {'fake-wire' if base_url is not None else 'official'}\n"
+            "        provider: deepseek-official\n"
+            "        model: deepseek-flash\n"
         )
     else:
         patch = (
@@ -154,7 +157,10 @@ def build_worker_command(
             f"        requestLog: '{mock_requests}'\n"
             f"    - id: studypilot-worker-driver\n"
             f"      name: '{driver}'\n"
-            "      config: {}\n"
+            "      config:\n"
+            "        transport: offline-mock\n"
+            "        provider: mock\n"
+            "        model: mock-m1\n"
         )
     (profile_dir / "cordis.patch.yml").write_text(patch)
 

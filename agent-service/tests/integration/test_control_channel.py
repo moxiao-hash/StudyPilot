@@ -1,4 +1,4 @@
-"""真实链路集成测试（R-Z1 RED）：Python API → TS 控制插件（DeepSeek 208fd5e）→ 原版 Harness。
+"""真实链路集成测试（R-Z1 RED）：Python API → TS 控制插件（DeepSeek afb8b62）→ 原版 Harness。
 
 这些测试启动真实 dsh worker（完整 sdk 派生 profile + 固定 mock provider），
 验证只有控制插件真实接收并确认命令时 API 才返回成功，事件由通道驱动。
@@ -21,7 +21,7 @@ PLUGIN_WORKTREE = os.environ.get(
     "STUDYPILOT_PLUGIN_WORKTREE",
     "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek",
 )
-PLUGIN_COMMIT = "208fd5ebebf3720583adfe74cc4d0967acb5c7b3"
+PLUGIN_COMMIT = "afb8b62e7848286e6a955cefc019f3cfe2d57732"
 
 
 def identity(subject: str = "subject-11111111") -> dict:

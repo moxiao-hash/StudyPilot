@@ -3,7 +3,7 @@
  *
  * Mounted into the m1z1 worker profile only. It owns NO AgentHandle and NO
  * control logic: every operation is forwarded verbatim to the accepted StudyPilot
- * control plugin (`ctx.studyPilotControl`, DeepSeek fixed commit 208fd5e), and
+ * control plugin (`ctx.studyPilotControl`, DeepSeek fixed commit afb8b62), and
  * every projected event is streamed to stdout as one NDJSON message for the
  * Python management plane.
  *
@@ -24,7 +24,21 @@ import { acceptBudgetResponse } from './official_transport.mjs'
 const DRIVER_NAME = 'studypilot-m1z1-worker-driver'
 
 export const name = DRIVER_NAME
-export const inject = ['studyPilotControl']
+export const inject = ['studyPilotControl', 'systemPrompt']
+
+export function registerRuntimeContext(ctx, config) {
+  const { transport, provider, model } = config
+  if (!((transport === 'official' || transport === 'fake-wire') && provider === 'deepseek-official' && model === 'deepseek-flash')
+    && !(transport === 'offline-mock' && provider === 'mock' && model === 'mock-m1')) throw Error('invalid trusted runtime context')
+  const detail = transport === 'fake-wire'
+    ? '本次为 loopback Fake Wire 工程测试，不是真实模型响应，不能据此证明模型能力。'
+    : transport === 'official' ? '本次装配固定官方接口 https://api.deepseek.com；装配配置不等于已经调用成功，实际请求状态由服务端核验。'
+      : '本次为固定离线 Mock，不是真实模型响应。'
+  ctx.systemPrompt.section({
+    name: 'studypilot:runtime-source', order: 1100, interpolate: false,
+    text: `可信运行配置：transport=${transport}，provider=${provider}，model=${model}。${detail}业务工具数据为合成只读数据，与模型来源分别说明。`,
+  })
+}
 
 function emit(obj) {
   process.stdout.write(`${JSON.stringify(obj)}\n`)
@@ -209,7 +223,8 @@ async function main(ctx) {
   })
 }
 
-export function apply(ctx) {
+export function apply(ctx, config) {
+  registerRuntimeContext(ctx, config)
   const ready = ctx.get('appReady')
   const start = () => {
     void main(ctx)

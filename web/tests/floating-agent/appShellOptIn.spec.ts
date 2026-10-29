@@ -36,5 +36,10 @@ describe('AppShell explicit opt-in gate (R-Z6)', () => {
     // 异步组件加载
     await wrapper.vm.$nextTick()
     expect(auth.isDevSynthetic).toBe(true)
+    const banner = wrapper.find('.dev-synthetic-strip')
+    expect(banner.text()).toContain('业务页使用合成数据')
+    expect(banner.text()).toContain('无真实账户与数据库')
+    expect(banner.text()).toContain('模型连接状态请查看 Agent')
+    expect(banner.text()).not.toContain('未连接真实账户/数据库/付费模型')
   })
 })
