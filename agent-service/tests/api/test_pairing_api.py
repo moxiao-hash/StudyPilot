@@ -343,3 +343,63 @@ def test_python_server_pairs_with_node_webcrypto_cli(tmp_path):
             pass
         server.should_exit = True
         t.join(timeout=3)
+
+
+def test_approved_unclaimed_session_expires_and_swept(tmp_path):
+    import time
+    app = create_pairing_app(tmp_path)
+    with TestClient(app, headers={"Origin": ORIGIN, "Host": HOST}) as client:
+        _, pub, nonce, _ = generate_client()
+        r_start = client.post("/agent/v1/pairing/start", json={"publicKey": pub, "nonce": nonce})
+        assert r_start.status_code == 200
+        pdata = r_start.json()
+        pair_id = pdata["pairId"]
+        compare_code = pdata["compareCode"]
+
+        # Approve
+        assert app.state.local_pairing.approve(compare_code) is True
+
+        # Simulate time passing beyond pending_ttl_seconds (120s)
+        manager = app.state.local_pairing
+        future_time = time.time() + 200
+        with manager._lock:
+            manager._sweep_locked(future_time)
+            pair = manager._pairings[pair_id]
+            assert pair.status == "expired"
+
+        # After 400s, session should be completely swept
+        with manager._lock:
+            manager._sweep_locked(time.time() + 400)
+            assert pair_id not in manager._pairings
+
+
+def test_sse_stream_terminates_on_paired_bearer_revocation(tmp_path):
+    app = create_pairing_app(tmp_path)
+    with TestClient(app, headers={"Origin": ORIGIN, "Host": HOST}) as client:
+        client_priv, client_pub, client_nonce, raw_nonce = generate_client()
+        r_start = client.post("/agent/v1/pairing/start", json={"publicKey": client_pub, "nonce": client_nonce})
+        pdata = r_start.json()
+        app.state.local_pairing.approve(pdata["compareCode"])
+
+        s_pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), b64url_decode(pdata["serverPublicKey"]))
+        shared = client_priv.exchange(ec.ECDH(), s_pub)
+        aad = build_aad(pdata["version"], pdata["instanceId"], pdata["pairId"], client_pub, pdata["serverPublicKey"], client_nonce, ORIGIN, HOST, OWNER)
+        derived = HKDF(hashes.SHA256(), 64, raw_nonce, aad).derive(shared)
+        aes_key, hmac_key = derived[:32], derived[32:64]
+        proof = b64url_encode(hmac.new(hmac_key, json.dumps(["poll", pdata["pairId"], 1], separators=(",", ":")).encode("utf-8"), hashlib.sha256).digest())
+        r_poll = client.post("/agent/v1/pairing/poll", json={"pairId": pdata["pairId"], "counter": 1, "proof": proof})
+        token = json.loads(AESGCM(aes_key).decrypt(b64url_decode(r_poll.json()["iv"]), b64url_decode(r_poll.json()["ciphertext"]), aad).decode("utf-8"))["token"]
+
+        client.post("/agent/v1/settings/key", json={"key": KEY}, headers={"Authorization": f"Bearer {token}"})
+        r_sess = client.post("/agent/v1/sessions", json={"mode": "deepseek-official"}, headers={"Authorization": f"Bearer {token}"})
+        assert r_sess.status_code == 200
+        sid = r_sess.json()["session"]["sessionId"]
+
+        with client.stream("GET", f"/agent/v1/sessions/{sid}/events?subscribeFrom=0", headers={"Authorization": f"Bearer {token}"}) as stream:
+            lines = []
+            it = iter(stream.iter_lines())
+            lines.append(next(it))
+            app.state.local_pairing.revoke_all()
+            for line in it:
+                lines.append(line)
+            assert any(": connected" in l for l in lines)

@@ -35,6 +35,36 @@ def test_notice_prints_only_nonsecret_confirmation_facts(launcher):
     assert 'synthetic' not in output.getvalue()
 
 
+def test_console_never_echoes_arbitrary_input_or_secret(launcher):
+    manager = SimpleNamespace(approve=Mock(return_value=False), reject=Mock(return_value=False), revoke_all=Mock())
+    server = SimpleNamespace(should_exit=False)
+    output = io.StringIO()
+    launcher.pairing_console(
+        manager, server,
+        io.StringIO("approve sk-accidental-paste-1234567890\nreject pasted-secret-token-xyz\nsuper-secret-garbage-paste\nquit\n"),
+        output,
+    )
+    text = output.getvalue()
+    assert "sk-accidental-paste" not in text
+    assert "pasted-secret" not in text
+    assert "super-secret" not in text
+    assert "Pairing approval failed or code expired." in text
+    assert "Pairing rejection failed or code expired." in text
+
+
+def test_console_quit_and_eof_invokes_shutdown_fn(launcher):
+    manager = SimpleNamespace(approve=Mock(), reject=Mock(), revoke_all=Mock())
+    server = SimpleNamespace(should_exit=False)
+    shutdown_mock = Mock()
+    launcher.pairing_console(manager, server, io.StringIO("quit\n"), io.StringIO(), shutdown_fn=shutdown_mock)
+    shutdown_mock.assert_called_once()
+
+    shutdown_mock_eof = Mock()
+    server2 = SimpleNamespace(should_exit=False)
+    launcher.pairing_console(manager, server2, io.StringIO(""), io.StringIO(), shutdown_fn=shutdown_mock_eof)
+    shutdown_mock_eof.assert_called_once()
+
+
 def test_default_launch_pairs_without_getpass_or_static_bearer(launcher, config, deps, monkeypatch):
     from unittest.mock import patch
     with patch.dict('os.environ'):

@@ -24,7 +24,7 @@
 
 ## 二、密码学协议与安全边界设计（Frozen Protocol: `studypilot-local-pairing-v1`）
 
-协议基于浏览器原生 **WebCrypto** 与服务端成熟标准库 **`cryptography 46.0.3`**，完全避免自研密码算法，具备强防重放、全要素 AAD 绑定与单次提取保护。
+协议基于浏览器原生 **WebCrypto** 与服务端成熟标准库 **`cryptography 50.0.2`**，完全避免自研密码算法，具备强防重放、全要素 AAD 绑定与单次提取保护。
 
 ### 1. 密钥协商与绑定要素
 - **客户端临时密钥对**：浏览器端调用 `crypto.subtle.generateKey` 生成 P-256（`secp256r1`）ECDH 密钥对，私钥标记为 `extractable: false`，绝不导出、绝不离开当前页面内存；
@@ -70,7 +70,7 @@
 | 文件路径 | 说明 |
 | --- | --- |
 | `agent-service/app/runtime/local_pairing.py` | 线程安全的本地配对管理器（ECDH、HKDF、AES-GCM、HMAC、限频、单次下发） |
-| `agent-service/requirements.txt` | 锁定安装的 Python 生产依赖 `cryptography==46.0.3` |
+| `agent-service/requirements.txt` | 锁定安装的 Python 生产依赖 `cryptography==50.0.2` |
 | `agent-service/tests/runtime/test_local_pairing_crypto.py` | 真实密码学单元测试（ECDH 协商、HKDF 派生、AES-GCM 解密、AAD 篡改防线） |
 | `agent-service/tests/api/test_pairing_api.py` | `/pairing/start`、`/pairing/poll`、`/pairing/cancel` 路由与端到端测试 |
 | `agent-service/tests/test_pairing_launcher.py` | 启动器交互式 stdio 确认控制台与退出撤销回归测试 |
@@ -98,9 +98,9 @@
 
 ## 四、验证结果与测试事实
 
-### 1. Python 后端测试套件（272 项全部通过）
+### 1. Python 后端测试套件（276 项全部通过）
 - **执行命令**：`cd agent-service && .venv/bin/pytest`
-- **执行结果**：`272 passed, 313 warnings in 36.93s`
+- **执行结果**：`276 passed, 321 warnings in 36.28s`
 - **关键覆盖**：
   - `test_local_pairing_crypto.py`：P-256 密钥协商、HKDF 密钥衍生、AAD 篡改防线测试通过；
   - `test_pairing_api.py`：未启用 404、Origin/Host/loopback 强制校验、额外字段防注入、限频 429、单次提取保护、注销重配对测试通过；
@@ -113,9 +113,9 @@
 - **执行结果**：`12 passed, 0 failed in 147ms`
 - **关键覆盖**：`test_webcrypto_pairing_interop.mjs` 使用 Node 原生 `crypto.subtle` 与 Python `LocalPairingManager` 实时完成公钥协商、AES-GCM 解密与 HMAC 证明互通。
 
-### 3. Web 前端测试套件（51 个文件、515 项全部通过）
+### 3. Web 前端测试套件（51 个文件、517 项全部通过）
 - **执行命令**：`npm --prefix web test`
-- **执行结果**：`51 test files passed, 515 passed in 5.32s`
+- **执行结果**：`51 test files passed, 517 passed in 4.33s`
 - **悬浮组件专项**：`web/tests/floating-agent/` 下 14 个测试文件全部通过（97 passed，0 failed），包含：
   - `localPairing.spec.ts`（8 passed）：原生 WebCrypto 算法互通与密文解密；
   - `officialPairingUi.spec.ts`（6 passed）：启动、比较码展示、批准核验、拒绝、超时、断开连接状态机；
@@ -128,6 +128,15 @@
 - **生产隔离扫描**：`npm --prefix web test -- tests/floating-agent/productionBundleBoundary.spec.ts` → **1 passed**，确认配对代码与离线组件完全未泄露到生产包资产中。
 
 ---
+
+## 五、依赖版本与生命周期补充（2026-10-29 验收前）
+
+- **依赖升级**：草稿原先锁定 `cryptography==46.0.3`（2025-10-15）。按官方 changelog（https://cryptography.io/en/latest/changelog/ ）核对，50.0.2 已于 2026-09-30 发布，51 仍为开发版；46 分支后续 46.0.5/46.0.6/46.0.7 含安全补丁。已在**仅本树 `.venv`** 内从官方 PyPI 安装并锁定 `cryptography==50.0.2`（`agent-service/requirements.txt`），未改动全局 Python 或系统包。本任务未声称当前 P-256 ECDH/HKDF/AES-GCM/HMAC 用法直接受上述其他功能漏洞影响；升级理由是避免“成熟库=无需补丁”的版本理由缺失。升级后真实跨端互通与 276 项后端测试重跑通过。
+- **已批准未领取请求的过期清理**：`_sweep_locked` 原先只把 `pending` 置为 `expired`；现同时清理 `approved` 但浏览器崩溃/未领取的会话，超过 120 秒 pending TTL 后置 `expired`，并最终按既有 300 秒窗口整体移除，避免已批准密文长期驻留内存。
+- **quit/EOF 真正结束监听**：`pairing_console` 新增可选 `shutdown_fn`；启动器传入只对本进程发送 `SIGINT` 的回调，使 uvicorn 真正退出，而不是只把不影响监听循环的 `SimpleNamespace.should_exit` 改为 True。EOF 与 `quit/exit` 都会撤销全部凭据并触发该回调。
+- **SSE 流随 grant 失效**：`events` 生成器原先在配对模式下只检查 Key 与静态 `authorization_revoked`；现按流自身捕获的 Bearer、Origin、Host、Peer 每轮调用 `pairing_manager.validate_bearer`，grant 到期/撤销/注销后已打开的长流立即返回，不再继续读事件。旧静态 token 路径在 `pairing_enabled=False` 时保持原语义，没有留作后门。
+- **控制台错误输入不回显**：`approve`/`reject` 失败分支不再回显输入内容，避免用户误粘贴 `sk-...` 或 token 被打印到终端；成功分支仅回显公开比较码。
+- 新增反例测试：`test_approved_unclaimed_session_expires_and_swept`、`test_sse_stream_terminates_on_paired_bearer_revocation`、`test_console_quit_and_eof_invokes_shutdown_fn`、`test_console_never_echoes_arbitrary_input_or_secret`、前端 `drops an expired installed grant` 与 `rejects a grant whose decrypted expiry is already past`。客户端内存凭据现在记录服务端绑定的过期时间，`hasTrialAuthorization` 在过期后立即清除，避免复用失效 Bearer。
 
 ## 五、操作指引：启动器与配对流程
 

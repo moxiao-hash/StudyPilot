@@ -102,21 +102,30 @@ async function parseEnvelope(resp: Response): Promise<Record<string, unknown>> {
 
 // Local control authorization lives only in this client's memory, never in Pinia or storage.
 const trialTokens = new Map<string, string>()
+const trialTokenExpiry = new Map<string, number>()
 
 export function forgetTrialAuthorization(baseUrl: string): void {
   trialTokens.delete(baseUrl)
+  trialTokenExpiry.delete(baseUrl)
 }
 
 export function hasTrialAuthorization(baseUrl: string): boolean {
+  const expiresAt = trialTokenExpiry.get(baseUrl)
+  if (expiresAt !== undefined && Date.now() >= expiresAt) {
+    forgetTrialAuthorization(baseUrl)
+    return false
+  }
   return trialTokens.has(baseUrl)
 }
 
-export function installPairedAuthorization(baseUrl: string, token: string): void {
+export function installPairedAuthorization(baseUrl: string, token: string, expiresAt?: number): void {
   const url = new URL(baseUrl)
   if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
     throw new Error('本地试用授权仅支持回环地址')
   }
   trialTokens.set(baseUrl, token)
+  if (expiresAt !== undefined) trialTokenExpiry.set(baseUrl, expiresAt)
+  else trialTokenExpiry.delete(baseUrl)
 }
 
 export function revokePairedAuthorization(baseUrl: string): void {
@@ -124,6 +133,7 @@ export function revokePairedAuthorization(baseUrl: string): void {
 }
 
 function authHeaders(baseUrl: string): Record<string, string> {
+  if (!hasTrialAuthorization(baseUrl)) return {}
   const token = trialTokens.get(baseUrl)
   return token ? { Authorization: `Bearer ${token}` } : {}
 }

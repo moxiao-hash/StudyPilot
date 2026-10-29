@@ -201,4 +201,18 @@ describe('Local Pairing Protocol (WebCrypto native interoperability)', () => {
     expect(res2.status).toBe('expired')
     expect(hasTrialAuthorization(BASE_URL)).toBe(false)
   })
+
+  it('drops an expired installed grant so no stale bearer is reused', async () => {
+    const { installPairedAuthorization } = await import('@/modules/floating-agent/floatingAgentClient')
+    installPairedAuthorization(BASE_URL, 'expired-grant-token', Date.now() - 1)
+    expect(hasTrialAuthorization(BASE_URL)).toBe(false)
+  })
+
+  it('rejects a grant whose decrypted expiry is already past', async () => {
+    const handle = await startLocalPairing(BASE_URL)
+    handles.push(handle)
+    await server.approve(handle.pairId, { token: 'should-never-install', expiresAt: Date.now() - 1000 })
+    await expect(handle.poll()).rejects.toThrow(/过期/)
+    expect(hasTrialAuthorization(BASE_URL)).toBe(false)
+  })
 })

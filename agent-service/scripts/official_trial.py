@@ -20,7 +20,6 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
-import warnings
 
 HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
 PLUGIN_COMMIT = "afb8b62e7848286e6a955cefc019f3cfe2d57732"
@@ -190,7 +189,7 @@ def print_pairing_notice(notice: dict, output_stream=sys.stdout) -> None:
     output_stream.flush()
 
 
-def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.stdout) -> None:
+def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.stdout, shutdown_fn=None) -> None:
     output_stream.write("Pairing console active. Type 'approve <compareCode>', 'reject <compareCode>', or 'quit'.\n")
     output_stream.flush()
     while not getattr(server, "should_exit", False):
@@ -203,6 +202,11 @@ def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.s
                 manager.revoke_all()
             if hasattr(server, "should_exit"):
                 server.should_exit = True
+            if callable(shutdown_fn):
+                try:
+                    shutdown_fn()
+                except Exception:
+                    pass
             break
         parts = line.strip().split()
         if not parts:
@@ -214,7 +218,7 @@ def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.s
             if ok:
                 output_stream.write(f"Pairing approved for code: {code}\n")
             else:
-                output_stream.write(f"Pairing approval failed or code expired: {code}\n")
+                output_stream.write("Pairing approval failed or code expired.\n")
             output_stream.flush()
         elif cmd == "reject" and len(parts) >= 2:
             code = parts[1].strip()
@@ -222,7 +226,7 @@ def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.s
             if ok:
                 output_stream.write(f"Pairing rejected for code: {code}\n")
             else:
-                output_stream.write(f"Pairing rejection failed: {code}\n")
+                output_stream.write("Pairing rejection failed or code expired.\n")
             output_stream.flush()
         elif cmd in ("quit", "exit"):
             if hasattr(manager, "revoke_all"):
@@ -231,6 +235,11 @@ def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.s
                 server.should_exit = True
             output_stream.write("Pairing console exited.\n")
             output_stream.flush()
+            if callable(shutdown_fn):
+                try:
+                    shutdown_fn()
+                except Exception:
+                    pass
             break
         else:
             output_stream.write("Commands: approve <compareCode> | reject <compareCode> | quit\n")
@@ -279,9 +288,16 @@ def main(argv=None):
             pairing_manager.set_notice_callback(lambda n: print_pairing_notice(n, sys.stdout))
 
         server_state = SimpleNamespace(should_exit=False)
+        def _shutdown_listener():
+            import signal
+            try:
+                os.kill(os.getpid(), signal.SIGINT)
+            except Exception:
+                pass
+
         console_thread = threading.Thread(
             target=pairing_console,
-            args=(pairing_manager, server_state, sys.stdin, sys.stdout),
+            args=(pairing_manager, server_state, sys.stdin, sys.stdout, _shutdown_listener),
             daemon=True,
         )
         console_thread.start()

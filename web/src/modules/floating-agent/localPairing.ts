@@ -355,8 +355,8 @@ export async function startLocalPairing(baseUrl: string): Promise<LocalPairingHa
           throw new Error(`解密凭据 host (${grant.host}) 与配对会话 (${startData.host}) 不匹配`)
         }
 
-        // Install token strictly into client memory
-        installPairedAuthorization(baseUrl, grant.token)
+        // Install token strictly into client memory with its server-bound expiry
+        installPairedAuthorization(baseUrl, grant.token, grantExpiresAtMs)
         settledStatus = 'approved'
         closed = true
         return { status: 'approved' }

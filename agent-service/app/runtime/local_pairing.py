@@ -215,7 +215,7 @@ class LocalPairingManager:
     def _sweep_locked(self, now: float) -> None:
         """Sweep expired pairing sessions and credentials."""
         for pid, pair in list(self._pairings.items()):
-            if pair.status == "pending" and now > pair.expires_at:
+            if pair.status in ("pending", "approved") and now > pair.expires_at:
                 pair.status = "expired"
             # Retain non-pending sessions for a short window to prevent immediate pairId confusion, then drop
             if pair.status in ("claimed", "rejected", "cancelled", "expired") and (now - pair.created_at > 300):

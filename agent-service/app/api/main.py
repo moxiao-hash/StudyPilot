@@ -870,6 +870,14 @@ def create_app(
     @app.get("/agent/v1/sessions/{sid}/events")
     async def events(sid: str, request: Request, subscribeFrom: int = 0) -> StreamingResponse:
         _authorize_session(sid, request)
+        sse_token = ""
+        sse_peer = request.client.host if request.client else ""
+        sse_origin = request.headers.get("origin", "")
+        sse_host = request.headers.get("host", "")
+        if pairing_enabled:
+            auth_header = request.headers.get("authorization", "")
+            if auth_header.startswith("Bearer "):
+                sse_token = auth_header[7:].strip()
         try:
             initial = manager.read_events(sid, subscribe_from=subscribeFrom, wait_for_future=True)
         except SequenceExpired as exc:
@@ -890,7 +898,10 @@ def create_app(
                 if rec and rec.extra.get("mode") == "deepseek-official":
                     if not secret_store.get_key(access.owner):
                         return
-                    if not pairing_enabled and authorization_revoked:
+                    if pairing_enabled:
+                        if not pairing_manager or not pairing_manager.validate_bearer(sse_token, sse_origin, sse_host, sse_peer):
+                            return
+                    elif authorization_revoked:
                         return
                 try:
                     tail = manager.read_events(sid, subscribe_from=last_seq + 1)
