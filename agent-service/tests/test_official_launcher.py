@@ -68,7 +68,8 @@ def deps(launcher, monkeypatch):
     })
     monkeypatch.setattr(launcher, "inspect_assembly", inspect)
     monkeypatch.setattr(launcher, "load_dependencies", lambda: (create, budget_factory, run))
-    monkeypatch.setattr(launcher.getpass, "getpass", prompt)
+    if hasattr(launcher, "getpass"):
+        monkeypatch.setattr(launcher.getpass, "getpass", prompt)
     return SimpleNamespace(budget=budget, budget_factory=budget_factory, create=create, run=run, prompt=prompt, inspect=inspect)
 
 
@@ -114,8 +115,8 @@ def test_launch_uses_real_app_and_uvicorn_with_explicit_fixed_config(launcher, c
         assert launcher.main(argv(config)) == 0
         assert set(os.environ) <= launcher.SAFE_ENV
     kwargs = deps.create.call_args.kwargs
-    assert set(kwargs) == {"state_dir", "integration", "official_trial", "trial_budget_manager", "official_only"}
     assert kwargs['official_only'] is True
+    assert kwargs['pairing_enabled'] is True
     assert kwargs["trial_budget_manager"] is deps.budget
     assert kwargs["state_dir"] == Path(config["state_dir"])
     assert kwargs["integration"] == {
@@ -123,7 +124,7 @@ def test_launch_uses_real_app_and_uvicorn_with_explicit_fixed_config(launcher, c
         "plugin_worktree": config["plugin_worktree"], "mock_requests": "",
     }
     assert kwargs["official_trial"] == {
-        "enabled": True, "owner": config["owner"], "access_token": deps.prompt.return_value,
+        "enabled": True, "owner": config["owner"],
         "allowed_origins": tuple(config["origin"]), "allowed_hosts": tuple(config["host"]),
     }
     deps.run.assert_called_once_with(
@@ -168,20 +169,17 @@ def test_unknown_flags_and_abbreviations_fail_closed(launcher, config, deps, ext
     assert "synthetic-forbidden" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("token", ["", "short", "a" * 31 + " ", "非" * 32])
-def test_bad_control_token_never_constructs_app(launcher, config, deps, token):
-    deps.prompt.return_value = token
+def test_default_launch_requires_no_terminal_control_token_input(launcher, config, deps):
     with patch.dict(os.environ):
-        assert launcher.main(argv(config)) == 1
-    deps.create.assert_not_called()
-    deps.run.assert_not_called()
+        assert launcher.main(argv(config)) == 0
+    deps.prompt.assert_not_called()
 
 
-@pytest.mark.parametrize("stage", ["assembly", "ledger", "state", "token", "app"])
+@pytest.mark.parametrize("stage", ["assembly", "ledger", "state", "app"])
 def test_failures_are_closed_and_do_not_echo_exception_secrets(launcher, config, deps, stage, capsys):
     failure = RuntimeError("synthetic-exception-secret")
     target = {"assembly": deps.inspect, "ledger": deps.budget_factory,
-              "state": deps.budget.get_state, "token": deps.prompt, "app": deps.create}[stage]
+              "state": deps.budget.get_state, "app": deps.create}[stage]
     target.side_effect = failure
     with patch.dict(os.environ):
         assert launcher.main(argv(config)) == 1

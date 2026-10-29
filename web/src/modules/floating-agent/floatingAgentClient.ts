@@ -111,6 +111,18 @@ export function hasTrialAuthorization(baseUrl: string): boolean {
   return trialTokens.has(baseUrl)
 }
 
+export function installPairedAuthorization(baseUrl: string, token: string): void {
+  const url = new URL(baseUrl)
+  if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('本地试用授权仅支持回环地址')
+  }
+  trialTokens.set(baseUrl, token)
+}
+
+export function revokePairedAuthorization(baseUrl: string): void {
+  forgetTrialAuthorization(baseUrl)
+}
+
 function authHeaders(baseUrl: string): Record<string, string> {
   const token = trialTokens.get(baseUrl)
   return token ? { Authorization: `Bearer ${token}` } : {}

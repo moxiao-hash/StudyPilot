@@ -22,6 +22,16 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.integration.worker import ControlWorker, WorkerOpError, build_worker_command
 from app.runtime.config import OfficialTrialAccess, is_loopback_host
+from app.runtime.local_pairing import (
+    LocalPairingManager,
+    PairingConflict,
+    PairingExpired,
+    PairingForbidden,
+    PairingInvalidRequest,
+    PairingNotFound,
+    PairingRateLimited,
+    PairingRejected,
+)
 from app.runtime.errors import (
     CancelBlocked,
     Conflict,
@@ -80,6 +90,7 @@ def create_app(
     official_test_client_hosts: tuple[str, ...] = (),
     trial_budget_manager: TrialBudgetManager | None = None,
     official_only: bool = False,
+    pairing_enabled: bool = False,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -93,7 +104,17 @@ def create_app(
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
 
-    access = OfficialTrialAccess.load(official_trial, official_test_client_hosts)
+    access = OfficialTrialAccess.load(official_trial, official_test_client_hosts, pairing_enabled=pairing_enabled)
+    pairing_manager: LocalPairingManager | None = None
+    if access.enabled and pairing_enabled:
+        instance_id = f"inst-{secrets.token_hex(12)}"
+        pairing_manager = LocalPairingManager(
+            instance_id=instance_id,
+            owner=access.owner,
+            allowed_origins=access.allowed_origins,
+            allowed_hosts=access.allowed_hosts,
+            test_client_hosts=official_test_client_hosts,
+        )
     authorization_revoked = False
     # Stable project batch path is owned by TrialBudgetManager; never reset on app startup.
     budget_manager = trial_budget_manager or (TrialBudgetManager() if access.enabled else None)
@@ -129,6 +150,7 @@ def create_app(
     app.state.workers = workers
     app.state.secret_store = secret_store
     app.state.budget_manager = budget_manager
+    app.state.local_pairing = pairing_manager
 
     def _new_rid() -> str:
         return f"req-{secrets.token_hex(8)}"
@@ -354,9 +376,19 @@ def create_app(
             raise HTTPException(403, "unapproved or missing Origin")
         if request.headers.get("host") not in access.allowed_hosts:
             raise HTTPException(403, "unapproved or missing Host")
-        expected = "Bearer " + access.access_token
-        if authorization_revoked or not secrets.compare_digest(request.headers.get("authorization", "").encode(), expected.encode()):
-            raise HTTPException(401, "local trial authorization required")
+        if pairing_enabled:
+            auth_header = request.headers.get("authorization", "")
+            if not auth_header.startswith("Bearer "):
+                raise HTTPException(401, "local trial authorization required")
+            token = auth_header[7:].strip()
+            origin = request.headers.get("origin", "")
+            host = request.headers.get("host", "")
+            if not (pairing_manager and pairing_manager.validate_bearer(token, origin, host, peer)):
+                raise HTTPException(401, "local trial authorization required")
+        else:
+            expected = "Bearer " + access.access_token
+            if authorization_revoked or not secrets.compare_digest(request.headers.get("authorization", "").encode(), expected.encode()):
+                raise HTTPException(401, "local trial authorization required")
 
     def _assert_owner(request: Request, body: dict | None = None) -> None:
         body = body or {}
@@ -421,6 +453,8 @@ def create_app(
         raw = await request.body()
         body = json.loads(raw) if raw else {}
         _assert_owner(request, body)
+        if pairing_enabled and pairing_manager:
+            pairing_manager.revoke_all()
         secret_store.clear_key(access.owner)
         return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
 
@@ -430,9 +464,150 @@ def create_app(
         _assert_official_access(request)
         raw = await request.body()
         _assert_owner(request, json.loads(raw) if raw else {})
-        authorization_revoked = True
+        if pairing_enabled:
+            if pairing_manager:
+                pairing_manager.revoke_all()
+        else:
+            authorization_revoked = True
         secret_store.clear_key(access.owner)
         return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
+
+    @app.post("/agent/v1/pairing/start")
+    async def pairing_start(request: Request) -> JSONResponse:
+        if not (access.enabled and pairing_enabled and pairing_manager):
+            raise HTTPException(404, "pairing is not enabled")
+        peer = request.client.host if request.client else ""
+        if not is_loopback_host(peer) and peer not in official_test_client_hosts:
+            raise HTTPException(403, "loopback client required")
+        origin = request.headers.get("origin", "")
+        if origin not in access.allowed_origins:
+            raise HTTPException(403, "unapproved or missing Origin")
+        host = request.headers.get("host", "")
+        if host not in access.allowed_hosts:
+            raise HTTPException(403, "unapproved or missing Host")
+
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(400, "invalid JSON payload")
+
+        if not isinstance(body, dict):
+            raise HTTPException(400, "payload must be a JSON object")
+
+        if set(body.keys()) - {"publicKey", "nonce"}:
+            raise HTTPException(400, "unknown fields in pairing start request")
+        if "publicKey" not in body or "nonce" not in body:
+            raise HTTPException(400, "missing publicKey or nonce")
+
+        try:
+            res = pairing_manager.start_pairing(
+                client_public_key_b64=body["publicKey"],
+                nonce_b64=body["nonce"],
+                origin=origin,
+                host=host,
+                peer=peer,
+            )
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except PairingConflict as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=409, headers={"Cache-Control": "no-store"})
+        except PairingRateLimited as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=429, headers={"Cache-Control": "no-store"})
+        except PairingForbidden as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=403, headers={"Cache-Control": "no-store"})
+        except PairingInvalidRequest as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=400, headers={"Cache-Control": "no-store"})
+
+    @app.post("/agent/v1/pairing/poll")
+    async def pairing_poll(request: Request) -> JSONResponse:
+        if not (access.enabled and pairing_enabled and pairing_manager):
+            raise HTTPException(404, "pairing is not enabled")
+        peer = request.client.host if request.client else ""
+        if not is_loopback_host(peer) and peer not in official_test_client_hosts:
+            raise HTTPException(403, "loopback client required")
+        origin = request.headers.get("origin", "")
+        if origin not in access.allowed_origins:
+            raise HTTPException(403, "unapproved or missing Origin")
+        host = request.headers.get("host", "")
+        if host not in access.allowed_hosts:
+            raise HTTPException(403, "unapproved or missing Host")
+
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(400, "invalid JSON payload")
+
+        if not isinstance(body, dict):
+            raise HTTPException(400, "payload must be a JSON object")
+
+        if set(body.keys()) - {"pairId", "counter", "proof"}:
+            raise HTTPException(400, "unknown fields in pairing poll request")
+        if not all(k in body for k in ("pairId", "counter", "proof")):
+            raise HTTPException(400, "missing required fields")
+
+        try:
+            res = pairing_manager.poll_pairing(
+                pair_id=body["pairId"],
+                counter=body["counter"],
+                proof=body["proof"],
+                origin=origin,
+                host=host,
+                peer=peer,
+            )
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except PairingNotFound as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=404, headers={"Cache-Control": "no-store"})
+        except PairingExpired as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=410, headers={"Cache-Control": "no-store"})
+        except (PairingRejected, PairingForbidden) as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=403, headers={"Cache-Control": "no-store"})
+        except PairingRateLimited as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=429, headers={"Cache-Control": "no-store"})
+        except PairingInvalidRequest as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=400, headers={"Cache-Control": "no-store"})
+
+    @app.post("/agent/v1/pairing/cancel")
+    async def pairing_cancel(request: Request) -> JSONResponse:
+        if not (access.enabled and pairing_enabled and pairing_manager):
+            raise HTTPException(404, "pairing is not enabled")
+        peer = request.client.host if request.client else ""
+        if not is_loopback_host(peer) and peer not in official_test_client_hosts:
+            raise HTTPException(403, "loopback client required")
+        origin = request.headers.get("origin", "")
+        if origin not in access.allowed_origins:
+            raise HTTPException(403, "unapproved or missing Origin")
+        host = request.headers.get("host", "")
+        if host not in access.allowed_hosts:
+            raise HTTPException(403, "unapproved or missing Host")
+
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(400, "invalid JSON payload")
+
+        if not isinstance(body, dict):
+            raise HTTPException(400, "payload must be a JSON object")
+
+        if set(body.keys()) - {"pairId", "counter", "proof"}:
+            raise HTTPException(400, "unknown fields in pairing cancel request")
+        if not all(k in body for k in ("pairId", "counter", "proof")):
+            raise HTTPException(400, "missing required fields")
+
+        try:
+            res = pairing_manager.cancel_pairing(
+                pair_id=body["pairId"],
+                counter=body["counter"],
+                proof=body["proof"],
+                origin=origin,
+                host=host,
+                peer=peer,
+            )
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except PairingNotFound as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=404, headers={"Cache-Control": "no-store"})
+        except (PairingRejected, PairingForbidden) as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=403, headers={"Cache-Control": "no-store"})
+        except PairingInvalidRequest as exc:
+            return JSONResponse({"error": {"code": exc.code, "message": str(exc)}}, status_code=400, headers={"Cache-Control": "no-store"})
 
     @app.get("/agent/v1/health")
     async def health() -> dict:
@@ -712,8 +887,11 @@ def create_app(
             for _ in range(1800):  # ~3 分钟 SSE 存活窗口
                 await asyncio.sleep(0.1)
                 rec = manager.get(sid)
-                if rec and rec.extra.get("mode") == "deepseek-official" and (authorization_revoked or not secret_store.get_key(access.owner)):
-                    return
+                if rec and rec.extra.get("mode") == "deepseek-official":
+                    if not secret_store.get_key(access.owner):
+                        return
+                    if not pairing_enabled and authorization_revoked:
+                        return
                 try:
                     tail = manager.read_events(sid, subscribe_from=last_seq + 1)
                 except (SequenceExpired, NotFound):
@@ -741,6 +919,8 @@ def create_app(
         sweep_task = getattr(app.state, "sweep_task", None)
         if sweep_task is not None:
             sweep_task.cancel()
+        if pairing_manager is not None:
+            pairing_manager.close()
         with workers_lock:
             alive = list(workers.values())
             workers.clear()

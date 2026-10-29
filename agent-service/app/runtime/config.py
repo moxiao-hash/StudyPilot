@@ -45,9 +45,15 @@ class OfficialTrialAccess:
     access_token: str = ""
     allowed_origins: tuple[str, ...] = ()
     allowed_hosts: tuple[str, ...] = ()
+    pairing_enabled: bool = False
 
     @classmethod
-    def load(cls, supplied: dict | None, test_client_hosts: tuple[str, ...] = ()) -> OfficialTrialAccess:
+    def load(
+        cls,
+        supplied: dict | None,
+        test_client_hosts: tuple[str, ...] = (),
+        pairing_enabled: bool = False,
+    ) -> OfficialTrialAccess:
         if supplied is None:
             prefix = "STUDYPILOT_OFFICIAL_TRIAL_"
             supplied = {"enabled": os.environ.get(prefix + "ENABLED") == "1"}
@@ -60,12 +66,20 @@ class OfficialTrialAccess:
                 )
         if supplied.get("enabled") is not True:
             return cls()
+        is_paired = pairing_enabled or bool(supplied.get("pairing_enabled"))
         owner = supplied.get("owner", "")
         token = supplied.get("access_token", "")
         origins = tuple(supplied.get("allowed_origins", ()))
         hosts = tuple(supplied.get("allowed_hosts", ()))
-        if not isinstance(owner, str) or not owner.strip() or not isinstance(token, str) or len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
-            raise ValueError("official trial requires a fixed owner and a separate control token of at least 32 ASCII characters")
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("official trial requires a fixed owner")
+        if not is_paired:
+            if not isinstance(token, str) or len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
+                raise ValueError("official trial requires a fixed owner and a separate control token of at least 32 ASCII characters")
+        else:
+            if token and (not isinstance(token, str) or not token.isascii()):
+                raise ValueError("invalid control token format")
+            token = token or ""
         if not origins or not hosts:
             raise ValueError("official trial requires exact allowed origins and hosts")
         for value, origin in [(v, True) for v in origins] + [(v, False) for v in hosts]:
@@ -79,7 +93,7 @@ class OfficialTrialAccess:
                     raise ValueError()
             except (ValueError, TypeError):
                 raise ValueError("official trial origins/hosts must be exact loopback authorities with valid ports") from None
-        return cls(True, owner, token, origins, hosts)
+        return cls(True, owner, token, origins, hosts, is_paired)
 
 
 @dataclass(frozen=True)

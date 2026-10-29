@@ -453,13 +453,14 @@ class ControlWorker:
 
     def shutdown(self, grace_seconds: float = 5.0) -> None:
         """优雅关闭：发送 shutdown op，超时则 SIGKILL。"""
-        if self._proc is None or self._proc.poll() is not None:
+        if self._proc is None or (hasattr(self._proc, "poll") and self._proc.poll() is not None):
             return
         try:
             self.call("shutdown", {}, timeout_seconds=grace_seconds)
         except UpstreamFailed:
             pass
         try:
-            self._proc.wait(timeout=grace_seconds)
+            if hasattr(self._proc, "wait"):
+                self._proc.wait(timeout=grace_seconds)
         except subprocess.TimeoutExpired:
             self.kill()

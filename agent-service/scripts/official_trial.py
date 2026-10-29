@@ -8,7 +8,8 @@ No endpoint, model, pin, secret, budget-location, or test-mode CLI overrides exi
 from __future__ import annotations
 
 import argparse
-import getpass
+import threading
+from types import SimpleNamespace
 import ipaddress
 import json
 import os
@@ -170,6 +171,72 @@ def inspect_assembly(config):
             "baseUrl": "https://api.deepseek.com", "protocol": "chat-completions", "profile": BUNDLES}
 
 
+def print_pairing_notice(notice: dict, output_stream=sys.stdout) -> None:
+    compare_code = notice.get("compareCode", "")
+    origin = notice.get("origin", "")
+    host = notice.get("host", "")
+    owner = notice.get("owner", "")
+    expires_at = notice.get("expiresAt", "")
+    output_stream.write(
+        f"\n[StudyPilot Local Pairing Request]\n"
+        f"  Origin:       {origin}\n"
+        f"  Host:         {host}\n"
+        f"  Owner:        {owner}\n"
+        f"  Compare Code: {compare_code}\n"
+        f"  Expires At:   {expires_at}\n"
+        f"To approve, enter: approve {compare_code}\n"
+        f"To reject, enter:  reject {compare_code}\n\n"
+    )
+    output_stream.flush()
+
+
+def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.stdout) -> None:
+    output_stream.write("Pairing console active. Type 'approve <compareCode>', 'reject <compareCode>', or 'quit'.\n")
+    output_stream.flush()
+    while not getattr(server, "should_exit", False):
+        try:
+            line = input_stream.readline()
+        except (IOError, ValueError):
+            break
+        if not line:  # EOF
+            if hasattr(manager, "revoke_all"):
+                manager.revoke_all()
+            if hasattr(server, "should_exit"):
+                server.should_exit = True
+            break
+        parts = line.strip().split()
+        if not parts:
+            continue
+        cmd = parts[0].lower()
+        if cmd == "approve" and len(parts) >= 2:
+            code = parts[1].strip()
+            ok = manager.approve(code) if hasattr(manager, "approve") else False
+            if ok:
+                output_stream.write(f"Pairing approved for code: {code}\n")
+            else:
+                output_stream.write(f"Pairing approval failed or code expired: {code}\n")
+            output_stream.flush()
+        elif cmd == "reject" and len(parts) >= 2:
+            code = parts[1].strip()
+            ok = manager.reject(code) if hasattr(manager, "reject") else False
+            if ok:
+                output_stream.write(f"Pairing rejected for code: {code}\n")
+            else:
+                output_stream.write(f"Pairing rejection failed: {code}\n")
+            output_stream.flush()
+        elif cmd in ("quit", "exit"):
+            if hasattr(manager, "revoke_all"):
+                manager.revoke_all()
+            if hasattr(server, "should_exit"):
+                server.should_exit = True
+            output_stream.write("Pairing console exited.\n")
+            output_stream.flush()
+            break
+        else:
+            output_stream.write("Commands: approve <compareCode> | reject <compareCode> | quit\n")
+            output_stream.flush()
+
+
 def main(argv=None):
     strip_environment()
     config = parse_args(argv)
@@ -194,28 +261,35 @@ def main(argv=None):
         if config["preflight"]:
             print(json.dumps(report, indent=2))
             return 0
-        stage = "local control token (32+ non-whitespace ASCII characters required)"
-        # Refuse getpass' echoed-input fallback when no controlling terminal exists.
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", getpass.GetPassWarning)
-            token = getpass.getpass("Local control token (not the provider key; enter same token in UI): ")
-        if len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
-            raise ValueError("invalid local control token")
         stage = "application assembly"
         app = create_app(
             state_dir=Path(config["state_dir"]),
             integration={"runtime_root": config["runtime_root"], "harness_root": config["harness_root"],
                          "plugin_worktree": config["plugin_worktree"], "mock_requests": ""},
-            official_trial={"enabled": True, "owner": config["owner"], "access_token": token,
+            official_trial={"enabled": True, "owner": config["owner"],
                             "allowed_origins": tuple(config["origin"]), "allowed_hosts": tuple(config["host"])},
             trial_budget_manager=budget,
             official_only=True,
+            pairing_enabled=True,
         )
-        del token
-        print("Official trial configured; waiting for provider key entered locally in UI. No real request verified.")
+        print("Official trial configured in local pairing mode; waiting for browser connection. No real request verified.")
+        app_state = getattr(app, "state", None)
+        pairing_manager = getattr(app_state, "local_pairing", None) if app_state else None
+        if pairing_manager and hasattr(pairing_manager, "set_notice_callback"):
+            pairing_manager.set_notice_callback(lambda n: print_pairing_notice(n, sys.stdout))
+
+        server_state = SimpleNamespace(should_exit=False)
+        console_thread = threading.Thread(
+            target=pairing_console,
+            args=(pairing_manager, server_state, sys.stdin, sys.stdout),
+            daemon=True,
+        )
+        console_thread.start()
+
         stage = "local listener"
         run(app, host=config["bind"], port=config["port"], reload=False, workers=1,
             access_log=False, log_config=None, log_level="warning", proxy_headers=False, server_header=False)
+        server_state.should_exit = True
         return 0
     except (Exception, KeyboardInterrupt):
         print(f"Official trial refused during {stage}.", file=sys.stderr)
