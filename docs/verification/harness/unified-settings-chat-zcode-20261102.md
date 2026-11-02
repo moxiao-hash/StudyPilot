@@ -81,6 +81,11 @@
   - 对话区错误区分未发送（连接问题）与已发送（回复失败），且不泄露任何秘密；
   - 统一设置页包含三类 tabs，各分区作用域明确。
 
+### 2.5 冻结基线测试保持一致（H01/H02 路由指纹零改动）
+- **基线测试状态**：`web/tests/harness-baseline/frontend-baseline.spec.ts` 与 `web/tests/harness-capabilities/capability-consumer.spec.ts` 与基线 `662d3e0` **逐字节完全一致（git diff 输出 0 行）**；
+- **具名路由契约严格保持**：`web/src/app/router.ts` 保留了具名路由 `name: 'settings-ai'` 并执行到 `{ name: 'settings', query: { section: 'ai' } }` 的重定向，使前端路由表严格保持 **31 个具名路由（28 个受保护路由，3 个公开路由）**，未对任何既有 H01/H02 契约断言做数字削减；
+- **执行结果**：运行两份基线测试，90 项全部通过（`75 passed` + `15 passed`）。
+
 ### 3. 前端全量回归与类型检查
 - **执行命令**：`npm --prefix web test`
 - **结果**：`52 test files passed, 528 passed in 5.76s`
