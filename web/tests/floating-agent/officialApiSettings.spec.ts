@@ -115,8 +115,9 @@ describe('OfficialApiSettings Component', () => {
     window.dispatchEvent(new Event('focus'))
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
+    // 离开设置仅移除监听，不强行清空既有核验与凭据（保持聊天与设置状态一致）
     expect(client.getKeyStatus).toHaveBeenCalledTimes(calls)
-    expect(useFloatingAgentStore().trialConnectionVerifiedAt).toBeNull()
+    expect(useFloatingAgentStore().trialConnectionVerifiedAt).not.toBeNull()
   })
 
   it('invalidates successful verification on settings operation errors', async () => {

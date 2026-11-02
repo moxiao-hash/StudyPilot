@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <div class="page-header">
+    <div v-if="!embedded" class="page-header">
       <div>
         <h1 class="page-title">AI 设置</h1>
         <p class="page-subtitle">模型与搜索服务的 Key 管理；服务端只返回配置状态和脱敏尾号</p>
@@ -116,7 +116,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { agentGateway } from '@/services/planned'
 import { describeError } from '@/services/http'
 import { useToastStore } from '@/stores/toast'
@@ -126,6 +126,8 @@ import LoadingBlock from '@/components/LoadingBlock.vue'
 import MockBanner from '@/components/MockBanner.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const embedded = computed(() => props.embedded)
 const toast = useToastStore()
 const settings = ref<AiSettings | null>(null)
 const loading = ref(true)

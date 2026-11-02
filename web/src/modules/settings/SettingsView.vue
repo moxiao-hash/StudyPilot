@@ -1,17 +1,17 @@
 <template>
   <div class="page">
-    <div class="page-header">
+    <div v-if="!embedded" class="page-header">
       <div>
         <h1 class="page-title">学习设置</h1>
         <p class="page-subtitle">每日学习上限、周末偏好与每周可用时间</p>
       </div>
-      <RouterLink to="/settings/ai" class="btn btn-secondary">AI 设置（Key 管理）</RouterLink>
+      <RouterLink :to="{ name: 'settings', query: { section: 'ai' } }" class="btn btn-secondary">AI 与连接设置</RouterLink>
     </div>
 
     <LoadingBlock v-if="loading" />
     <ErrorState v-else-if="error" :message="error" @retry="load" />
 
-    <form v-else-if="settings" class="card" @submit.prevent="onSave">
+    <form v-else-if="settings && embedded !== 'automation'" class="card" @submit.prevent="onSave">
       <div class="grid cols-2">
         <div class="form-field">
           <label class="form-label">时区（IANA 名称）</label>
@@ -76,7 +76,7 @@
       </div>
     </form>
 
-    <section class="card automation-card">
+    <section v-if="embedded !== 'learning'" class="card automation-card">
       <div class="row automation-heading">
         <div>
           <h2 class="section-title automation-title">主动 Agent</h2>
@@ -140,7 +140,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { AxiosError } from 'axios'
 import { settingsApi } from '@/services/current/dashboard'
 import { assistantApi } from '@/services/current/assistant'
@@ -156,6 +156,8 @@ import type {
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 
+const props = withDefaults(defineProps<{ embedded?: string }>(), { embedded: '' })
+const embedded = computed(() => props.embedded)
 const toast = useToastStore()
 const settings = ref<UserSettings | null>(null)
 const loading = ref(true)

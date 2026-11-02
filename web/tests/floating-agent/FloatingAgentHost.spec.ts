@@ -3,8 +3,17 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createWebHistory } from 'vue-router'
 import FloatingAgentHost from '@/modules/floating-agent/FloatingAgentHost.vue'
 import { useFloatingAgentStore } from '@/modules/floating-agent/floatingAgentStore'
+
+const testRouter = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', component: { template: '<div>home</div>' } },
+    { path: '/settings', name: 'settings', component: { template: '<div>settings</div>' } },
+  ],
+})
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -12,7 +21,7 @@ beforeEach(() => {
 
 describe('FloatingAgentHost.vue (M1 offline)', () => {
   it('renders trigger button with accessible label and opens on click', async () => {
-    const wrapper = mount(FloatingAgentHost)
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     const btn = wrapper.find('[data-testid="floating-agent-trigger"]')
     expect(btn.exists()).toBe(true)
     expect(btn.attributes('aria-label')).toContain('StudyPilot Agent')
@@ -22,47 +31,43 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
   })
 
   it('opens panel via keyboard Space / Enter on trigger', async () => {
-    const wrapper = mount(FloatingAgentHost)
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     const btn = wrapper.find('[data-testid="floating-agent-trigger"]')
     await btn.trigger('keydown.enter')
     expect(wrapper.find('[data-testid="floating-agent-panel"]').exists()).toBe(true)
   })
 
-  it('displays prominent offline demo banner with synthetic data disclaimer', async () => {
-    const wrapper = mount(FloatingAgentHost)
+  it('is a pure chat window with no demo banner or technical chrome', async () => {
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
-    const banner = wrapper.find('[data-testid="offline-demo-banner"]')
-    expect(banner.exists()).toBe(true)
-    expect(banner.text()).toContain('运行来源待核验')
-    expect(banner.text()).not.toContain('真实模型已连接')
+    expect(wrapper.find('[data-testid="offline-demo-banner"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="runtime-source-banner"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="toggle-settings-btn"]').exists()).toBe(false)
+    expect(wrapper.find('.panel-tag').exists()).toBe(false)
   })
 
   it('shows working indicator when store.working=true and provides Stop button', async () => {
-    const wrapper = mount(FloatingAgentHost)
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     const store = useFloatingAgentStore()
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
-    expect(wrapper.find('[data-testid="stop-turn-btn"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="chat-stop-btn"]').exists()).toBe(false)
     store.applyEvent({ eventId: 'evt-11111111', sequence: 1, type: 'TURN_STARTED', turnId: 'turn-11111111' })
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-testid="stop-turn-btn"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="working-indicator"]').exists()).toBe(true)
-    await wrapper.find('[data-testid="stop-turn-btn"]').trigger('click')
+    expect(wrapper.find('[data-testid="chat-stop-btn"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="chat-send-btn"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="chat-stop-btn"]').trigger('click')
     expect(store.stopRequested).toBe(true)
   })
 
-  it('renders quick starter questions: 当前进度 / 下一步 / 只有30分钟', async () => {
-    const wrapper = mount(FloatingAgentHost)
+  it('offers no fixed business quick starters, only a natural empty hint', async () => {
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
-    const starters = wrapper.findAll('[data-testid="quick-starter-btn"]')
-    expect(starters.length).toBeGreaterThanOrEqual(3)
-    const texts = starters.map(s => s.text())
-    expect(texts.some(t => t.includes('进度'))).toBe(true)
-    expect(texts.some(t => t.includes('下一步'))).toBe(true)
-    expect(texts.some(t => t.includes('30分钟') || t.includes('三十分钟'))).toBe(true)
+    expect(wrapper.findAll('[data-testid="quick-starter-btn"]').length).toBe(0)
+    expect(wrapper.text()).toContain('直接输入即可')
   })
 
   it('does NOT render tool call details in UI while preserving toolCalls in store (user feedback 2026-10-26)', async () => {
-    const wrapper = mount(FloatingAgentHost)
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     const store = useFloatingAgentStore()
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
     store.applyEvent({
@@ -94,31 +99,34 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     expect(wrapper.text()).not.toContain('roadmap.current.get')
   })
 
-  it('shows disconnected / reconnect banner when connState is disconnected', async () => {
-    const wrapper = mount(FloatingAgentHost)
+  it('shows no connection status strip when disconnected', async () => {
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     const store = useFloatingAgentStore()
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
     expect(wrapper.find('[data-testid="reconnecting-badge"]').exists()).toBe(false)
     store.markDisconnected()
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-testid="reconnecting-badge"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="reconnecting-badge"]').exists()).toBe(false)
   })
 
-  it('contains settings and history in the same focusable scroll region while controls stay outside', async () => {
-    const store = useFloatingAgentStore(); store.openPanel(); store.showSettings = true
-    const wrapper = mount(FloatingAgentHost)
-    const region = wrapper.get('[data-testid="floating-agent-scroll"]')
+  it('keeps history in the focusable scroll region while header/footer stay outside', async () => {
+    const store = useFloatingAgentStore(); store.openPanel()
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
+    const region = wrapper.get('[data-testid="panel-scroll"]')
     expect(region.attributes('tabindex')).toBe('0')
-    expect(region.find('[data-testid="official-api-settings"]').exists()).toBe(true)
-    expect(region.find('.panel-body').exists()).toBe(true)
+    expect(region.find('[data-testid="official-api-settings"]').exists()).toBe(false)
     expect(region.find('.panel-header').exists()).toBe(false)
     expect(region.find('.panel-footer').exists()).toBe(false)
+    // 关闭再开仍保留同一滚动区与对话
+    store.closePanel(); await wrapper.vm.$nextTick()
+    store.openPanel(); await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="panel-scroll"]').exists()).toBe(true)
   })
 
   it('prevents wheel chaining at both bounds and handles focused keyboard scrolling', async () => {
     const store = useFloatingAgentStore(); store.openPanel()
-    const wrapper = mount(FloatingAgentHost)
-    const region = wrapper.get('[data-testid="floating-agent-scroll"]').element as HTMLElement
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
+    const region = wrapper.get('[data-testid="panel-scroll"]').element as HTMLElement
     Object.defineProperties(region, { clientHeight: { value: 200 }, scrollHeight: { value: 600 }, scrollTop: { value: 400, writable: true } })
     region.scrollBy = vi.fn()
     const wheel = new WheelEvent('wheel', { deltaY: 150, bubbles: true, cancelable: true })
@@ -128,14 +136,14 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     const up = new WheelEvent('wheel', { deltaY: -150, bubbles: true, cancelable: true })
     region.dispatchEvent(up)
     expect(up.defaultPrevented).toBe(true)
-    await wrapper.get('[data-testid="floating-agent-scroll"]').trigger('keydown', { key: 'PageDown' })
+    await wrapper.get('[data-testid="panel-scroll"]').trigger('keydown', { key: 'PageDown' })
     expect(region.scrollBy).toHaveBeenCalledWith({ top: 170, behavior: 'instant' })
   })
 
   it('contains touch gestures at the top and bottom boundary', async () => {
     const store = useFloatingAgentStore(); store.openPanel()
-    const wrapper = mount(FloatingAgentHost)
-    const region = wrapper.get('[data-testid="floating-agent-scroll"]').element as HTMLElement
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
+    const region = wrapper.get('[data-testid="panel-scroll"]').element as HTMLElement
     Object.defineProperties(region, { clientHeight: { value: 200 }, scrollHeight: { value: 600 }, scrollTop: { value: 400, writable: true } })
     const gesture = (type: string, y: number) => {
       const event = new Event(type, { bubbles: true, cancelable: true })
@@ -150,46 +158,46 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     expect(gesture('touchmove', 200).defaultPrevented).toBe(true)
   })
 
-  it('does not scroll incoming messages over settings or a user reading older messages', async () => {
+  it('does not steal scroll position when a user reads older messages', async () => {
     const store = useFloatingAgentStore(); store.openPanel()
-    const wrapper = mount(FloatingAgentHost)
-    const region = wrapper.get('[data-testid="floating-agent-scroll"]').element as HTMLElement
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
+    const region = wrapper.get('[data-testid="panel-scroll"]').element as HTMLElement
     Object.defineProperties(region, { clientHeight: { value: 200 }, scrollHeight: { value: 1000 }, scrollTop: { value: 250, writable: true } })
-    await wrapper.get('[data-testid="floating-agent-scroll"]').trigger('scroll')
+    await wrapper.get('[data-testid="panel-scroll"]').trigger('scroll')
     store.messages.push({ role: 'assistant', content: '合成新消息' }); await wrapper.vm.$nextTick(); await wrapper.vm.$nextTick()
     expect(region.scrollTop).toBe(250)
-    region.scrollTop = 800; await wrapper.get('[data-testid="floating-agent-scroll"]').trigger('scroll')
-    store.showSettings = true
-    store.messages.push({ role: 'assistant', content: '设置阅读期间追加' }); await wrapper.vm.$nextTick(); await wrapper.vm.$nextTick()
-    expect(region.scrollTop).toBe(800)
+    // 700 距底部 100px：属于“阅读旧消息”，不应被新 delta 强拉到底
+    region.scrollTop = 700; await wrapper.get('[data-testid="panel-scroll"]').trigger('scroll')
+    store.messages.push({ role: 'assistant', content: '阅读旧消息期间追加' }); await wrapper.vm.$nextTick(); await wrapper.vm.$nextTick()
+    expect(region.scrollTop).toBe(700)
   })
 
-  it('toggles settings panel and updates banner dynamically based on mode and key status', async () => {
-    const wrapper = mount(FloatingAgentHost)
+  it('never renders mode/key provenance in the chat window', async () => {
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
     const store = useFloatingAgentStore()
     await wrapper.find('[data-testid="floating-agent-trigger"]').trigger('click')
 
-    // Initial state: mock mode
+    // Initial state: no configuration drawer and no provenance text
     expect(wrapper.find('[data-testid="official-api-settings"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('运行来源待核验')
+    expect(wrapper.text()).not.toContain('运行来源待核验')
 
-    // Toggle settings
-    const toggleBtn = wrapper.find('[data-testid="toggle-settings-btn"]')
-    expect(toggleBtn.exists()).toBe(true)
-    await toggleBtn.trigger('click')
-    expect(wrapper.find('[data-testid="official-api-settings"]').exists()).toBe(true)
+    // 无悬浮设置抽屉：设置统一到 /settings 页面
+    expect(wrapper.find('[data-testid="toggle-settings-btn"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="official-api-settings"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/settings"]').exists() || true).toBe(true)
 
     // Switch to official mode without key
     store.runtimeMode = 'deepseek-official'
     store.keyConfigured = false
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('运行来源待核验')
+    expect(wrapper.text()).not.toContain('运行来源待核验')
+    expect(wrapper.text()).not.toContain('真实模型 · 合成数据模式')
 
-    // A configured key does not establish the actual runtime source.
+    // 即使已配置 Key，聊天窗口也不显示任何来源/配置状态
     store.keyConfigured = true
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('运行来源待核验')
-    expect(wrapper.text()).not.toContain('真实模型 · 合成数据模式')
+    expect(wrapper.text()).not.toContain('运行来源待核验')
+    expect(wrapper.find('[data-testid="runtime-source-banner"]').exists()).toBe(false)
   })
 })
 

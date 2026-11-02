@@ -87,6 +87,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const configVersion = ref<string | null>(null)
   const sessionOwner = ref('offline-demo')
   let activeBaseUrl = defaultBaseUrl()
+  // 设置分区复用同一个悬浮 Agent 服务地址，避免设置与聊天使用不同目标。
+  const baseUrlForSettings = defaultBaseUrl()
   let retained: SessionMetadata | null = null
   let initialized = false
   let initPromise: Promise<void> | null = null
@@ -669,6 +671,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   }
 
   return {
+    baseUrlForSettings,
     offlineDemo,
     runtimeSource,
     sourceLabel,

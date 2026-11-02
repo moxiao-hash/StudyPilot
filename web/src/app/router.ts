@@ -173,14 +173,14 @@ const router = createRouter({
         {
           path: 'settings',
           name: 'settings',
-          component: () => import('@/modules/settings/SettingsView.vue'),
-          meta: { title: '学习设置' },
+          component: () => import('@/modules/settings/UnifiedSettingsView.vue'),
+          meta: { title: '设置' },
         },
         {
+          // 兼容旧入口：保留具名路由，但重定向到统一 /settings 的 AI 分区
           path: 'settings/ai',
           name: 'settings-ai',
-          component: () => import('@/modules/settings/AiSettingsView.vue'),
-          meta: { title: 'AI 设置' },
+          redirect: { name: 'settings', query: { section: 'ai' } },
         },
         {
           path: 'workspaces',

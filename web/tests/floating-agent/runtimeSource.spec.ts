@@ -17,12 +17,14 @@ describe('runtime provenance UI boundary', () => {
     store.runtimeSource = source('offline-mock', 'mock') as client.RuntimeSource
     expect(store.sourceLabel).toBe('离线演示 · 合成数据')
   })
-  it('mode, configured key and old metadata cannot claim official request confirmation', async () => {
+  it('chat window shows no provenance claim at all; provenance lives in settings only', async () => {
     const store = useFloatingAgentStore()
     store.openPanel(); store.runtimeMode = 'deepseek-official'; store.keyConfigured = true
     const wrapper = mount(FloatingAgentHost)
-    expect(wrapper.text()).not.toContain('真实模型 · 合成数据模式')
-    expect(wrapper.text()).toContain('运行来源待核验')
+    expect(wrapper.text()).not.toContain('运行来源待核验')
+    expect(wrapper.find('[data-testid="runtime-source-banner"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="runtime-source-settings"]').exists()).toBe(false)
+    expect(wrapper.find('.panel-tag').exists()).toBe(false)
   })
 
   it.each([
@@ -36,14 +38,14 @@ describe('runtime provenance UI boundary', () => {
     store.openPanel(); store.runtimeMode = 'deepseek-official'; store.keyConfigured = true
     store.sessionId = 'session-source-01'; store.configVersion = 'config-source-01'
     store.runtimeSource = source(transport, status) as client.RuntimeSource
-    const wrapper = mount(FloatingAgentHost)
     const settings = mount(OfficialApiSettings)
-    expect(wrapper.find('.panel-tag').text()).toBe(label)
-    expect(wrapper.find('[data-testid="runtime-source-banner"]').text()).toContain(label)
     expect(settings.find('[data-testid="runtime-source-settings"]').text()).toContain(label)
+    // 纯聊天壳不再承担来源展示
+    const wrapper = mount(FloatingAgentHost)
+    expect(wrapper.find('[data-testid="runtime-source-banner"]').exists()).toBe(false)
     if (transport === 'fake-wire') {
-      expect(wrapper.text()).toContain('不代表真实模型能力')
-      expect(wrapper.text()).not.toContain('官方请求已确认')
+      expect(settings.text()).toContain('不代表真实模型能力')
+      expect(settings.text()).not.toContain('官方请求已确认')
     }
   })
 

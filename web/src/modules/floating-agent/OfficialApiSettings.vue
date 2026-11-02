@@ -1,6 +1,6 @@
 <template>
   <div class="official-settings-panel" data-testid="official-api-settings">
-    <div class="settings-header">
+    <div v-if="!props.embedded" class="settings-header">
       <h3 class="settings-title">⚙️ 开发试用模式设置</h3>
       <button
         class="icon-btn"
@@ -111,7 +111,7 @@
       </p>
     </div>
 
-    <div class="settings-section" data-testid="runtime-source-settings" role="status">
+    <div v-if="!props.embedded" class="settings-section" data-testid="runtime-source-settings" role="status">
       <strong>{{ store.sourceLabel }}</strong>
       <p>{{ store.sourceDescription }}</p>
     </div>
@@ -153,8 +153,37 @@
 
     <!-- 官方模式配置细节 -->
     <div v-if="store.runtimeMode === 'deepseek-official'" class="settings-section official-details">
-      <!-- 预算与消耗 -->
-      <div class="budget-card">
+      <!-- 预算与消耗：嵌入模式默认折叠收起，不抢占主表单；非嵌入保留展示 -->
+      <details v-if="props.embedded" class="embedded-diagnostics" data-testid="embedded-diagnostics-details">
+        <summary class="embedded-diagnostics-summary">高级诊断与预算详情（原子持久账本）</summary>
+        <div class="budget-card" style="margin-top: 8px;">
+          <div class="budget-title">📊 首次联调预算控制 (原子持久账本)</div>
+          <div class="budget-grid">
+            <div class="budget-item">
+              <span class="b-label">总上限</span>
+              <span class="b-value">¥{{ (store.budgetInfo?.totalBudgetCny ?? 5).toFixed(2) }}</span>
+            </div>
+            <div class="budget-item">
+              <span class="b-label">本地保守计价</span>
+              <span class="b-value spent">¥{{ (store.budgetInfo?.spentCny ?? 0).toFixed(2) }}</span>
+            </div>
+            <div class="budget-item">
+              <span class="b-label">剩余额度</span>
+              <span class="b-value remain">¥{{ (store.budgetInfo?.remainingCny ?? 5).toFixed(2) }}</span>
+            </div>
+            <div class="budget-item">
+              <span class="b-label">调用次数</span>
+              <span class="b-value">{{ store.budgetInfo?.dispatches ?? 0 }} 次</span>
+            </div>
+          </div>
+        </div>
+        <div class="settings-section" data-testid="runtime-source-settings" role="status" style="margin-top: 8px;">
+          <strong>{{ store.sourceLabel }}</strong>
+          <p>{{ store.sourceDescription }}</p>
+        </div>
+      </details>
+
+      <div v-else class="budget-card">
         <div class="budget-title">📊 首次联调预算控制 (原子持久账本)</div>
         <div class="budget-grid">
           <div class="budget-item">
@@ -176,7 +205,7 @@
         </div>
       </div>
 
-      <!-- API Key 录入与状态 -->
+      <!-- API Key 录入与状态：保留在主表单可达 -->
       <div class="key-control-box">
         <label class="section-label">DeepSeek API Key：</label>
 
@@ -235,6 +264,7 @@ import {
   type LocalPairingHandle,
 } from './localPairing'
 
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const store = useFloatingAgentStore()
 const inputToken = ref('')
 const tokenPresent = ref(hasTrialAuthorization(defaultBaseUrl()))
@@ -287,7 +317,7 @@ function onVisibilityChange() {
 }
 
 onMounted(() => {
-  invalidateConnection()
+  // 挂载/切 tab 用既有内存凭据只读核验，不清空核验状态（避免每次进入设置都重配）
   window.addEventListener('focus', recheckConnection)
   window.addEventListener('blur', invalidateConnection)
   window.addEventListener('offline', invalidateConnection)
@@ -299,10 +329,11 @@ onUnmounted(() => {
   disposed = true
   clearTimeout(pollTimer)
   clearTimeout(expiryTimer)
+  // 切 tab / 离开设置不得清除本机配对凭据或聊天：仅停止本面板的轮询与监听。
   if (pairingHandle.value && !pairingHandle.value.isClosed()) {
     void pairingHandle.value.cancel()
   }
-  invalidateConnection()
+  pairingHandle.value = null
   window.removeEventListener('focus', recheckConnection)
   window.removeEventListener('blur', invalidateConnection)
   window.removeEventListener('offline', invalidateConnection)
@@ -856,3 +887,19 @@ async function onClearKey() {
   color: #64748b;
 }
 </style>
+
+.embedded-diagnostics {
+  margin-bottom: 10px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.embedded-diagnostics-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  user-select: none;
+}
