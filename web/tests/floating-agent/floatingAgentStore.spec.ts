@@ -184,5 +184,27 @@ describe('floatingAgentStore (M1 offline)', () => {
       globalThis.fetch = origFetch
     }
   })
+
+  it('sets readable lastError when TURN_FINISHED endReason is FAILED and no response was produced', () => {
+    const store = useFloatingAgentStore()
+    expect(store.lastError).toBeNull()
+
+    // 轮次开始但无文本流直接失败
+    store.applyEvent({
+      eventId: 'evt-failed-1',
+      sequence: 1,
+      type: 'TURN_FINISHED',
+      turnId: 'turn-fail-001',
+      payload: { endReason: 'FAILED' },
+    })
+
+    expect(store.working).toBe(false)
+    expect(store.endReason).toBe('FAILED')
+    expect(store.lastError).toBeTruthy()
+    expect(store.lastError).toContain('模型回复失败')
+    expect(store.lastError).not.toContain('sk-')
+    expect(store.messages).toHaveLength(0)
+  })
 })
+
 

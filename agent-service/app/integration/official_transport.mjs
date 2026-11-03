@@ -3,7 +3,81 @@ import { randomUUID } from 'node:crypto'
 const pending = new Map()
 const MAX_BODY_BYTES = 48_000
 const MAX_RESPONSE_BYTES = 2_000_000
-const tools = new Set(['roadmap.current.get', 'roadmap.node.get', 'learning.tasks.list', 'assessment.mastery.list'])
+// 内部 4 个点号能力 ID 与官方合法名称（^[a-zA-Z0-9_-]+$）的固定/可逆映射，互不相碰。
+const TOOL_INTERN_TO_EXTERN = Object.freeze({
+  'roadmap.current.get': 'roadmap_current_get',
+  'roadmap.node.get': 'roadmap_node_get',
+  'learning.tasks.list': 'learning_tasks_list',
+  'assessment.mastery.list': 'assessment_mastery_list',
+})
+const TOOL_EXTERN_TO_INTERN = Object.freeze(Object.fromEntries(Object.entries(TOOL_INTERN_TO_EXTERN).map(([k, v]) => [v, k])))
+const tools = new Set(Object.keys(TOOL_INTERN_TO_EXTERN))
+
+function internToExtern(name) { return TOOL_INTERN_TO_EXTERN[name] ?? name }
+function externToIntern(name) { return TOOL_EXTERN_TO_INTERN[name] ?? name }
+
+// 出站：内部点号工具名 → 官方合法下划线名（tools 声明与 assistant 工具调用历史）
+function mapOutboundToolNames(body) {
+  if (typeof body !== 'string') return body
+  let parsed
+  try { parsed = JSON.parse(body) } catch { return body }
+  if (!parsed || typeof parsed !== 'object') return body
+  if (Array.isArray(parsed.tools)) {
+    for (const tool of parsed.tools) {
+      if (tool?.function && typeof tool.function.name === 'string') tool.function.name = internToExtern(tool.function.name)
+    }
+  }
+  if (Array.isArray(parsed.messages)) {
+    for (const message of parsed.messages) {
+      if (Array.isArray(message?.tool_calls)) {
+        for (const call of message.tool_calls) {
+          if (call?.function && typeof call.function.name === 'string') call.function.name = internToExtern(call.function.name)
+        }
+      }
+    }
+  }
+  return JSON.stringify(parsed)
+}
+
+// 入站流式：外部下划线工具名 → 内部点号名；名称可能跨 chunk 分片，按 index 累积到完整外部名后还原为单个内部名。
+function createInboundToolNameMapper() {
+  const states = new Map() // index -> { extern: string, done: boolean, injected: boolean }
+  return {
+    // 原地还原事件中的 tool_calls 名称（外部合法名 → 内部点号名）；不改动 usage/finish 等判定字段。
+    remap(event) {
+      const choices = event?.choices
+      if (!Array.isArray(choices)) return event
+      for (const choice of choices) {
+        const calls = choice?.delta?.tool_calls
+        if (!Array.isArray(calls)) continue
+        for (const call of calls) {
+          const idx = call?.index
+          if (typeof idx !== 'number' || !call?.function) continue
+          const state = states.get(idx) ?? { extern: '', done: false, injected: false }
+          const frag = call.function.name
+          const carriesName = typeof frag === 'string'
+          if (carriesName) state.extern += frag
+          const known = TOOL_EXTERN_TO_INTERN[state.extern] ?? (tools.has(state.extern) ? state.extern : undefined)
+          if (known !== undefined) {
+            // 完整外部名已累积（或本来即为内部点号名）：以内部点号名输出
+            call.function.name = known
+            state.done = true
+            state.injected = true
+          } else if (carriesName) {
+            // 仍为分片中间态：抑制未完成的名称，避免在流中泄漏外部名或产生错误内部拼接
+            delete call.function.name
+          } else if (state.done && !state.injected) {
+            // 名称已结束但本帧仅带参数/结束片段：补注入内部名一次
+            call.function.name = TOOL_EXTERN_TO_INTERN[state.extern] ?? state.extern
+            state.injected = true
+          }
+          states.set(idx, state)
+        }
+      }
+      return event
+    },
+  }
+}
 
 export function acceptBudgetResponse(message) {
   if (!['budgetResponse', 'requestResponse'].includes(message.type)) return false
@@ -88,6 +162,8 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
       await rpc('notSent', { reservationId })
       init.signal.throwIfAborted()
     }
+    // 出站：内部点号工具名 → 官方合法下划线名（声明与 assistant 历史一致）
+    const outboundBody = mapOutboundToolNames(init.body)
     const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(init.signal ? [init.signal] : [])])
     await rpc('attempt', { reservationId })
     let finished = false
@@ -100,7 +176,7 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
     let response
     try {
       // Only server launch facts supply endpoint/key/session; no model headers leave.
-      response = await fetchImpl(endpoint, { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'text/event-stream' }, body: init.body, redirect: 'error', signal })
+      response = await fetchImpl(endpoint, { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'text/event-stream' }, body: outboundBody, redirect: 'error', signal })
       await rpc('response', { reservationId, httpStatus: response.status })
       if (response.status >= 300 && response.status < 400) throw Error('official redirect blocked')
       if (!response.ok || !response.body) {
@@ -113,6 +189,8 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
     }
     let bytes = 0, line = '', usage, usages = 0, done = false, invalid = false, terminal = false
     const decoder = new TextDecoder()
+    const toolNameMapper = createInboundToolNameMapper()
+    const mappedLines = []
     const consume = text => {
       line += text
       let index
@@ -126,14 +204,23 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
         try {
           const event = JSON.parse(data)
           if (event.error) invalid = true
+          // 入站工具名还原为内部点号名（名称跨 chunk 分片时按 index 累积后替换）
+          toolNameMapper.remap(event)
           if (event.choices?.some(choice => ['stop', 'tool_calls', 'length'].includes(choice.finish_reason))) terminal = true
           if (event.usage != null) { usage = event.usage; usages++ }
+          mappedLines.push(`data: ${JSON.stringify(event)}\n\n`)
         } catch { invalid = true }
       }
     }
     // Finish evidence is emitted only at verified stream EOF, never on H01 completion.
     const reader = response.body.getReader()
-    const held = []
+    const encoder = new TextEncoder()
+    const flushMapped = () => {
+      if (mappedLines.length === 0) return null
+      const chunk = encoder.encode(mappedLines.join(''))
+      mappedLines.length = 0
+      return chunk
+    }
     const stream = new ReadableStream({
       async pull(controller) {
         try {
@@ -146,12 +233,14 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
             if (bytes > MAX_RESPONSE_BYTES) throw Error('official response byte limit')
             consume(decoder.decode(next.value, { stream: true }))
             if (done) {
-              // Native adapter returns at DONE. Withhold its final chunk until EOF
+              // Native adapter returns at DONE. Withhold the final [DONE] frame until EOF
               // validation/settlement so that parser cancellation cannot bypass evidence.
-              held.push(next.value)
             } else {
-              controller.enqueue(next.value)
-              return
+              const flushed = flushMapped()
+              if (flushed) {
+                controller.enqueue(flushed)
+                return
+              }
             }
           }
           consume(decoder.decode() + '\n')
@@ -164,7 +253,9 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
             }
           }
           await failed()
-          for (const chunk of held) controller.enqueue(chunk)
+          const finalMapped = flushMapped()
+          if (finalMapped) controller.enqueue(finalMapped)
+          if (done) controller.enqueue(encoder.encode('data: [DONE]\n\n'))
           controller.close()
         } catch (error) {
           await failed()
