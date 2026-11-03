@@ -101,6 +101,12 @@
 
 ---
 
+
+### 5. 最终审查三项收尾（2026-11-02 闭环）
+1. **scoped CSS 位置修复**：`OfficialApiSettings.vue` 中原先脱落在 `</style>` 之外的 `.embedded-diagnostics` 与 `.embedded-diagnostics-summary` 规则移入 `<style scoped>` 内部，SFC parser 确认生效；
+2. **窄屏 placeholder 裁切修复**：`FloatingAgentHost.vue` 输入框 placeholder 缩短为「输入消息…」，320px 视口下 `scrollWidth === clientWidth === 194`，无文字裁切与横向撑出；
+3. **Java AI 离线错误态局部紧凑化**：在 `UnifiedSettingsView.vue` 内通过 scoped `:deep(.error-state)` 样式将嵌入错误块内边距从 `48px 24px` 压缩为 `8px 10px` 行内 flex 紧凑布局，高度降至 67px，保留错误文案与重试按钮，不挤占视口，不修改共享 `ErrorState.vue`。
+
 ## 四、真实浏览器几何与视觉证据（宽窄视口）
 
 在本地独立 Vite 服务（5186 端口，只挂载前端组件，不连接后端服务）上完成了真实浏览器渲染、几何数据检查与截图，截图归档在 `.studypilot-runtime/unified-settings-chat-20261102/`：

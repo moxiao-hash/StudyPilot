@@ -78,7 +78,7 @@
             class="chat-composer"
             data-testid="chat-composer"
             rows="1"
-            placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+            placeholder="输入消息…"
             aria-label="输入消息"
             @input="onComposerInput"
             @keydown.enter="onComposerEnter"

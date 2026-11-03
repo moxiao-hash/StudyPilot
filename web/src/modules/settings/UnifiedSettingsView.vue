@@ -139,4 +139,36 @@ watch(activeSection, section => {
 
 .scope-line { font-size: 13px; margin: 4px 0 10px; }
 .scope-note p { font-size: 13px; margin: 0; }
+
+/* 嵌入的后端错误态局部压缩为紧凑块，避免占满屏幕把 Agent 配置挤出视口 */
+/* 仅作用于本统一设置页内部，不修改共享 ErrorState 组件本身 */
+.settings-panel :deep(.error-state) {
+  padding: 8px 10px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-panel :deep(.error-state .empty-icon) {
+  font-size: 14px;
+  margin: 0;
+}
+
+.settings-panel :deep(.error-state .error-title) {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.settings-panel :deep(.error-state .error-desc) {
+  font-size: 12px;
+  margin: 0;
+}
+
+.settings-panel :deep(.error-state .btn) {
+  padding: 2px 8px;
+  font-size: 11px;
+}
 </style>

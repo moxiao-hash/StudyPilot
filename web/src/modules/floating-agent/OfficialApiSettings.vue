@@ -886,7 +886,6 @@ async function onClearKey() {
 .muted-text {
   color: #64748b;
 }
-</style>
 
 .embedded-diagnostics {
   margin-bottom: 10px;
@@ -903,3 +902,4 @@ async function onClearKey() {
   cursor: pointer;
   user-select: none;
 }
+</style>
