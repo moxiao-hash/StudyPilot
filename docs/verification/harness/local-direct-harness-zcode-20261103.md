@@ -48,7 +48,7 @@ task_id: local-direct-harness-zcode-20261103
   - 移除对直连模式的 60 秒反复核验门禁依赖；切 tab/失焦只做只读 recheck，不清空连接与聊天。
 - `web/src/modules/floating-agent/OfficialApiSettings.vue`
   - 删除配对卡、比较码、手工口令、连接核验按钮与 60 秒门禁对直连模式的阻挡。
-  - 直连模式显示“本机直连（已校验来源）”徽标 + 默认可达的 Key 录入/撤销；保留“重新核验”仅作无门禁的只读核验。
+  - 直连模式显示“本机直连（已校验来源）”徽标 + 默认可达的 Key 录入/撤销；直连模式隐藏手动“重新核验”按钮（保留旧模式兼容），不再有 60 秒反复核验门禁。
 - `web/src/modules/settings/UnifiedSettingsView.vue`
   - 仅改一句过时文案“本机配对确认”→“已校验本机来源；用于悬浮助手的连接与官方接口配置”。
 
