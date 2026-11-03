@@ -39,11 +39,23 @@ function mapOutboundToolNames(body) {
   return JSON.stringify(parsed)
 }
 
+const ALL_VALID_TOOL_NAMES = new Set([
+  ...Object.keys(TOOL_INTERN_TO_EXTERN),
+  ...Object.values(TOOL_INTERN_TO_EXTERN),
+])
+
+function isPrefixOfValidTool(str) {
+  for (const name of ALL_VALID_TOOL_NAMES) {
+    if (name.startsWith(str)) return true
+  }
+  return false
+}
+
 // 入站流式：外部下划线工具名 → 内部点号名；名称可能跨 chunk 分片，按 index 累积到完整外部名后还原为单个内部名。
 function createInboundToolNameMapper() {
-  const states = new Map() // index -> { extern: string, done: boolean, injected: boolean }
+  const states = new Map() // index -> { accum: string, resolved: string | null, emitted: boolean }
   return {
-    // 原地还原事件中的 tool_calls 名称（外部合法名 → 内部点号名）；不改动 usage/finish 等判定字段。
+    // 原地还原事件中的 tool_calls 名称（外部合法名 → 内部点号名）；未知名称立即抛出阻断。
     remap(event) {
       const choices = event?.choices
       if (!Array.isArray(choices)) return event
@@ -53,28 +65,41 @@ function createInboundToolNameMapper() {
         for (const call of calls) {
           const idx = call?.index
           if (typeof idx !== 'number' || !call?.function) continue
-          const state = states.get(idx) ?? { extern: '', done: false, injected: false }
+          const state = states.get(idx) ?? { accum: '', resolved: null, emitted: false }
           const frag = call.function.name
           const carriesName = typeof frag === 'string'
-          if (carriesName) state.extern += frag
-          const known = TOOL_EXTERN_TO_INTERN[state.extern] ?? (tools.has(state.extern) ? state.extern : undefined)
-          if (known !== undefined) {
-            // 完整外部名已累积（或本来即为内部点号名）：以内部点号名输出
-            call.function.name = known
-            state.done = true
-            state.injected = true
-          } else if (carriesName) {
-            // 仍为分片中间态：抑制未完成的名称，避免在流中泄漏外部名或产生错误内部拼接
+          if (carriesName) {
+            state.accum += frag
+            if (!isPrefixOfValidTool(state.accum)) {
+              throw Error(`unknown inbound tool name: ${state.accum}`)
+            }
+            const target = TOOL_EXTERN_TO_INTERN[state.accum] ?? (tools.has(state.accum) ? state.accum : undefined)
+            if (target !== undefined) {
+              state.resolved = target
+              if (!state.emitted) {
+                call.function.name = target
+                state.emitted = true
+              } else {
+                delete call.function.name
+              }
+            } else {
+              delete call.function.name
+            }
+          } else {
+            // 后续仅带参数的帧不得重复输出工具名
             delete call.function.name
-          } else if (state.done && !state.injected) {
-            // 名称已结束但本帧仅带参数/结束片段：补注入内部名一次
-            call.function.name = TOOL_EXTERN_TO_INTERN[state.extern] ?? state.extern
-            state.injected = true
           }
           states.set(idx, state)
         }
       }
       return event
+    },
+    assertComplete() {
+      for (const [, state] of states) {
+        if (!state.resolved) {
+          throw Error(`incomplete inbound tool name: ${state.accum}`)
+        }
+      }
     },
   }
 }
@@ -200,16 +225,27 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
         if (!current.startsWith('data:')) continue
         const data = current.slice(5).trim()
         if (done) { invalid = true; continue }
-        if (data === '[DONE]') { done = true; continue }
+        if (data === '[DONE]') {
+          toolNameMapper.assertComplete()
+          done = true
+          continue
+        }
+        let event
         try {
-          const event = JSON.parse(data)
-          if (event.error) invalid = true
-          // 入站工具名还原为内部点号名（名称跨 chunk 分片时按 index 累积后替换）
-          toolNameMapper.remap(event)
-          if (event.choices?.some(choice => ['stop', 'tool_calls', 'length'].includes(choice.finish_reason))) terminal = true
-          if (event.usage != null) { usage = event.usage; usages++ }
-          mappedLines.push(`data: ${JSON.stringify(event)}\n\n`)
-        } catch { invalid = true }
+          event = JSON.parse(data)
+        } catch {
+          invalid = true
+          continue
+        }
+        if (event.error) throw Error(`official API error: ${JSON.stringify(event.error)}`)
+        // 入站工具名还原为内部点号名（未知名称立即抛出阻断）
+        toolNameMapper.remap(event)
+        if (event.choices?.some(choice => ['stop', 'tool_calls', 'length'].includes(choice.finish_reason))) {
+          terminal = true
+          toolNameMapper.assertComplete()
+        }
+        if (event.usage != null) { usage = event.usage; usages++ }
+        mappedLines.push(`data: ${JSON.stringify(event)}\n\n`)
       }
     }
     // Finish evidence is emitted only at verified stream EOF, never on H01 completion.
@@ -244,6 +280,7 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
             }
           }
           consume(decoder.decode() + '\n')
+          toolNameMapper.assertComplete()
           const validUsage = Number.isInteger(usage?.prompt_tokens) && usage.prompt_tokens >= 0 && usage.prompt_tokens <= 64_000 && Number.isInteger(usage?.completion_tokens) && usage.completion_tokens >= 0 && usage.completion_tokens <= 2048
           if (done && usages === 1 && !invalid && validUsage) {
             const result = await rpc('settle', { reservationId, usage })

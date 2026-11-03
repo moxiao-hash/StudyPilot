@@ -29,11 +29,14 @@ DeepSeek 官方 API 工具函数名严格要求符合 `^[a-zA-Z0-9_-]+$` 正则�
    - 完全匹配 `^[a-zA-Z0-9_-]+$`，互不碰撞、固定可逆。
 3. **出站请求双向转换**：
    - 在发送到官方 API 前，将 `body.tools` 声明和 `body.messages` 中历史助手调用的 `tool_calls[*].function.name` 从内部点号名替换为外部下划线名。
-4. **入站流式工具调用名称恢复**：
+4. **入站流式工具调用名称恢复与边界防守（Edge Protection）**：
    - 处理流式 `delta.tool_calls` 时，按 `index` 累积接收到的名称片段（支持流式跨 chunk 任意字节切分）；
-   - 一旦累积为完整外部名，还原为内部点号名下发给内部 Harness；中间片段不向内部流泄漏非法名称；
+   - 一旦累积为完整外部名，还原为内部点号名下发给内部 Harness；中间分片不向内部流泄漏非法名称；
+   - **单次输出保证**：工具名仅在其首次完整识别的帧输出一次，后续仅带参数的 delta 帧严格 `delete call.function.name`，不产生重复累积；
+   - **未知名/不完整名 Fail-Closed**：若输入不是已知内部/外部工具的前缀（如 `unknown_shell_exec`），立即抛出异常；若直到 stream 结束/DONE/EOF 仍未累积到完整名称（如 `roadmap_`），在 `assertComplete()` 中主动报错，触发 `controller.error()` 导致 stream 拒绝并上报 `failed`，杜绝未授权工具穿透；
+   - **SSE 事件边界保留**：重写后的事件严格以 `\n\n` 结尾，确保每个 JSON 数据帧具备独立的空行边界；
    - 兼容原本即为内部点号名的测试回放桩（如 fake-wire）。
-   - 保留 SSE 事件完整性（`data: ...\n\n`）、`[DONE]` 扣留至验证完毕、usage 统计与原子账本结算（`settle` / `complete` / `failed`）。
+   - 保留 SSE 事件完整性、`[DONE]` 扣留至验证完毕、usage 统计与原子账本结算（`settle` / `complete` / `failed`）。
 
 ### 前端失败反馈（`web/src/modules/floating-agent/floatingAgentStore.ts`）
 - 在 `TURN_FINISHED` 且 `endReason === 'FAILED'` 时：
@@ -46,7 +49,7 @@ DeepSeek 官方 API 工具函数名严格要求符合 `^[a-zA-Z0-9_-]+$` 正则�
 ## 3. 验证结果
 
 ### 独立 RED / GREEN 探针
-- 运行集成树独立探针 `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-integration/docs/verification/harness/official-tool-name-independent.mjs`：
+- **基础探针** `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-integration/docs/verification/harness/official-tool-name-independent.mjs`：
   - `external_names_valid`: true（四工具符合正则）
   - `aliases_unique`: true（无碰撞）
   - `history_matches_declarations`: true（历史与声明一致映射）
@@ -54,6 +57,16 @@ DeepSeek 官方 API 工具函数名严格要求符合 `^[a-zA-Z0-9_-]+$` 正则�
   - `budget_settlement_preserved`: true（reserve / settle / complete 保持）
   - `original_input_unchanged`: true（原输入结构未被破坏）
   - `real_provider_requests`: 0
+- **边缘安全与协议探针** `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-integration/docs/verification/harness/official-tool-name-edge-independent.mjs`：
+  - 8 项测试全部通过（8/8 pass）：
+    1. 中文文本切分与单次完成
+    2. 未知出站工具在预留前拒绝
+    3. 未知入站名 fail-closed（`unknown_shell_exec` 拒绝并触发 failed）
+    4. 不完整入站名 fail-closed（`roadmap_` 结束时抛错并拒绝）
+    5. 缺失 DONE 无法被确认
+    6. 普通文本在 EOF 前即时流式投递
+    7. 仅参数帧不重复输出工具名称（`full tool name is emitted once`）
+    8. 重写流保留 `\n\n` 空行 SSE 事件边界
 
 ### 后端与前端全量回归
 - `pytest agent-service/tests`：**281 passed**（含 `test_official_wire.py` 全部 10 项端到端线缆测试）。
