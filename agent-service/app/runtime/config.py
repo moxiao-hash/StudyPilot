@@ -46,6 +46,8 @@ class OfficialTrialAccess:
     allowed_origins: tuple[str, ...] = ()
     allowed_hosts: tuple[str, ...] = ()
     pairing_enabled: bool = False
+    # 'legacy-token' 需原有静态控制 token；'local-direct' 为本机开发直连，无需手动配对/比较码
+    access_mode: str = "legacy-token"
 
     @classmethod
     def load(
@@ -53,6 +55,7 @@ class OfficialTrialAccess:
         supplied: dict | None,
         test_client_hosts: tuple[str, ...] = (),
         pairing_enabled: bool = False,
+        local_direct_enabled: bool = False,
     ) -> OfficialTrialAccess:
         if supplied is None:
             prefix = "STUDYPILOT_OFFICIAL_TRIAL_"
@@ -67,13 +70,23 @@ class OfficialTrialAccess:
         if supplied.get("enabled") is not True:
             return cls()
         is_paired = pairing_enabled or bool(supplied.get("pairing_enabled"))
+        is_direct = local_direct_enabled or bool(supplied.get("local_direct_enabled"))
+        # 直连模式覆盖配对要求：不再需要比较码/手动批准，但仍严格校验本机来源
+        if is_direct:
+            is_paired = False
+        access_mode = "local-direct" if is_direct else "legacy-token"
         owner = supplied.get("owner", "")
         token = supplied.get("access_token", "")
         origins = tuple(supplied.get("allowed_origins", ()))
         hosts = tuple(supplied.get("allowed_hosts", ()))
         if not isinstance(owner, str) or not owner.strip():
             raise ValueError("official trial requires a fixed owner")
-        if not is_paired:
+        if is_direct:
+            # 直连模式不签发/要求静态控制 token；仍拒绝任何外部非本机来源（见访问断言）
+            if token and (not isinstance(token, str) or not token.isascii()):
+                raise ValueError("invalid control token format")
+            token = ""
+        elif not is_paired:
             if not isinstance(token, str) or len(token) < 32 or not token.isascii() or any(c.isspace() for c in token):
                 raise ValueError("official trial requires a fixed owner and a separate control token of at least 32 ASCII characters")
         else:
@@ -93,7 +106,7 @@ class OfficialTrialAccess:
                     raise ValueError()
             except (ValueError, TypeError):
                 raise ValueError("official trial origins/hosts must be exact loopback authorities with valid ports") from None
-        return cls(True, owner, token, origins, hosts, is_paired)
+        return cls(True, owner, token, origins, hosts, is_paired, access_mode)
 
 
 @dataclass(frozen=True)

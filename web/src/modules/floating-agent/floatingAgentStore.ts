@@ -99,6 +99,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const settingsSource = ref<RuntimeSource | null>(null)
   const trialConnectionVerifiedAt = ref<number | null>(null)
   const trialConnectionBaseUrl = ref<string | null>(null)
+  // 响应式直连模式：首次核验服务 accessMode=local-direct 后置真，不依赖非响应式 Map
+  const directMode = ref(false)
   let verificationGeneration = 0
   function invalidateTrialConnection(): void {
     verificationGeneration++
@@ -317,6 +319,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     sessionOwner.value = retained?.owner ?? 'offline-demo'
     configVersion.value = retained?.configVersion ?? null
     restorePending.value = retained?.sessionId != null
+    // 直连模式（服务已确认本机来源）无需内存令牌即视为已授权；其他官方模式仍需本机令牌
     awaitingAuthorization.value = runtimeMode.value === 'deepseek-official' && !hasTrialAuthorization(baseUrl)
     if (awaitingAuthorization.value) showSettings.value = true
   }
@@ -332,22 +335,36 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   }
 
   async function officialAccess(baseUrl: string): Promise<void> {
-    awaitingAuthorization.value = true
-    if (!hasTrialAuthorization(baseUrl)) {
+    const generation = sessionGen
+    // 先只读探测服务模式与本机来源，直连模式无需内存令牌即可授权
+    let status: KeyStatusResult | null = null
+    try {
+      status = await apiGetKeyStatus(baseUrl)
+    } catch (error) {
+      if (!hasTrialAuthorization(baseUrl)) {
+        awaitingAuthorization.value = true
+        showSettings.value = true
+        throw Error('等待本机授权恢复官方会话；不会自动创建 Mock 或新会话')
+      }
+      throw error
+    }
+    if (generation !== sessionGen) throw Error('本机授权恢复已取消')
+    // 直连模式（本机来源已校验）：响应式置位并切换官方模式，不要求 token
+    if (status.accessMode === 'local-direct') {
+      directMode.value = true
+      if (runtimeMode.value === 'offline-mock') runtimeMode.value = 'deepseek-official'
+    } else if (!hasTrialAuthorization(baseUrl)) {
       awaitingAuthorization.value = true
       showSettings.value = true
       throw Error('等待本机授权恢复官方会话；不会自动创建 Mock 或新会话')
     }
-    const generation = sessionGen
-    const result = await apiGetKeyStatus(baseUrl)
-    if (generation !== sessionGen) throw Error('本机授权恢复已取消')
-    if (!result.owner) throw Error('服务未返回授权 owner，不能恢复官方会话')
-    if (retained?.mode === 'deepseek-official' && retained.owner && retained.owner !== result.owner) throw Error('授权 owner 与已保存会话不匹配；请使用原 owner 授权或明确退出')
-    sessionOwner.value = result.owner
-    keyConfigured.value = result.configured
-    settingsSource.value = result.runtimeSource ?? null
-    budgetInfo.value = result.budget ?? null
-    if (!result.configured) throw Error('官方 Key 未配置；保留原会话等待本机录入')
+    if (!status.owner) throw Error('服务未返回授权 owner，不能恢复官方会话')
+    if (retained?.mode === 'deepseek-official' && retained.owner && retained.owner !== status.owner) throw Error('授权 owner 与已保存会话不匹配；请使用原 owner 授权或明确退出')
+    sessionOwner.value = status.owner
+    keyConfigured.value = status.configured
+    settingsSource.value = status.runtimeSource ?? null
+    budgetInfo.value = status.budget ?? null
+    if (!status.configured) throw Error('官方 Key 未配置；保留原会话等待本机录入')
     awaitingAuthorization.value = false
   }
 
@@ -359,6 +376,18 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         selectService(baseUrl)
         const generation = sessionGen
         const stillCurrent = () => generation === sessionGen && activeBaseUrl === baseUrl
+        // 真实冷启动：先只读探测服务模式；直连模式直接进官方，不回 Mock/不要求 token
+        if (runtimeMode.value === 'offline-mock' && !retained?.mode) {
+          try {
+            const status = await apiGetKeyStatus(baseUrl)
+            if (!stillCurrent()) return
+            if (status.accessMode === 'local-direct') {
+              directMode.value = true
+              runtimeMode.value = 'deepseek-official'
+              if (status.owner) sessionOwner.value = status.owner
+            }
+          } catch { /* 服务不可达或旧模式则保持离线；不自动发请求 */ }
+        }
         if (runtimeMode.value === 'deepseek-official') await officialAccess(baseUrl)
         if (!stillCurrent()) return
         if (sessionId.value !== null) { ensureStream(baseUrl); return }
@@ -578,6 +607,12 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       keyConfigured.value = res.configured
       settingsSource.value = res.runtimeSource ?? null
       budgetInfo.value = res.budget ?? null
+      // 直连模式（本机来源已校验）：响应式置位，并默认真实官方模式
+      directMode.value = res.accessMode === 'local-direct'
+      if (directMode.value && runtimeMode.value === 'offline-mock') {
+        runtimeMode.value = 'deepseek-official'
+        if (res.owner) sessionOwner.value = res.owner
+      }
       if (hasTrialAuthorization(baseUrl)) {
         trialConnectionBaseUrl.value = baseUrl
         trialConnectionVerifiedAt.value = Date.now()
@@ -688,6 +723,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     toggleSettings,
     trialConnectionVerifiedAt,
     trialConnectionBaseUrl,
+    directMode,
     invalidateTrialConnection,
     refreshKeyStatus,
     setRuntimeMode,

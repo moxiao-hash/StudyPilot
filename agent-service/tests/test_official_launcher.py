@@ -99,6 +99,18 @@ def test_dry_run_is_preflight_alias(launcher, config, deps):
     deps.prompt.assert_not_called()
 
 
+def test_local_direct_launch_disables_pairing_and_token(launcher, config, deps, capsys):
+    with patch.dict(os.environ):
+        assert launcher.main(argv(config, "--local-direct")) == 0
+    kwargs = deps.create.call_args.kwargs
+    assert kwargs["pairing_enabled"] is False
+    assert kwargs["local_direct_enabled"] is True
+    assert kwargs["official_only"] is True
+    output = capsys.readouterr().out
+    assert "local-direct" in output
+    assert "pairing" not in output.lower() or "no pairing" in output.lower()
+
+
 def test_launch_uses_real_app_and_uvicorn_with_explicit_fixed_config(launcher, config, deps, capsys):
     with patch.dict(os.environ, {
         "DEEPSEEK_API_KEY": "ambient-sentinel", "STUDYPILOT_DEEPSEEK_KEY": "ambient-sentinel",

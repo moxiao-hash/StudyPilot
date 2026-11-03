@@ -91,11 +91,14 @@ def create_app(
     trial_budget_manager: TrialBudgetManager | None = None,
     official_only: bool = False,
     pairing_enabled: bool = False,
+    local_direct_enabled: bool = False,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
     worker_factory 仅供测试注入（同 ControlWorker 接口的假件）；生产路径用
     build_worker_command + ControlWorker 启动真实 dsh 进程。
+
+    访问模式：默认保持原有静态 token 校验；`local_direct_enabled=True` 时为本机开发直连模式（无手动配对/比较码），但仍严格校验精确 Origin/Host/本机 peer/固定 owner。
     """
     if integration is None and worker_factory is None:
         integration = _integration_from_env()
@@ -104,7 +107,12 @@ def create_app(
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
 
-    access = OfficialTrialAccess.load(official_trial, official_test_client_hosts, pairing_enabled=pairing_enabled)
+    access = OfficialTrialAccess.load(
+        official_trial,
+        official_test_client_hosts,
+        pairing_enabled=pairing_enabled,
+        local_direct_enabled=local_direct_enabled,
+    )
     pairing_manager: LocalPairingManager | None = None
     if access.enabled and pairing_enabled:
         instance_id = f"inst-{secrets.token_hex(12)}"
@@ -376,6 +384,10 @@ def create_app(
             raise HTTPException(403, "unapproved or missing Origin")
         if request.headers.get("host") not in access.allowed_hosts:
             raise HTTPException(403, "unapproved or missing Host")
+        # 集中访问分支：
+        if access.access_mode == "local-direct":
+            # 直连模式：经由精确 Origin/Host/回环 peer 校验，无需 Bearer 控制令牌
+            return
         if pairing_enabled:
             auth_header = request.headers.get("authorization", "")
             if not auth_header.startswith("Bearer "):
@@ -420,6 +432,7 @@ def create_app(
         return {
             **status,
             "owner": access.owner,
+            "accessMode": access.access_mode,
             "runtimeSource": _runtime_source(),
             "budget": {
                 "batchId": bstate.batch_id,
@@ -464,7 +477,10 @@ def create_app(
         _assert_official_access(request)
         raw = await request.body()
         _assert_owner(request, json.loads(raw) if raw else {})
-        if pairing_enabled:
+        if access.access_mode == "local-direct":
+            # 直连模式：清空内存 Key 并清理 worker，不设置永久锁死，允许用户在当前实例重新录 Key
+            pass
+        elif pairing_enabled:
             if pairing_manager:
                 pairing_manager.revoke_all()
         else:
@@ -898,7 +914,9 @@ def create_app(
                 if rec and rec.extra.get("mode") == "deepseek-official":
                     if not secret_store.get_key(access.owner):
                         return
-                    if pairing_enabled:
+                    if access.access_mode == "local-direct":
+                        pass
+                    elif pairing_enabled:
                         if not pairing_manager or not pairing_manager.validate_bearer(sse_token, sse_origin, sse_host, sse_peer):
                             return
                     elif authorization_revoked:

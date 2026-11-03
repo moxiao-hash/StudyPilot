@@ -13,98 +13,27 @@
       </button>
     </div>
 
-    <!-- 本机配对与授权连接区 -->
-    <div class="settings-section" data-testid="pairing-section">
-      <label class="section-label">本机 Agent 配对连接</label>
+    <!-- 本机连接状态（直连模式：本机来源已核验，无需比较码/配对） -->
+    <div class="settings-section" data-testid="connection-section">
+      <label class="section-label">本机 Agent 连接</label>
 
-      <!-- 已授权/已核验状态 -->
-      <div v-if="authorized" class="connected-card" data-testid="pairing-connected-box">
-        <p class="connected-badge" data-testid="trial-authorized">
-          ✓ 本次连接已核验 · <time :datetime="verifiedTime">{{ verifiedTime }}</time>
-        </p>
-        <div class="connected-actions">
-          <button class="btn-subtle" data-testid="trial-recheck-btn" :disabled="loading" @click="recheckConnection">
-            重新核验
-          </button>
-          <button class="btn-disconnect" data-testid="trial-disconnect-btn" :disabled="loading" @click="onDisconnect">
-            断开连接
-          </button>
-        </div>
-      </div>
+      <div class="connection-status-row">
+        <span
+          v-if="directMode"
+          class="badge-direct"
+          data-testid="direct-mode-badge"
+        >本机直连（已校验来源）</span>
+        <span
+          v-else-if="connected"
+          class="connected-badge"
+          data-testid="trial-authorized"
+        >✓ 本次连接已核验 · <time :datetime="verifiedTime">{{ verifiedTime }}</time></span>
+        <span v-else class="muted-text" data-testid="trial-unverified">当前连接尚未核验。请检查本机 Agent 服务是否运行。</span>
 
-      <!-- 配对确认中 (等待本机启动端确认) -->
-      <div v-else-if="pairingState === 'pending' && pairingHandle" class="pairing-pending-card" data-testid="pairing-pending-box">
-        <div class="compare-box">
-          <span class="compare-title">本机核对比较码</span>
-          <span class="compare-code" data-testid="pairing-compare-code">{{ pairingHandle.compareCode }}</span>
-          <span class="compare-tip">请在启动终端确认此码以完成配对</span>
-        </div>
-        <div class="pairing-meta">
-          <div class="meta-item">来源: <strong data-testid="pairing-origin">{{ pairingHandle.origin }}</strong></div>
-          <div class="meta-item">所有者: <strong data-testid="pairing-owner">{{ pairingHandle.owner }}</strong></div>
-        </div>
-        <p class="pairing-instructions" data-testid="pairing-status-pending">
-          ⏳ 等待本机终端确认指令... 凭据将通过加密通道在内存下发。
-        </p>
-        <button class="btn-cancel-pair" data-testid="pairing-cancel-btn" @click="onCancelPairing">
-          取消连接
+        <button class="btn-subtle" data-testid="trial-recheck-btn" :disabled="loading" @click="recheckConnection">
+          重新核验
         </button>
       </div>
-
-      <!-- 未连接 / 初始 / 终态 (denied/expired/cancelled/failure) -->
-      <div v-else class="pairing-entry-card">
-        <p v-if="pairingState === 'denied'" class="pairing-msg error-text" data-testid="pairing-status-denied">
-          ❌ 本机启动端已拒绝本次配对。
-        </p>
-        <p v-else-if="pairingState === 'expired'" class="pairing-msg warn-text" data-testid="pairing-status-expired">
-          ⌛ 配对请求已超时过期（120秒），请重新发起。
-        </p>
-        <p v-else-if="pairingState === 'cancelled'" class="pairing-msg muted-text" data-testid="pairing-status-cancelled">
-          已取消本次配对请求。
-        </p>
-        <p v-else-if="pairingState === 'failure'" class="pairing-msg error-text" data-testid="pairing-status-failure">
-          配对失败：{{ pairingErrorMessage }}
-        </p>
-
-        <p data-testid="trial-unverified" class="unverified-hint">
-          {{ tokenPresent ? '令牌保留在本页内存，当前连接尚未核验。' : '当前连接尚未核验，请点击下方连接本机 Agent。' }}
-        </p>
-
-        <div class="pairing-action-row">
-          <button
-            class="btn-pair-primary"
-            data-testid="local-pair-start-btn"
-            :disabled="loading"
-            @click="onStartPairing"
-          >
-            {{ pairingState === 'idle' ? '连接本机 Agent' : '重新连接本机 Agent' }}
-          </button>
-          <button v-if="tokenPresent" class="btn-subtle" data-testid="trial-recheck-btn" :disabled="loading" @click="recheckConnection">
-            重新核验连接
-          </button>
-        </div>
-      </div>
-
-      <!-- 高级连接兼容 (折叠：手动 token 录入，保留既有测试与旧访问兼容) -->
-      <details class="advanced-compat" data-testid="advanced-compat-details">
-        <summary class="advanced-compat-summary">高级连接兼容 (手动输入口令)</summary>
-        <div class="key-input-row" style="margin-top: 8px;">
-          <input
-            id="local-trial-token"
-            v-model="inputToken"
-            class="key-input"
-            type="password"
-            autocomplete="off"
-            data-testid="trial-token-input"
-            placeholder="由本机开发启动者提供"
-            :disabled="loading"
-          />
-          <button class="btn-subtle" data-testid="trial-authorize-btn" :disabled="loading || !inputToken.trim()" @click="onAuthorize">
-            授权
-          </button>
-        </div>
-        <p class="key-hint">常规使用推荐使用“连接本机 Agent”。此项仅供兼容手动指定控制口令模式。</p>
-      </details>
 
       <p v-if="errorMessage" role="alert" data-testid="settings-error" class="error-text" style="margin-top: 8px;">
         {{ errorMessage }}
@@ -137,7 +66,7 @@
         <label class="mode-option" :class="{ active: store.runtimeMode === 'deepseek-official' }">
           <input
             :checked="store.runtimeMode === 'deepseek-official'"
-            :disabled="loading || !authorized || store.working || store.restarting"
+            :disabled="loading || store.working || store.restarting"
             type="radio"
             value="deepseek-official"
             name="runtimeMode"
@@ -251,92 +180,50 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
 import {
-  authorizeLocalTrial,
   defaultBaseUrl,
-  hasTrialAuthorization,
-  logoutLocalTrial,
 } from './floatingAgentClient'
-import {
-  startLocalPairing,
-  type LocalPairingHandle,
-} from './localPairing'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const store = useFloatingAgentStore()
-const inputToken = ref('')
-const tokenPresent = ref(hasTrialAuthorization(defaultBaseUrl()))
-const authorized = computed(() => tokenPresent.value && store.trialConnectionBaseUrl === defaultBaseUrl() && store.trialConnectionVerifiedAt !== null)
-const verifiedTime = computed(() => store.trialConnectionVerifiedAt === null ? '' : new Date(store.trialConnectionVerifiedAt).toISOString())
 const errorMessage = ref('')
 const inputKey = ref('')
 const loading = ref(false)
+const baseUrl = defaultBaseUrl()
+const directMode = computed(() => store.directMode)
+const connected = computed(() => store.trialConnectionBaseUrl === baseUrl && store.trialConnectionVerifiedAt !== null)
+const verifiedTime = computed(() => store.trialConnectionVerifiedAt === null ? '' : new Date(store.trialConnectionVerifiedAt).toISOString())
 
-// 本机配对状态机
-type PairingState = 'idle' | 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled' | 'failure'
-const pairingState = ref<PairingState>('idle')
-const pairingHandle = ref<LocalPairingHandle | null>(null)
-const pairingErrorMessage = ref('')
-let pollTimer: ReturnType<typeof setTimeout> | undefined
-
-let expiryTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 
-watch(() => store.trialConnectionVerifiedAt, verifiedAt => {
-  clearTimeout(expiryTimer)
-  if (verifiedAt !== null) {
-    expiryTimer = setTimeout(() => store.invalidateTrialConnection(), Math.max(0, verifiedAt + 60_000 - Date.now()))
-  }
-})
-
 async function recheckConnection() {
-  tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
-  if (!tokenPresent.value || loading.value || disposed) return
+  if (loading.value || disposed) return
   loading.value = true
   errorMessage.value = ''
   try {
     await store.refreshKeyStatus()
   } catch (error) {
-    store.invalidateTrialConnection()
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
-    tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
     loading.value = false
   }
 }
 
-function invalidateConnection() {
-  store.invalidateTrialConnection()
-}
-
+// 直连模式：本机来源已核验，不再做 60s 反复门禁或失焦清连接；切 tab 仅被动只读核验。
 function onVisibilityChange() {
-  if (document.visibilityState === 'hidden') invalidateConnection()
-  else void recheckConnection()
+  if (document.visibilityState === 'visible') void recheckConnection()
 }
 
 onMounted(() => {
-  // 挂载/切 tab 用既有内存凭据只读核验，不清空核验状态（避免每次进入设置都重配）
-  window.addEventListener('focus', recheckConnection)
-  window.addEventListener('blur', invalidateConnection)
-  window.addEventListener('offline', invalidateConnection)
   document.addEventListener('visibilitychange', onVisibilityChange)
   void recheckConnection()
 })
 
 onUnmounted(() => {
   disposed = true
-  clearTimeout(pollTimer)
-  clearTimeout(expiryTimer)
-  // 切 tab / 离开设置不得清除本机配对凭据或聊天：仅停止本面板的轮询与监听。
-  if (pairingHandle.value && !pairingHandle.value.isClosed()) {
-    void pairingHandle.value.cancel()
-  }
-  pairingHandle.value = null
-  window.removeEventListener('focus', recheckConnection)
-  window.removeEventListener('blur', invalidateConnection)
-  window.removeEventListener('offline', invalidateConnection)
+  // 离开设置不得清除本机连接或聊天：仅停止本面板监听。
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
@@ -345,105 +232,12 @@ const canSubmitKey = computed(() => {
   return k.startsWith('sk-') && k.length >= 16
 })
 
-async function pollPairing() {
-  const handle = pairingHandle.value
-  if (!handle || handle.isClosed() || disposed) return
-  try {
-    const res = await handle.poll()
-    if (disposed || pairingState.value === 'cancelled') return
-    pairingState.value = res.status
-    if (res.status === 'pending') {
-      pollTimer = setTimeout(pollPairing, 500)
-      return
-    }
-    if (res.status === 'approved') {
-      tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
-      await store.refreshKeyStatus()
-      if (store.runtimeMode === 'deepseek-official' && store.restorePending) {
-        await store.initSession()
-      }
-    }
-  } catch (err: unknown) {
-    if (disposed || pairingState.value === 'cancelled') return
-    pairingState.value = 'failure'
-    pairingErrorMessage.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    if (pairingState.value !== 'pending') {
-      loading.value = false
-    }
-  }
-}
-
-async function onStartPairing() {
-  clearTimeout(pollTimer)
-  errorMessage.value = ''
-  pairingErrorMessage.value = ''
-  loading.value = true
-  pairingState.value = 'pending'
-  try {
-    const handle = await startLocalPairing(defaultBaseUrl())
-    pairingHandle.value = handle
-    pollTimer = setTimeout(pollPairing, 300)
-  } catch (err: unknown) {
-    pairingState.value = 'failure'
-    pairingErrorMessage.value = err instanceof Error ? err.message : String(err)
-    loading.value = false
-  }
-}
-
-async function onCancelPairing() {
-  clearTimeout(pollTimer)
-  pairingState.value = 'cancelled'
-  loading.value = true
-  try {
-    await pairingHandle.value?.cancel()
-  } finally {
-    loading.value = false
-  }
-}
-
-async function onDisconnect() {
-  loading.value = true
-  errorMessage.value = ''
-  try {
-    await logoutLocalTrial(defaultBaseUrl())
-  } catch (err: unknown) {
-    errorMessage.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    store.invalidateTrialConnection()
-    tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
-    pairingState.value = 'idle'
-    pairingHandle.value = null
-    loading.value = false
-  }
-}
-
-async function onAuthorize() {
-  const token = inputToken.value.trim()
-  inputToken.value = ''
-  loading.value = true
-  errorMessage.value = ''
-  try {
-    await authorizeLocalTrial(defaultBaseUrl(), token)
-    tokenPresent.value = true
-    await store.refreshKeyStatus()
-    if (store.runtimeMode === 'deepseek-official' && store.restorePending) await store.initSession()
-  } catch (error) {
-    store.invalidateTrialConnection()
-    tokenPresent.value = hasTrialAuthorization(defaultBaseUrl())
-    errorMessage.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    loading.value = false
-  }
-}
-
 async function onModeChange(mode: 'offline-mock' | 'deepseek-official') {
   loading.value = true
   errorMessage.value = ''
   try {
     await store.setRuntimeMode(mode)
   } catch (error) {
-    store.invalidateTrialConnection()
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
@@ -458,7 +252,6 @@ async function onSubmitKey() {
   try {
     await store.submitApiKey(keyToSubmit)
   } catch (error) {
-    store.invalidateTrialConnection()
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
@@ -470,7 +263,6 @@ async function onClearKey() {
   try {
     await store.revokeApiKey()
   } catch (error) {
-    store.invalidateTrialConnection()
     errorMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false

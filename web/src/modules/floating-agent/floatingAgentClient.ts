@@ -103,10 +103,21 @@ async function parseEnvelope(resp: Response): Promise<Record<string, unknown>> {
 // Local control authorization lives only in this client's memory, never in Pinia or storage.
 const trialTokens = new Map<string, string>()
 const trialTokenExpiry = new Map<string, number>()
+// local-direct mode (verified loopback Origin/Host) requires no Bearer control token.
+const directMode = new Map<string, boolean>()
 
 export function forgetTrialAuthorization(baseUrl: string): void {
   trialTokens.delete(baseUrl)
   trialTokenExpiry.delete(baseUrl)
+}
+
+export function setDirectMode(baseUrl: string, enabled: boolean): void {
+  if (enabled) directMode.set(baseUrl, true)
+  else directMode.delete(baseUrl)
+}
+
+export function isDirectMode(baseUrl: string): boolean {
+  return directMode.get(baseUrl) === true
 }
 
 export function hasTrialAuthorization(baseUrl: string): boolean {
@@ -115,6 +126,8 @@ export function hasTrialAuthorization(baseUrl: string): boolean {
     forgetTrialAuthorization(baseUrl)
     return false
   }
+  // 直连模式不需要内存控制令牌即可授权
+  if (isDirectMode(baseUrl)) return true
   return trialTokens.has(baseUrl)
 }
 
@@ -133,6 +146,7 @@ export function revokePairedAuthorization(baseUrl: string): void {
 }
 
 function authHeaders(baseUrl: string): Record<string, string> {
+  if (isDirectMode(baseUrl)) return {}
   if (!hasTrialAuthorization(baseUrl)) return {}
   const token = trialTokens.get(baseUrl)
   return token ? { Authorization: `Bearer ${token}` } : {}
@@ -186,6 +200,7 @@ export interface KeyStatusResult {
   provider: string
   model: string
   runtimeSource?: RuntimeSource
+  accessMode?: string
   budget?: {
     totalBudgetCny: number
     spentCny: number
@@ -214,6 +229,9 @@ export async function getKeyStatus(baseUrl: string): Promise<KeyStatusResult> {
       }),
     ])
     if (typeof body.configured !== 'boolean') throw new Error('服务返回的连接状态无效，请重新核验')
+    const mode = (body.accessMode as string | undefined) ?? undefined
+    if (mode === 'local-direct') setDirectMode(baseUrl, true)
+    else setDirectMode(baseUrl, false)
     return body as unknown as KeyStatusResult
   } finally {
     clearTimeout(timer)

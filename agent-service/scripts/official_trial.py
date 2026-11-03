@@ -45,6 +45,8 @@ def parse_args(argv):
     parser = LocalParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--dev", action="store_true", help="acknowledge local development use")
     parser.add_argument("--enable-official-trial", action="store_true", help="explicitly enable the bounded official trial")
+    parser.add_argument("--local-direct", action="store_true",
+                        help="本机开发直连：经精确 Origin/Host/回环 peer 校验后免 Bearer 配对/比较码")
     parser.add_argument("--owner", required=True)
     parser.add_argument("--origin", action="append", required=True, help="exact local UI Origin, including port")
     parser.add_argument("--host", action="append", required=True, help="exact service Host, including port")
@@ -246,6 +248,43 @@ def pairing_console(manager, server, input_stream=sys.stdin, output_stream=sys.s
             output_stream.flush()
 
 
+def direct_console(server, input_stream=sys.stdin, output_stream=sys.stdout, shutdown_fn=None) -> None:
+    output_stream.write("Local-direct console active. Type 'quit' or 'exit' to stop the service.\n")
+    output_stream.flush()
+    while not getattr(server, "should_exit", False):
+        try:
+            line = input_stream.readline()
+        except (IOError, ValueError):
+            break
+        if not line:  # EOF
+            if hasattr(server, "should_exit"):
+                server.should_exit = True
+            if callable(shutdown_fn):
+                try:
+                    shutdown_fn()
+                except Exception:
+                    pass
+            break
+        parts = line.strip().split()
+        if not parts:
+            continue
+        cmd = parts[0].lower()
+        if cmd in ("quit", "exit"):
+            if hasattr(server, "should_exit"):
+                server.should_exit = True
+            output_stream.write("Local-direct console exited.\n")
+            output_stream.flush()
+            if callable(shutdown_fn):
+                try:
+                    shutdown_fn()
+                except Exception:
+                    pass
+            break
+        else:
+            output_stream.write("Commands: quit | exit\n")
+            output_stream.flush()
+
+
 def main(argv=None):
     strip_environment()
     config = parse_args(argv)
@@ -279,12 +318,17 @@ def main(argv=None):
                             "allowed_origins": tuple(config["origin"]), "allowed_hosts": tuple(config["host"])},
             trial_budget_manager=budget,
             official_only=True,
-            pairing_enabled=True,
+            pairing_enabled=not config["local_direct"],
+            local_direct_enabled=config["local_direct"],
         )
-        print("Official trial configured in local pairing mode; waiting for browser connection. No real request verified.")
+        if config["local_direct"]:
+            print("Official trial configured in local-direct mode; no pairing/compare code required, "
+                  "only verified loopback Origin/Host. No real request verified.")
+        else:
+            print("Official trial configured in local pairing mode; waiting for browser connection. No real request verified.")
         app_state = getattr(app, "state", None)
         pairing_manager = getattr(app_state, "local_pairing", None) if app_state else None
-        if pairing_manager and hasattr(pairing_manager, "set_notice_callback"):
+        if not config["local_direct"] and pairing_manager and hasattr(pairing_manager, "set_notice_callback"):
             pairing_manager.set_notice_callback(lambda n: print_pairing_notice(n, sys.stdout))
 
         server_state = SimpleNamespace(should_exit=False)
@@ -295,11 +339,19 @@ def main(argv=None):
             except Exception:
                 pass
 
-        console_thread = threading.Thread(
-            target=pairing_console,
-            args=(pairing_manager, server_state, sys.stdin, sys.stdout, _shutdown_listener),
-            daemon=True,
-        )
+        if config["local_direct"]:
+            # 直连模式不需要配对控制台；仍监听 EOF/quit 以便关闭服务。
+            console_thread = threading.Thread(
+                target=direct_console,
+                args=(server_state, sys.stdin, sys.stdout, _shutdown_listener),
+                daemon=True,
+            )
+        else:
+            console_thread = threading.Thread(
+                target=pairing_console,
+                args=(pairing_manager, server_state, sys.stdin, sys.stdout, _shutdown_listener),
+                daemon=True,
+            )
         console_thread.start()
 
         stage = "local listener"

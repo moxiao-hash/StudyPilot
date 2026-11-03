@@ -40,7 +40,7 @@
 
       <div v-if="isDevOfflineAgentAllowed" class="card" data-testid="agent-connection">
         <h2 class="section-title">Agent 运行连接</h2>
-        <p class="muted scope-line">作用域：本地 Agent 服务（仅开发环境可达）；用于悬浮助手的连接与本机配对确认。</p>
+        <p class="muted scope-line">作用域：本地 Agent 服务（仅开发环境可达、已校验本机来源）；用于悬浮助手的连接与官方接口配置。</p>
         <AgentConnectionPanel v-if="AgentConnectionPanel" embedded />
       </div>
     </div>
