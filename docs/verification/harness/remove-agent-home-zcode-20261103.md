@@ -1,10 +1,10 @@
 # 移除 Agent 首页、工作台作为默认入口（remove-agent-home-zcode-20261103）
 
-**任务标识**：`remove-agent-home-zcode-20261103`  
-**执行日期**：2026-11-03  
-**工作树根路径**：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode`  
-**分支**：`codex/harness-m1-zcode`  
-**基线 HEAD**：`b3a28f9a54954ab8ca143b5f642f0fa7415dcbf9`  
+**任务标识**：`remove-agent-home-zcode-20261103`
+**执行日期**：2026-11-03
+**工作树根路径**：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode`
+**分支**：`codex/harness-m1-zcode`
+**基线 HEAD**：`b3a28f9a54954ab8ca143b5f642f0fa7415dcbf9`
 **状态声明**：用户已认可纯聊天悬浮窗并同意删除 Agent 首页；本轮仅执行前端入口收尾（默认入口切换为工作台），不涉及后端、真实凭据、悬浮窗、Key、模型与预算。后续由 Codex 连接现有 Harness 供用户真实对话。
 
 ---
@@ -79,5 +79,5 @@
 
 ---
 
-已准备就绪等待验收：  
+已准备就绪等待验收：
 **READY_FOR_CODEX_REMOVE_AGENT_HOME**
