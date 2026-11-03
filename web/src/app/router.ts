@@ -22,9 +22,13 @@ const router = createRouter({
       children: [
         {
           path: '',
+          redirect: { name: 'dashboard' },
+        },
+        {
+          // 兼容旧引用：保留具名路由，但不再提供/渲染 Agent 首页
+          path: 'assistant-home',
           name: 'assistant',
-          component: () => import('@/modules/assistant/AssistantView.vue'),
-          meta: { title: 'StudyPilot Agent' },
+          redirect: { name: 'dashboard' },
         },
         {
           path: 'dashboard',
@@ -208,7 +212,7 @@ router.beforeEach(async (to) => {
     return { name: 'login', query: to.fullPath !== '/' ? { redirect: to.fullPath } : {} }
   }
   if (to.meta.public && auth.isAuthenticated && (to.name === 'login' || to.name === 'register')) {
-    return { name: 'assistant' }
+    return { name: 'dashboard' }
   }
   return true
 })

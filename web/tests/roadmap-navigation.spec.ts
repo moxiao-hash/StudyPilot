@@ -286,7 +286,9 @@ describe('roadmap-first navigation', () => {
       '/roadmap', '/today', '/materials', '/wrong-questions', '/mastery', '/workspaces',
     ])
     expect(wrapper.find('a[href="/wrong-questions"]').text()).toContain('错题集')
-    expect(wrapper.find('a[href="/"]').text()).toContain('Agent 首页')
+    // Agent 首页入口已移除：默认入口为工作台 /dashboard，侧栏不再有根路径链接
+    expect(wrapper.find('a[href="/"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/dashboard"]').exists()).toBe(true)
     expect(wrapper.findAll('a[href="/today"]')).toHaveLength(1)
     expect(wrapper.find('a[href="/courses"]').exists()).toBe(false)
     expect(wrapper.find('a[href="/roadmap"]').classes()).toContain('active')
