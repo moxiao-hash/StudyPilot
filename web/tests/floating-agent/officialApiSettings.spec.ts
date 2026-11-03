@@ -31,7 +31,16 @@ describe('OfficialApiSettings Component (local-direct)', () => {
     expect(wrapper.find('[data-testid="direct-mode-badge"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="local-pair-start-btn"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="trial-token-input"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="trial-recheck-btn"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('比较码')
+  })
+
+  it('still shows the manual recheck button in legacy (non-direct) mode', async () => {
+    vi.spyOn(client, 'getKeyStatus').mockResolvedValue({ configured: false, owner: 'legacy-owner', provider: 'deepseek-official', model: 'deepseek-flash' })
+    const wrapper = mountSettings()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="direct-mode-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="trial-recheck-btn"]').exists()).toBe(true)
   })
 
   it('opens real model key configuration without a control token or Bearer header', async () => {

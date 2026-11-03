@@ -30,7 +30,13 @@
         >✓ 本次连接已核验 · <time :datetime="verifiedTime">{{ verifiedTime }}</time></span>
         <span v-else class="muted-text" data-testid="trial-unverified">当前连接尚未核验。请检查本机 Agent 服务是否运行。</span>
 
-        <button class="btn-subtle" data-testid="trial-recheck-btn" :disabled="loading" @click="recheckConnection">
+        <button
+          v-if="!directMode"
+          class="btn-subtle"
+          data-testid="trial-recheck-btn"
+          :disabled="loading"
+          @click="recheckConnection"
+        >
           重新核验
         </button>
       </div>
