@@ -205,6 +205,23 @@ describe('floatingAgentStore (M1 offline)', () => {
     expect(store.lastError).not.toContain('sk-')
     expect(store.messages).toHaveLength(0)
   })
+
+  it('never exposes raw upstream stack details in failed-turn feedback', () => {
+    const store = useFloatingAgentStore()
+    store.applyEvent({
+      eventId: 'evt-failed-stack',
+      sequence: 1,
+      type: 'TURN_FINISHED',
+      turnId: 'turn-fail-002',
+      payload: {
+        endReason: 'FAILED',
+        message: 'Error: provider unavailable\n  at /private/runtime/provider.mjs:12:2',
+      },
+    })
+    expect(store.lastError).toBe('模型回复失败，未收到有效响应；请检查网络或重试')
+    expect(store.lastError).not.toContain('/private/runtime')
+    expect(store.lastError).not.toContain('provider.mjs')
+  })
 })
 
 

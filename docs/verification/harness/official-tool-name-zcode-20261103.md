@@ -41,10 +41,16 @@ DeepSeek 官方 API 工具函数名严格要求符合 `^[a-zA-Z0-9_-]+$` 正则�
 ### 前端失败反馈（`web/src/modules/floating-agent/floatingAgentStore.ts`）
 - 在 `TURN_FINISHED` 且 `endReason === 'FAILED'` 时：
   - 若已有助手消息文本则正常保存历史；
-  - 若无任何助手文本（直接报错结束），主动设置 `lastError` 为可读失败提示（“模型回复失败，未收到有效响应；请检查网络或重试”）；
-  - 严禁包含真实 Key（`sk-`）或堆栈；
+  - 若无任何助手文本（直接报错结束），设置固定公共可读提示 “模型回复失败，未收到有效响应；请检查网络或重试”；
+  - **不读取/展示 `payload.message`**：该字段可能携带底层堆栈与私有路径（如 `/private/runtime/provider.mjs`），统一以固定提示替代；`ERROR` 既有分支与通用错误体系不动；
+  - 严禁包含真实 Key（`sk-`）、堆栈或私有路径；
   - 浮窗界面据此展示重试或设置跳转按钮，杜绝空白假成功；
   - 严格不回退离线 Mock。
+
+## 2b. 收尾任务（official-failure-feedback-final-zcode-20261103）
+- 基线 `27cac4a`，仅修改 `TURN_FINISHED FAILED` 无回答分支为固定公共提示，不展示原始 `payload.message`；新增 `floatingAgentStore.spec.ts` 堆栈泄漏回归测试。
+- 独立组件/store 探针 `official-failure-feedback-independent.spec.ts`（2 项：可读提示、不渲染原始上游堆栈）先 RED（stack 例显示 `/private/runtime`），修复后 **2/2 pass**。
+- 未更改知识库主档案（按本卡要求），未改 transport / 模型 / Key / 预算 / Harness 插件 / ERROR 分支。
 
 ## 3. 验证结果
 
@@ -68,9 +74,12 @@ DeepSeek 官方 API 工具函数名严格要求符合 `^[a-zA-Z0-9_-]+$` 正则�
     7. 仅参数帧不重复输出工具名称（`full tool name is emitted once`）
     8. 重写流保留 `\n\n` 空行 SSE 事件边界
 
+- **失败反馈独立探针** `/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-integration/docs/verification/harness/official-failure-feedback-independent.spec.ts`：
+  - 2 项全部通过（2/2 pass）：失败无回答时给出可读提示；不渲染原始上游堆栈/私有路径。
+
 ### 后端与前端全量回归
 - `pytest agent-service/tests`：**281 passed**（含 `test_official_wire.py` 全部 10 项端到端线缆测试）。
-- `vitest run`：**528 passed**（含新增 `floatingAgentStore.spec.ts` 失败无内容错误提示测试）。
+- `vitest run`：**529 passed**（52 文件全部通过，含 `floatingAgentStore.spec.ts` 失败无内容与堆栈泄漏回归测试）。
 - `vue-tsc --noEmit`：0 错误。
 - `vite build`：构建成功，生产 bundle 扫描无未授权泄露。
 
@@ -78,3 +87,4 @@ DeepSeek 官方 API 工具函数名严格要求符合 `^[a-zA-Z0-9_-]+$` 正则�
 - 真实 Key 仍在已启动的 8116 进程内存中，本任务未读取进程环境或 Key。
 - 未发送真实付费请求，未重置或结算账本。
 - 未重启 8116，等待 Codex 验收后启动新 worker 加载已修代码继续验证。
+- 本卡未 push / 未 merge / 未 deploy；仅本地提交。

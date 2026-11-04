@@ -214,11 +214,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           messages.value.push({ role: 'assistant', content: activeTurn.value!.textContent })
           activeTurn.value = null
         } else if (reason === 'FAILED') {
-          // 官方轮次失败且无任何助手回复：给出可读失败反馈，不留空白假成功，不含 Key/原始堆栈，不回退 Mock
-          const errDetail = typeof e.payload?.message === 'string' ? e.payload.message : ''
-          lastError.value = errDetail && !errDetail.includes('sk-')
-            ? `模型回复失败（${errDetail}），请重试`
-            : '模型回复失败，未收到有效响应；请检查网络或重试'
+          // 官方轮次失败且无任何助手回复：固定公共可读提示，不展示 payload.message（可能含底层堆栈/路径），不回退 Mock
+          lastError.value = '模型回复失败，未收到有效响应；请检查网络或重试'
         }
         break
       }
