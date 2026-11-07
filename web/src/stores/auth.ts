@@ -91,6 +91,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function clearFloatingSession() {
+    if (!import.meta.env.DEV) return
     try {
       const { useFloatingAgentStore } = await import('@/modules/floating-agent/floatingAgentStore')
       const floatingStore = useFloatingAgentStore()

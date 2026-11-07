@@ -81,7 +81,24 @@ def test_create_session_with_invalid_business_token_rejects_401(test_app_and_cli
         },
     )
     assert resp.status_code == 401
-    assert "Java 业务身份核验失败" in resp.json()["error"]["message"]
+    assert "Java 业务凭据无效" in resp.json()["error"]["message"] or "Java 业务身份核验失败" in resp.json()["error"]["message"]
+
+
+def test_create_session_with_java_server_error_returns_502(test_app_and_client, mock_business_client):
+    from app.integration.business_client import BusinessServerError
+    mock_business_client.identity.side_effect = BusinessServerError("Java backend 500 error")
+    _, client = test_app_and_client
+    resp = client.post(
+        "/agent/v1/sessions",
+        headers={"X-StudyPilot-Business-Token": "tok-server-err"},
+        json={
+            "mode": "offline-mock",
+            "identity": {"issuer": "studypilot-java", "subjectRef": "dev-user"},
+        },
+    )
+    assert resp.status_code == 502
+    assert "Java 服务异常" in resp.json()["error"]["message"]
+
 
 
 def test_resume_session_with_different_user_token_rejects_403(test_app_and_client):

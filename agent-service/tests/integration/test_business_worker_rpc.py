@@ -113,3 +113,58 @@ def test_worker_rejects_business_request_when_unbound():
     assert resp["requestId"] == "breq-002"
     assert resp["ok"] is False
     assert resp["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_unbound_inflight_result_not_published_as_success():
+    import threading, time
+    gate = threading.Event()
+    started = threading.Event()
+    envelope = {"toolName": "learning.tasks.list", "toolVersion": 1, "data": ["private"], "truncated": False, "action": None}
+    def invoke(**kw):
+        started.set()
+        gate.wait(1.0)
+        return envelope
+
+    client = MagicMock()
+    client.invoke.side_effect = invoke
+    binding = MagicMock()
+    binding.token = "tok-alice"
+    binding.owner_id = "alice"
+    bm = MagicMock()
+    current_b = [binding]
+    bm.get.side_effect = lambda sid: current_b[0]
+
+    worker = ControlWorker(session_id="session", command=["node"], business_client=client, business_binding_manager=bm)
+    written = []
+    worker._proc = MagicMock()
+    worker._proc.stdin = MagicMock()
+    worker._proc.stdin.write = lambda line: written.append(json.loads(line))
+
+    msg = {"type": "business_request", "requestId": "late", "toolName": "learning.tasks.list", "arguments": {}}
+    worker._handle_business_request(msg)
+    assert started.wait(1.0)
+    current_b[0] = None  # 模拟执行期间解绑
+    gate.set()
+
+    for _ in range(100):
+        if written:
+            break
+        time.sleep(0.005)
+
+    assert len(written) == 1
+    assert not any(m.get("ok") for m in written)
+    assert written[0]["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_duplicate_waiter_threads_are_bounded():
+    from unittest.mock import patch
+    client = MagicMock()
+    bm = MagicMock()
+    worker = ControlWorker(session_id="session", command=["node"], business_client=client, business_binding_manager=bm)
+    worker._proc = MagicMock()
+    msg = {"type": "business_request", "requestId": "dup", "toolName": "learning.tasks.list", "arguments": {}}
+    with patch("app.integration.worker.threading.Thread") as thread:
+        for _ in range(100):
+            worker._handle_business_request(msg)
+        assert thread.call_count <= 16
+

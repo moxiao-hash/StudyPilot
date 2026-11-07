@@ -348,7 +348,7 @@ function openAuthorizedEventStream(opts: EventStreamOptions): EventStreamHandle 
     controller = new AbortController()
     try {
       const response = await fetch(`${opts.baseUrl}/sessions/${encodeURIComponent(opts.sessionId)}/events?subscribeFrom=${from}`, {
-        headers: authHeaders(opts.baseUrl), signal: controller.signal, redirect: 'error', credentials: 'omit',
+        headers: { ...authHeaders(opts.baseUrl), ...businessHeaders(opts.baseUrl) }, signal: controller.signal, redirect: 'error', credentials: 'omit',
       })
       if (!response.ok) {
         if ([401, 403].includes(response.status)) {
@@ -393,7 +393,7 @@ function openAuthorizedEventStream(opts: EventStreamOptions): EventStreamHandle 
 }
 
 export function openEventStream(opts: EventStreamOptions): EventStreamHandle {
-  if (hasTrialAuthorization(opts.baseUrl)) return openAuthorizedEventStream(opts)
+  if (hasTrialAuthorization(opts.baseUrl) || !!businessTokenSupplier?.()) return openAuthorizedEventStream(opts)
   const maxRetries = opts.maxRetries ?? 6
   const backoffBaseMs = opts.backoffBaseMs ?? 500
   const factory = opts.eventSourceFactory ?? ((url: string) => new EventSource(url))

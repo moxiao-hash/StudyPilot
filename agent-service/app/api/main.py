@@ -49,6 +49,8 @@ from app.integration.business_client import (
     BusinessClientError,
     BusinessAuthError,
     BusinessAccessError,
+    BusinessServerError,
+    BusinessNetworkError,
 )
 from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
 
@@ -456,8 +458,10 @@ def create_app(
                     raise HTTPException(401, f"Java 业务凭据无效: {exc}")
                 except BusinessAccessError as exc:
                     raise HTTPException(403, f"Java 业务权限不足: {exc}")
+                except (BusinessServerError, BusinessNetworkError) as exc:
+                    raise HTTPException(502, f"Java 服务异常: {exc}")
                 except Exception as exc:
-                    raise HTTPException(401, f"Java 业务身份核验失败: {exc}")
+                    raise HTTPException(502, f"Java 业务身份核验失败: {exc}")
             elif biz_token:
                 try:
                     binding = business_binding_manager.bind(session_id=sid, token=biz_token)
@@ -468,8 +472,10 @@ def create_app(
                     raise HTTPException(401, f"Java 业务凭据无效: {exc}")
                 except BusinessAccessError as exc:
                     raise HTTPException(403, f"Java 业务权限不足: {exc}")
+                except (BusinessServerError, BusinessNetworkError) as exc:
+                    raise HTTPException(502, f"Java 服务异常: {exc}")
                 except Exception as exc:
-                    raise HTTPException(401, f"Java 业务身份核验失败: {exc}")
+                    raise HTTPException(502, f"Java 业务身份核验失败: {exc}")
 
     @app.get("/agent/v1/settings/key")
     async def get_key_status(request: Request) -> dict:
@@ -743,12 +749,30 @@ def create_app(
                 with manager._lock:
                     rec.extra["businessOwner"] = binding.owner_id
                     manager._write_state(rec)
+            except BusinessAuthError as exc:
+                manager.close(rec.session_id)
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务凭据无效: {exc}"}
+                ), status_code=401)
+            except BusinessAccessError as exc:
+                manager.close(rec.session_id)
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "FORBIDDEN", "message": f"Java 业务权限不足: {exc}"}
+                ), status_code=403)
+            except (BusinessServerError, BusinessNetworkError) as exc:
+                manager.close(rec.session_id)
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": exc.code, "message": f"Java 服务异常: {exc}"}
+                ), status_code=502)
             except Exception as exc:
                 manager.close(rec.session_id)
                 return JSONResponse(_envelope(
                     rid, "REJECTED",
-                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
-                ), status_code=401)
+                    error={"code": "UPSTREAM_FAILED", "message": f"Java 业务身份核验失败: {exc}"}
+                ), status_code=502)
 
         try:
             worker = _start_worker(rec)

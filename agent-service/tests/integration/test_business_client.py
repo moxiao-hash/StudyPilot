@@ -12,6 +12,7 @@ import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import MagicMock
 from urllib.parse import urlparse
 
 import pytest
@@ -293,3 +294,24 @@ def test_business_client_error_classifications_and_no_token_leakage():
             test_client.invoke(token=secret_token, tool_name="roadmap.node.get", arguments={})
     finally:
         server.stop()
+
+
+def test_business_client_rejects_missing_descriptors():
+    c = JavaBusinessClient(base_url="http://127.0.0.1:8081")
+    c._request = lambda *a, **kw: []
+    with pytest.raises(BusinessServerError, match="missing required read tools"):
+        c.tools("synthetic-token")
+
+
+def test_business_client_sanitizes_unicode_escaped_tokens():
+    import io
+    from urllib.error import HTTPError
+    c = JavaBusinessClient(base_url="http://127.0.0.1:8081")
+    token = "SYNTHETIC_ESCAPED_CREDENTIAL"
+    payload = json.dumps({"message": "failure " + token})
+    payload = payload.replace(token, "".join("\\u%04x" % ord(ch) for ch in token))
+    c._opener.open = MagicMock(side_effect=HTTPError("http://127.0.0.1:8081", 500, "failure", {}, io.BytesIO(payload.encode())))
+    with pytest.raises(BusinessServerError) as exc_info:
+        c.identity(token)
+    assert token not in str(exc_info.value)
+

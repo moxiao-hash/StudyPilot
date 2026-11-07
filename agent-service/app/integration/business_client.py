@@ -113,13 +113,15 @@ class JavaBusinessClient:
                 return json.loads(text) if text else {}
         except HTTPError as err:
             err_body = err.read(MAX_RESPONSE_BYTES + 1).decode("utf-8", errors="replace")
-            clean_msg = self._sanitize(err_body or err.reason or str(err.code), token)
+            clean_msg = err_body or err.reason or str(err.code)
             try:
-                parsed_err = json.loads(clean_msg)
+                parsed_err = json.loads(err_body)
                 if isinstance(parsed_err, dict) and "message" in parsed_err:
                     clean_msg = str(parsed_err["message"])
             except Exception:
                 pass
+            # 必须在 JSON 解析后再进行脱敏，防止 Unicode 转义序列在 loads 后还原出敏感 Token
+            clean_msg = self._sanitize(clean_msg, token)
 
             if err.code == 401:
                 raise BusinessAuthError(clean_msg or "Unauthorized") from err
@@ -168,6 +170,10 @@ class JavaBusinessClient:
             if name in seen:
                 raise BusinessServerError(f"Duplicate tool descriptor in catalog: {name}")
             seen.add(name)
+
+        if seen != set(ALLOWED_BUSINESS_TOOLS):
+            missing = set(ALLOWED_BUSINESS_TOOLS) - seen
+            raise BusinessServerError(f"Catalog is missing required read tools: {missing}")
         return res
 
     def invoke(self, token: str, tool_name: str, arguments: dict | None = None) -> dict:

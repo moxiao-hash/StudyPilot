@@ -333,14 +333,7 @@ class ControlWorker:
                 self._send_business_response(rid, ok=ok, result=res, error=err)
                 return
             if rid in self._business_inflight:
-                ev = self._business_inflight[rid]
-                def _wait_and_send():
-                    ev.wait(timeout=15.0)
-                    with self._business_lock:
-                        if rid in self._business_cache:
-                            ok, res, err = self._business_cache[rid]
-                            self._send_business_response(rid, ok=ok, result=res, error=err)
-                threading.Thread(target=_wait_and_send, daemon=True).start()
+                self._business_inflight[rid].append(rid)
                 return
 
             if len(self._business_inflight) >= 16:
@@ -351,8 +344,7 @@ class ControlWorker:
                 )
                 return
 
-            ev = threading.Event()
-            self._business_inflight[rid] = ev
+            self._business_inflight[rid] = []
 
         def _execute():
             from app.integration.business_client import BusinessClientError
@@ -372,6 +364,12 @@ class ControlWorker:
                     tool_name=tool_name,
                     arguments=arguments,
                 )
+
+                # 发布前再次核验绑定！如果在执行期间会话被 unbind 或撤销，拒绝以 ok=true 发布旧结果
+                current_binding = self.business_binding_manager.get(self.session_id)
+                if not current_binding or current_binding.token != token:
+                    raise BusinessClientError("会话在执行期间已被解除绑定或切换", code="UNAUTHORIZED")
+
                 response = (True, res, None)
             except BusinessClientError as exc:
                 clean = self._sanitize_error(str(exc), token)
@@ -384,12 +382,12 @@ class ControlWorker:
                 if len(self._business_cache) >= 256:
                     self._business_cache.pop(next(iter(self._business_cache)))
                 self._business_cache[rid] = response
-                event = self._business_inflight.pop(rid, None)
-                if event:
-                    event.set()
+                duplicates = self._business_inflight.pop(rid, [])
 
             ok, res, err = response
             self._send_business_response(rid, ok=ok, result=res, error=err)
+            for dup_rid in duplicates:
+                self._send_business_response(dup_rid, ok=ok, result=res, error=err)
 
         # 异步线程执行，绝不阻塞 stdout 读循环，防止死锁
         threading.Thread(target=_execute, daemon=True).start()

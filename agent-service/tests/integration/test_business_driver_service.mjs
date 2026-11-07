@@ -75,3 +75,23 @@ test('studyPilotBusiness handles multiple interleaved concurrent requests by req
   assert.equal(r1.data, 'roadmap-data')
   assert.equal(r2.data, 'tasks-data')
 })
+
+test('studyPilotBusiness enforces bounded pending limit (MAX_PENDING 64)', async () => {
+  const emitted = []
+  const rpc = createBusinessRpcHandler((msg) => emitted.push(msg), { timeoutMs: 2000 })
+
+  // 创建 64 个在飞请求
+  for (let i = 0; i < 64; i++) {
+    rpc.service.invoke('roadmap.current.get', { i }).catch(() => {})
+  }
+  assert.equal(emitted.length, 64)
+
+  // 第 65 个请求必须立即拒绝 QUEUE_FULL
+  await assert.rejects(
+    rpc.service.invoke('roadmap.current.get', { overflow: true }),
+    /too many pending/
+  )
+
+  rpc.dispose()
+})
+
