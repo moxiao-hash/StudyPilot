@@ -217,6 +217,8 @@ class ControlWorker:
         ready_timeout_seconds: float = 120.0,
         budget_manager=None,
         on_request: Callable[[str, dict], None] | None = None,
+        business_client=None,
+        business_binding_manager=None,
     ) -> None:
         self.session_id = session_id
         self.command = command
@@ -227,6 +229,8 @@ class ControlWorker:
         self.ready_timeout_seconds = ready_timeout_seconds
         self.budget_manager = budget_manager
         self.on_request = on_request
+        self.business_client = business_client
+        self.business_binding_manager = business_binding_manager
         self._request_evidence: dict[str, dict] = {}
         self._budget_reservations: set[str] = set()
         self._stdin_lock = threading.Lock()
@@ -283,6 +287,8 @@ class ControlWorker:
                 self._handle_request(msg)
             elif kind == "budget":
                 self._handle_budget(msg)
+            elif kind == "business_request":
+                self._handle_business_request(msg)
             elif kind == "ready":
                 self.ready_info = msg
                 self._ready.set()
@@ -303,6 +309,68 @@ class ControlWorker:
                     ev.set()
         # EOF：进程退出
         self._ready.set()
+
+    def _handle_business_request(self, msg: dict) -> None:
+        rid = msg.get("requestId")
+        tool_name = msg.get("toolName")
+        arguments = msg.get("arguments", {})
+
+        def _execute():
+            from app.integration.business_client import BusinessClientError
+
+            if not self.business_binding_manager or not self.business_client:
+                self._send_business_response(
+                    rid,
+                    ok=False,
+                    error={"code": "UNAVAILABLE", "message": "Java 业务客户端未配置"},
+                )
+                return
+
+            binding = self.business_binding_manager.get(self.session_id)
+            if not binding:
+                self._send_business_response(
+                    rid,
+                    ok=False,
+                    error={"code": "UNAUTHORIZED", "message": "会话未绑定有效的业务登录身份"},
+                )
+                return
+
+            try:
+                res = self.business_client.invoke(
+                    token=binding.token,
+                    tool_name=tool_name,
+                    arguments=arguments,
+                )
+                self._send_business_response(rid, ok=True, result=res)
+            except BusinessClientError as exc:
+                self._send_business_response(rid, ok=False, error={"code": exc.code, "message": str(exc)})
+            except Exception as exc:
+                self._send_business_response(rid, ok=False, error={"code": "UPSTREAM_FAILED", "message": str(exc)})
+
+        # 异步线程执行，绝不阻塞 stdout 读循环，防止死锁
+        threading.Thread(target=_execute, daemon=True).start()
+
+    def _send_business_response(
+        self,
+        request_id: str,
+        ok: bool,
+        result: dict | None = None,
+        error: dict | None = None,
+    ) -> None:
+        if self._proc is None or self._proc.stdin is None:
+            return
+        payload = {"type": "business_response", "requestId": request_id, "ok": ok}
+        if ok:
+            payload["result"] = result
+        else:
+            payload["error"] = error
+        line = json.dumps(payload, ensure_ascii=False) + "\n"
+        with self._stdin_lock:
+            try:
+                self._proc.stdin.write(line)
+                self._proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
 
     def _handle_budget(self, msg: dict) -> None:
         from decimal import Decimal

@@ -166,13 +166,25 @@ export async function authorizeLocalTrial(baseUrl: string, token: string): Promi
   }
 }
 
+// M2-Z2: 真实业务 Bearer 凭据仅通过专用请求头向可信本机 Agent 服务传递
+let businessTokenSupplier: (() => string | null) | null = null
+
+export function setBusinessTokenSupplier(supplier: (() => string | null) | null): void {
+  businessTokenSupplier = supplier
+}
+
+function businessHeaders(): Record<string, string> {
+  const token = businessTokenSupplier?.()
+  return token ? { 'X-StudyPilot-Business-Token': token } : {}
+}
+
 function requestBase(url: string): string {
   return url.split('/sessions')[0]!.split('/settings')[0]!
 }
 
 export async function getSessionData(baseUrl: string, sessionId: string, resource: string): Promise<Record<string, unknown>> {
   return parseEnvelope(await fetch(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/${resource}`, {
-    headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
+    headers: { ...authHeaders(baseUrl), ...businessHeaders() }, redirect: 'error', credentials: 'omit',
   }))
 }
 
@@ -187,7 +199,7 @@ export async function logoutLocalTrial(baseUrl: string): Promise<void> {
 function postJson(url: string, body: unknown): Promise<Response> {
   return fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders(requestBase(url)) },
+    headers: { 'Content-Type': 'application/json', ...authHeaders(requestBase(url)), ...businessHeaders() },
     redirect: 'error',
     credentials: 'omit',
     body: JSON.stringify(body),

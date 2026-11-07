@@ -19,6 +19,7 @@
  * op or stdin EOF ends the worker through the launcher's bounded exit.
  */
 
+import { randomUUID } from 'node:crypto'
 import { acceptBudgetResponse } from './official_transport.mjs'
 
 const DRIVER_NAME = 'studypilot-m1z1-worker-driver'
@@ -48,6 +49,72 @@ function errorPayload(error) {
   const code = typeof error?.code === 'string' && error.code.length > 0 ? error.code : 'UPSTREAM_FAILED'
   const message = error instanceof Error ? error.message : String(error)
   return { code, message: message.slice(0, 1000) }
+}
+
+/**
+ * M2-Z2: Handles stdio business RPC to Python management plane.
+ * Exposes studyPilotBusiness service to Cordis context.
+ */
+export function createBusinessRpcHandler(emitFn, { timeoutMs = 15_000 } = {}) {
+  const pending = new Map() // requestId -> { resolve, reject, timer }
+
+  function acceptBusinessResponse(msg) {
+    if (msg?.type !== 'business_response') return false
+    const entry = pending.get(msg.requestId)
+    if (entry) {
+      pending.delete(msg.requestId)
+      clearTimeout(entry.timer)
+      if (msg.ok) {
+        entry.resolve(msg.result)
+      } else {
+        const errObj = msg.error ?? {}
+        const code = errObj.code || 'BUSINESS_FAILED'
+        const message = errObj.message || 'business rpc failed'
+        entry.reject(Object.assign(new Error(message), { code }))
+      }
+    }
+    return true
+  }
+
+  function dispose() {
+    for (const [, entry] of pending.entries()) {
+      clearTimeout(entry.timer)
+      entry.reject(Object.assign(new Error('business rpc disposed'), { code: 'DISPOSED' }))
+    }
+    pending.clear()
+  }
+
+  const service = {
+    isRealBusiness: true,
+    invoke(toolName, args = {}) {
+      if (typeof toolName !== 'string' || !toolName) {
+        return Promise.reject(Object.assign(new Error('toolName must be a non-empty string'), { code: 'INVALID_ARGUMENT' }))
+      }
+      if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+        return Promise.reject(Object.assign(new Error('arguments must be an object'), { code: 'INVALID_ARGUMENT' }))
+      }
+
+      return new Promise((resolve, reject) => {
+        const requestId = `breq-${randomUUID()}`
+        const timer = setTimeout(() => {
+          if (pending.delete(requestId)) {
+            reject(Object.assign(new Error(`business rpc for ${toolName} timed out after ${timeoutMs}ms`), { code: 'TIMEOUT' }))
+          }
+        }, timeoutMs)
+        if (typeof timer?.unref === 'function') timer.unref()
+
+        pending.set(requestId, { resolve, reject, timer })
+        emitFn({
+          type: 'business_request',
+          requestId,
+          toolName,
+          arguments: args,
+        })
+      })
+    },
+  }
+
+  return { service, acceptBusinessResponse, dispose }
 }
 
 /** Forward one op to the control service; never fabricates a success. */
@@ -139,6 +206,14 @@ async function main(ctx) {
     return
   }
 
+  // M2-Z2: 提供 studyPilotBusiness 服务供领域插件调用，非阻塞转发业务 RPC
+  const businessRpc = createBusinessRpcHandler(emit, { timeoutMs: 15_000 })
+  if (ctx.reflect?.provide) {
+    ctx.reflect.provide('studyPilotBusiness', businessRpc.service)
+  } else {
+    ctx.studyPilotBusiness = businessRpc.service
+  }
+
   const listening = new Set()
   const ensureListen = (sessionId) => {
     if (listening.has(sessionId)) return
@@ -162,6 +237,7 @@ async function main(ctx) {
       return
     }
     if (acceptBudgetResponse(req)) return
+    if (businessRpc.acceptBusinessResponse(req)) return
     if (req.type !== 'op') return
     if (req.op === 'shutdown') {
       shuttingDown = true
@@ -194,6 +270,7 @@ async function main(ctx) {
   }
 
   const finish = () => {
+    businessRpc.dispose()
     if (!shuttingDown) {
       shuttingDown = true
       ctx.get('appExit')?.(0)

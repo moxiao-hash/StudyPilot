@@ -44,6 +44,8 @@ from app.runtime.errors import (
 from app.runtime.secret_store import DevEphemeralSecretStore, InvalidKeyError
 from app.runtime.sessions import SessionManager
 from app.runtime.trial_budget import TrialBudgetManager
+from app.integration.business_client import JavaBusinessClient, BusinessClientError
+from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
 
 PROTOCOL_VERSION = "1.0-draft"
 
@@ -92,6 +94,8 @@ def create_app(
     official_only: bool = False,
     pairing_enabled: bool = False,
     local_direct_enabled: bool = False,
+    business_client: JavaBusinessClient | None = None,
+    business_binding_manager: BusinessBindingManager | None = None,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -106,6 +110,12 @@ def create_app(
     manager = SessionManager(state_dir=sd, worker_limit=4, queue_limit=2000, idle_seconds=3600)
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
+
+    # M2-Z2: Java 真实只读业务桥客户端与会话业务身份绑定管理（纯内存）
+    if business_client is None:
+        business_client = JavaBusinessClient()
+    if business_binding_manager is None:
+        business_binding_manager = BusinessBindingManager(client=business_client)
 
     access = OfficialTrialAccess.load(
         official_trial,
@@ -159,6 +169,8 @@ def create_app(
     app.state.secret_store = secret_store
     app.state.budget_manager = budget_manager
     app.state.local_pairing = pairing_manager
+    app.state.business_client = business_client
+    app.state.business_binding = business_binding_manager
 
     def _new_rid() -> str:
         return f"req-{secrets.token_hex(8)}"
@@ -353,6 +365,8 @@ def create_app(
             on_event=_on_worker_event,
             budget_manager=budget_manager,
             on_request=_on_request,
+            business_client=business_client,
+            business_binding_manager=business_binding_manager,
         )
         worker.start()
         return worker
@@ -469,6 +483,7 @@ def create_app(
         if pairing_enabled and pairing_manager:
             pairing_manager.revoke_all()
         secret_store.clear_key(access.owner)
+        business_binding_manager.clear_all()
         return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
 
     @app.post("/agent/v1/settings/logout")
@@ -486,6 +501,7 @@ def create_app(
         else:
             authorization_revoked = True
         secret_store.clear_key(access.owner)
+        business_binding_manager.clear_all()
         return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
 
     @app.post("/agent/v1/pairing/start")
@@ -684,6 +700,21 @@ def create_app(
                     return _err_response(rid, exc2)
             else:
                 return _err_response(rid, exc)
+
+        business_token = request.headers.get("x-studypilot-business-token", "").strip()
+        if business_token:
+            try:
+                binding = business_binding_manager.bind(session_id=rec.session_id, token=business_token)
+                with manager._lock:
+                    rec.extra["businessOwner"] = binding.owner_id
+                    manager._write_state(rec)
+            except Exception as exc:
+                manager.close(rec.session_id)
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
+                ), status_code=401)
+
         try:
             worker = _start_worker(rec)
             provider = "deepseek-official" if mode == "deepseek-official" else "mock"
@@ -722,6 +753,44 @@ def create_app(
             rec = manager.open_for_resume(sid, owner=owner)
         except (NotFound, UpstreamFailed, Conflict) as exc:
             return _err_response(rid, exc)
+
+        business_token = request.headers.get("x-studypilot-business-token", "").strip()
+        expected_business_owner = existing.extra.get("businessOwner") if existing else None
+        if expected_business_owner:
+            if not business_token:
+                existing_binding = business_binding_manager.get(sid)
+                if not existing_binding:
+                    return JSONResponse(_envelope(
+                        rid, "REJECTED",
+                        error={"code": "UNAUTHENTICATED", "message": "服务重启或业务身份失效，请重新验证业务登录身份"}
+                    ), status_code=401)
+            else:
+                try:
+                    business_binding_manager.bind(session_id=sid, token=business_token, expected_owner=expected_business_owner)
+                except BusinessBindingOwnerMismatch as exc:
+                    return JSONResponse(_envelope(
+                        rid, "REJECTED",
+                        error={"code": "FORBIDDEN", "message": f"业务身份与原会话不匹配: {exc}"}
+                    ), status_code=403)
+                except Exception as exc:
+                    return JSONResponse(_envelope(
+                        rid, "REJECTED",
+                        error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
+                    ), status_code=401)
+        elif business_token:
+            try:
+                binding = business_binding_manager.bind(session_id=sid, token=business_token)
+                with manager._lock:
+                    curr = manager.get(sid)
+                    if curr:
+                        curr.extra["businessOwner"] = binding.owner_id
+                        manager._write_state(curr)
+            except Exception as exc:
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
+                ), status_code=401)
+
         spawned_here = False
         with workers_lock:
             worker = workers.get(sid)
@@ -846,13 +915,16 @@ def create_app(
                 result = worker.call("close", {"sessionId": sid})
                 if str(result.get("status")) == "NO_OP":
                     manager.close(sid)
+                    business_binding_manager.unbind(sid)
                     return JSONResponse(_envelope(rid, "NO_OP", session={"sessionId": sid}))
             except (UpstreamFailed, NotFound) as exc:
                 manager.close(sid)
+                business_binding_manager.unbind(sid)
                 return _err_response(rid, exc)
             finally:
                 threading.Thread(target=worker.shutdown, daemon=True).start()
         manager.close(sid)
+        business_binding_manager.unbind(sid)
         return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid}))
 
     @app.get("/agent/v1/sessions/{sid}/snapshot")

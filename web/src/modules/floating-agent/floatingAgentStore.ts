@@ -4,6 +4,7 @@
 // R-Z2：网络动作经 floatingAgentClient 走真实 Python 管理面 API。
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 import {
   clearKey as apiClearKey,
   closeSession as apiClose,
@@ -17,6 +18,7 @@ import {
   logoutLocalTrial,
   openEventStream,
   sendPrompt as apiPrompt,
+  setBusinessTokenSupplier,
   stopTurn as apiStop,
   type EventStreamHandle,
   type KeyStatusResult,
@@ -79,6 +81,16 @@ function readMetadata(baseUrl: string): SessionMetadata | null {
 }
 
 export const useFloatingAgentStore = defineStore('floatingAgent', () => {
+  try {
+    const authStore = useAuthStore()
+    setBusinessTokenSupplier(() => {
+      if (authStore.isDevSynthetic) return null
+      return authStore.accessToken
+    })
+  } catch {
+    // 单元测试中 pinia 未激活时安全忽略
+  }
+
   // 离线演示与运行模式
   const offlineDemo = ref(true)
   const runtimeMode = ref<RuntimeMode>('offline-mock')
