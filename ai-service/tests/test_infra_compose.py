@@ -17,7 +17,7 @@ def test_backend_receives_required_stable_credential_master_key() -> None:
         "INTERNAL_SERVICE_TOKEN: "
         "${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in infra/.env}"
     ) in compose
-    assert '"127.0.0.1:${BACKEND_PORT:-8080}:8080"' in compose
+    assert '"127.0.0.1:${BACKEND_PORT:-8081}:8081"' in compose
     assert "local-dev-internal-token" not in compose
 
 
@@ -28,7 +28,7 @@ def test_full_stack_is_private_persistent_and_health_checked() -> None:
     for service in ("mysql:", "backend:", "ai-service:", "web:", "prometheus:"):
         assert service in compose
     assert 'profiles: ["observability"]' in compose
-    assert "JAVA_BACKEND_BASE_URL: http://backend:8080" in compose
+    assert "JAVA_BACKEND_BASE_URL: http://backend:8081" in compose
     assert "AI_SERVICE_BASE_URL: http://ai-service:8000" in compose
     assert "AGENT_STATE_DB_PATH: /data/agent-state.sqlite3" in compose
     assert "QDRANT_PATH: /data/qdrant" in compose
@@ -65,7 +65,7 @@ def test_container_and_nginx_contracts_do_not_expose_internal_api() -> None:
     assert "FROM node:" in web_dockerfile
     assert "FROM nginxinc/nginx-unprivileged:" in web_dockerfile
     assert "location /api/" in nginx
-    assert "proxy_pass http://backend:8080;" in nginx
+    assert "proxy_pass http://backend:8081;" in nginx
     assert "proxy_read_timeout 130s;" in nginx
     assert "proxy_send_timeout 130s;" in nginx
     body_limit = re.search(r"client_max_body_size\s+(\d+)m;", nginx)
@@ -126,3 +126,19 @@ def test_compose_wires_java_agent_gateway_to_internal_ai_service() -> None:
     assert "studypilot-fastembed-cache:/cache/fastembed" in document["services"][
         "ai-service"
     ]["volumes"]
+
+
+def test_compose_backend_container_internal_port_and_published_port_aligned_to_8081() -> None:
+    root = Path(__file__).resolve().parents[2]
+    document = yaml.safe_load((root / "infra" / "docker-compose.yml").read_text())
+    backend = document["services"]["backend"]
+    assert backend["environment"]["SERVER_PORT"] == "8081"
+    assert backend["ports"] == ["127.0.0.1:${BACKEND_PORT:-8081}:8081"]
+    assert "http://127.0.0.1:8081/actuator/health" in backend["healthcheck"]["test"]
+    assert document["services"]["ai-service"]["environment"]["JAVA_BACKEND_BASE_URL"] == "http://backend:8081"
+    backend_dockerfile = (root / "backend" / "Dockerfile").read_text()
+    assert "EXPOSE 8081" in backend_dockerfile
+    assert "http://127.0.0.1:8081/actuator/health" in backend_dockerfile
+    nginx = (root / "web" / "nginx.conf").read_text()
+    assert "proxy_pass http://backend:8081;" in nginx
+

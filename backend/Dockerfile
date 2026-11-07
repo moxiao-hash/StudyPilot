@@ -13,7 +13,7 @@ RUN apk add --no-cache curl \
     && chown -R studypilot:studypilot /app/data
 COPY --from=builder /workspace/target/studypilot-backend-0.0.1-SNAPSHOT.jar app.jar
 USER studypilot
-EXPOSE 8080
+EXPOSE 8081
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
-    CMD ["curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/actuator/health"]
+    CMD ["curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8081/actuator/health"]
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

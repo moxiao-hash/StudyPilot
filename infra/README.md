@@ -14,7 +14,7 @@ docker compose --env-file infra/.env -f infra/docker-compose.yml up --build
 
 ```text
 http://localhost:5173/health
-http://localhost:8080/actuator/health
+http://localhost:8081/actuator/health
 ```
 
 启用仅监听回环地址的 Prometheus：
