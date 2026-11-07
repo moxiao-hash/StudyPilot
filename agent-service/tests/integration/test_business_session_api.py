@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
-from app.integration.business_client import JavaBusinessClient, BusinessAuthError
+from app.integration.business_client import JavaBusinessClient, BusinessAuthError, ALLOWED_BUSINESS_TOOLS
 
 
 @pytest.fixture
@@ -22,11 +22,15 @@ def mock_business_client():
     client = MagicMock(spec=JavaBusinessClient)
     def fake_identity(token):
         if token == "tok-alice":
-            return {"ownerId": "principal-alice", "allowedTools": ["roadmap.current.get"]}
+            return {"ownerId": "principal-alice", "allowedTools": list(ALLOWED_BUSINESS_TOOLS)}
         if token == "tok-bob":
-            return {"ownerId": "principal-bob", "allowedTools": ["roadmap.current.get"]}
+            return {"ownerId": "principal-bob", "allowedTools": list(ALLOWED_BUSINESS_TOOLS)}
         raise BusinessAuthError("Unauthorized token")
     client.identity.side_effect = fake_identity
+    client.tools.return_value = [
+        {"name": t, "description": f"desc {t}", "parameters": {}, "effect": "READ"}
+        for t in ALLOWED_BUSINESS_TOOLS
+    ]
     return client
 
 

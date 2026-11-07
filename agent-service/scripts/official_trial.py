@@ -147,6 +147,7 @@ def inspect_assembly(config):
             "DSH_STUDYPILOT_PROJECTION_DIR": str(root / "preflight/projections"),
             "DSH_TELEMETRY_DISABLED": "1", "DEEPSEEK_API_KEY": "", "STUDYPILOT_DEEPSEEK_KEY": "",
             "STUDYPILOT_OFFICIAL_TRANSPORT": "1", "STUDYPILOT_OFFICIAL_SESSION": "preflight",
+            "STUDYPILOT_BUSINESS_SOURCE": "synthetic-fixture",
         })
         if command != expected_command or env != expected_env:
             raise ValueError("unknown worker command/environment or credential/test-target override")

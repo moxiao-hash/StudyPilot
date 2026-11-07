@@ -314,4 +314,3 @@ def test_business_client_sanitizes_unicode_escaped_tokens():
     with pytest.raises(BusinessServerError) as exc_info:
         c.identity(token)
     assert token not in str(exc_info.value)
-

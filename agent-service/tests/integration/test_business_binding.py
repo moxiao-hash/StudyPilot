@@ -19,9 +19,23 @@ from app.runtime.business_binding import (
 )
 
 
-def test_business_binding_resolves_owner_from_java_client():
+from app.integration.business_client import ALLOWED_BUSINESS_TOOLS
+
+def _setup_mock_client():
     client = MagicMock()
-    client.identity.return_value = {"ownerId": "principal-alice", "allowedTools": []}
+    client.identity.return_value = {
+        "ownerId": "principal-alice",
+        "allowedTools": list(ALLOWED_BUSINESS_TOOLS),
+    }
+    client.tools.return_value = [
+        {"name": t, "description": f"desc {t}", "parameters": {}, "effect": "READ"}
+        for t in ALLOWED_BUSINESS_TOOLS
+    ]
+    return client
+
+
+def test_business_binding_resolves_owner_from_java_client():
+    client = _setup_mock_client()
 
     mgr = BusinessBindingManager(client=client)
     binding = mgr.bind(session_id="sess-01", token="tok-alice-123")
@@ -30,6 +44,7 @@ def test_business_binding_resolves_owner_from_java_client():
     assert binding.owner_id == "principal-alice"
     assert binding.token == "tok-alice-123"
     client.identity.assert_called_once_with("tok-alice-123")
+    client.tools.assert_called_once_with("tok-alice-123")
 
     # get_binding retrieves from memory
     retrieved = mgr.get("sess-01")
@@ -37,8 +52,11 @@ def test_business_binding_resolves_owner_from_java_client():
 
 
 def test_business_binding_rejects_owner_mismatch():
-    client = MagicMock()
-    client.identity.return_value = {"ownerId": "principal-bob", "allowedTools": []}
+    client = _setup_mock_client()
+    client.identity.return_value = {
+        "ownerId": "principal-bob",
+        "allowedTools": list(ALLOWED_BUSINESS_TOOLS),
+    }
 
     mgr = BusinessBindingManager(client=client)
     # Session already belongs to alice
@@ -47,8 +65,7 @@ def test_business_binding_rejects_owner_mismatch():
 
 
 def test_business_binding_unbind_and_clear():
-    client = MagicMock()
-    client.identity.return_value = {"ownerId": "principal-alice", "allowedTools": []}
+    client = _setup_mock_client()
 
     mgr = BusinessBindingManager(client=client)
     mgr.bind(session_id="sess-01", token="tok-alice")
@@ -64,8 +81,7 @@ def test_business_binding_unbind_and_clear():
 
 
 def test_business_binding_memory_only_not_in_state():
-    client = MagicMock()
-    client.identity.return_value = {"ownerId": "principal-alice", "allowedTools": []}
+    client = _setup_mock_client()
 
     mgr = BusinessBindingManager(client=client)
     mgr.bind(session_id="sess-01", token="secret-token-xyz")

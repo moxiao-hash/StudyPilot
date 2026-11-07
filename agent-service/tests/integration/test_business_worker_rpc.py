@@ -167,4 +167,3 @@ def test_duplicate_waiter_threads_are_bounded():
         for _ in range(100):
             worker._handle_business_request(msg)
         assert thread.call_count <= 16
-

@@ -67,6 +67,7 @@ def build_worker_command(
     api_key: str | None = None,
     mode: str = "offline-mock",
     base_url: str | None = None,
+    business_source: str = "synthetic-fixture",
 ) -> tuple[list[str], dict[str, str]]:
     """组装真实 dsh CLI 启动命令与环境（环境白名单清洗，杜绝宿主机密钥泄漏）。"""
     import os
@@ -180,6 +181,7 @@ def build_worker_command(
         "DSH_TELEMETRY_DISABLED": "1",
         "DEEPSEEK_API_KEY": "",  # 显式空字符串，屏蔽宿主机全局 Key 回退
         "STUDYPILOT_DEEPSEEK_KEY": api_key or "",
+        "STUDYPILOT_BUSINESS_SOURCE": business_source,
         "HOME": str(home),
     })
     command = [node]
@@ -326,14 +328,32 @@ class ControlWorker:
         tool_name = msg.get("toolName")
         arguments = msg.get("arguments", {})
 
+        # 首先核验当前会话绑定！若已解绑，严禁返回任何旧缓存或发起调用
+        current_binding = (
+            self.business_binding_manager.get(self.session_id)
+            if self.business_binding_manager
+            else None
+        )
+        if not current_binding:
+            self._send_business_response(
+                rid,
+                ok=False,
+                error={"code": "UNAUTHORIZED", "message": "会话未绑定有效的业务登录身份"},
+            )
+            return
+
         # 重复 requestId 幂等去重与有界并发
         with self._business_lock:
             if rid in self._business_cache:
-                ok, res, err = self._business_cache[rid]
-                self._send_business_response(rid, ok=ok, result=res, error=err)
-                return
+                cached_token, ok, res, err = self._business_cache[rid]
+                if cached_token == current_binding.token:
+                    self._send_business_response(rid, ok=ok, result=res, error=err)
+                    return
+                del self._business_cache[rid]
+
             if rid in self._business_inflight:
-                self._business_inflight[rid].append(rid)
+                if len(self._business_inflight[rid]) < 16:
+                    self._business_inflight[rid].append(rid)
                 return
 
             if len(self._business_inflight) >= 16:
@@ -349,16 +369,11 @@ class ControlWorker:
         def _execute():
             from app.integration.business_client import BusinessClientError
 
-            token = ""
+            token = current_binding.token
             try:
-                if not self.business_binding_manager or not self.business_client:
+                if not self.business_client:
                     raise BusinessClientError("Java 业务客户端未配置", code="UNAVAILABLE")
 
-                binding = self.business_binding_manager.get(self.session_id)
-                if not binding:
-                    raise BusinessClientError("会话未绑定有效的业务登录身份", code="UNAUTHORIZED")
-
-                token = binding.token
                 res = self.business_client.invoke(
                     token=token,
                     tool_name=tool_name,
@@ -366,17 +381,21 @@ class ControlWorker:
                 )
 
                 # 发布前再次核验绑定！如果在执行期间会话被 unbind 或撤销，拒绝以 ok=true 发布旧结果
-                current_binding = self.business_binding_manager.get(self.session_id)
-                if not current_binding or current_binding.token != token:
+                active_binding = (
+                    self.business_binding_manager.get(self.session_id)
+                    if self.business_binding_manager
+                    else None
+                )
+                if not active_binding or active_binding.token != token:
                     raise BusinessClientError("会话在执行期间已被解除绑定或切换", code="UNAUTHORIZED")
 
-                response = (True, res, None)
+                response = (token, True, res, None)
             except BusinessClientError as exc:
                 clean = self._sanitize_error(str(exc), token)
-                response = (False, None, {"code": exc.code, "message": clean})
+                response = (token, False, None, {"code": exc.code, "message": clean})
             except Exception as exc:
                 clean = self._sanitize_error(str(exc), token)
-                response = (False, None, {"code": "UPSTREAM_FAILED", "message": clean})
+                response = (token, False, None, {"code": "UPSTREAM_FAILED", "message": clean})
 
             with self._business_lock:
                 if len(self._business_cache) >= 256:
@@ -384,7 +403,7 @@ class ControlWorker:
                 self._business_cache[rid] = response
                 duplicates = self._business_inflight.pop(rid, [])
 
-            ok, res, err = response
+            cached_token, ok, res, err = response
             self._send_business_response(rid, ok=ok, result=res, error=err)
             for dup_rid in duplicates:
                 self._send_business_response(dup_rid, ok=ok, result=res, error=err)

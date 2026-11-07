@@ -354,6 +354,7 @@ def create_app(
         owner = rec.owner
         api_key = secret_store.get_key(owner) if mode == "deepseek-official" else None
         base_url = integration.get("base_url") if mode == "deepseek-official" else None
+        business_source = rec.extra.get("businessSource", "synthetic-fixture")
         command, env = build_worker_command(
             session_id=rec.session_id,
             runtime_root=Path(integration["runtime_root"]),
@@ -363,6 +364,7 @@ def create_app(
             api_key=api_key,
             mode=mode,
             base_url=base_url,
+            business_source=business_source,
         )
         worker = ControlWorker(
             session_id=rec.session_id,
@@ -743,6 +745,28 @@ def create_app(
                 return _err_response(rid, exc)
 
         business_token = request.headers.get("x-studypilot-business-token", "").strip()
+        requested_source = body.get("businessSource")
+        if requested_source is not None:
+            if requested_source not in ("java-real", "synthetic-fixture"):
+                manager.close(rec.session_id)
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "INVALID_REQUEST", "message": f"unknown businessSource: {requested_source}"}
+                ), status_code=400)
+            if requested_source == "java-real" and not business_token:
+                manager.close(rec.session_id)
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": "java-real 模式必须提供有效的业务登录身份"}
+                ), status_code=401)
+            business_source = requested_source
+        else:
+            business_source = "java-real" if business_token else "synthetic-fixture"
+
+        with manager._lock:
+            rec.extra["businessSource"] = business_source
+            manager._write_state(rec)
+
         if business_token:
             try:
                 binding = business_binding_manager.bind(session_id=rec.session_id, token=business_token)

@@ -60,6 +60,17 @@ class BusinessBindingManager:
         if not owner_id or not isinstance(owner_id, str):
             raise BusinessBindingError("Java backend returned invalid ownerId")
 
+        # 生产消费路径：实际核验 Java 真实 /tools 能力目录完整性与只读契约
+        self.client.tools(token)
+
+        # 校验 allowedTools 若提供必须匹配四项只读白名单
+        from app.integration.business_client import ALLOWED_BUSINESS_TOOLS, BusinessServerError
+        allowed_tools = identity_res.get("allowedTools")
+        if allowed_tools is not None and set(allowed_tools) != set(ALLOWED_BUSINESS_TOOLS):
+            raise BusinessServerError(
+                f"Java identity allowedTools mismatch: expected {list(ALLOWED_BUSINESS_TOOLS)}, got {allowed_tools}"
+            )
+
         if expected_owner is not None and owner_id != expected_owner:
             raise BusinessBindingOwnerMismatch(
                 f"Resolved Java owner '{owner_id}' does not match expected session owner '{expected_owner}'"
