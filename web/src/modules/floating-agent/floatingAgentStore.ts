@@ -581,8 +581,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     return restartPromise
   }
 
-  /** 演示退出或登出：彻底清理本模式会话、SSE、ID 与游标。 */
-  async function closeAndReset(baseUrl = defaultBaseUrl()): Promise<void> {
+  /** 演示退出或登出：彻底清理本模式会话、SSE、ID 与游标。支持保留本机 Provider Key。 */
+  async function closeAndReset(baseUrl = defaultBaseUrl(), { preserveProviderKey = false } = {}): Promise<void> {
     try { selectService(baseUrl) }
     catch { initialized = true; activeBaseUrl = baseUrl }
     sessionGen++
@@ -603,12 +603,12 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         // ignore
       }
     }
-    if (hasTrialAuthorization(baseUrl)) {
+    if (!preserveProviderKey && hasTrialAuthorization(baseUrl)) {
       try { await logoutLocalTrial(baseUrl) }
       catch (e) { markDisconnected(); lastError.value = e instanceof Error ? e.message : String(e) }
+      keyConfigured.value = false
+      budgetInfo.value = null
     }
-    keyConfigured.value = false
-    budgetInfo.value = null
     runtimeMode.value = 'offline-mock'
     awaitingAuthorization.value = false
     sessionOwner.value = 'offline-demo'

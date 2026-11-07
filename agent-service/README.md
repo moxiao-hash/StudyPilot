@@ -20,7 +20,7 @@ Python-based lightweight management plane for StudyPilot Harness integration.
   ```
 - **Python → Worker**：
   ```json
-  {"type": "business_response", "requestId": "breq-...", "ok": true, "result": {"status": "SUCCESS", "result": {...}, "error": null}}
+  {"type": "business_response", "requestId": "breq-...", "ok": true, "result": {"toolName": "roadmap.current.get", "toolVersion": 1, "data": {...}, "truncated": false, "action": null}}
   ```
   或失败响应：
   ```json
@@ -31,8 +31,17 @@ Python-based lightweight management plane for StudyPilot Harness integration.
 
 在 `worker_driver.mjs` 中注册 Cordis 服务 `studyPilotBusiness`：
 ```typescript
+interface AgentToolInvocationResponse {
+  toolName: string
+  toolVersion: number
+  data: unknown
+  truncated: boolean
+  action: string | null
+}
+
 interface StudyPilotBusiness {
-  isRealBusiness: boolean
+  readonly isRealBusiness: boolean
+  readonly businessSource: 'java-real' | 'synthetic-fixture'
   invoke(toolName: string, arguments?: Record<string, unknown>): Promise<AgentToolInvocationResponse>
 }
 ```

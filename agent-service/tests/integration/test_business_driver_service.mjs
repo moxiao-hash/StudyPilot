@@ -21,14 +21,15 @@ test('studyPilotBusiness service emits business_request and settles upon busines
     type: 'business_response',
     requestId: req.requestId,
     ok: true,
-    result: { status: 'SUCCESS', result: { roadmapTitle: 'Real Java' } },
+    result: { toolName: 'roadmap.current.get', toolVersion: 1, data: { roadmapTitle: 'Real Java' }, truncated: false, action: null },
   }
   const handled = rpc.acceptBusinessResponse(simulatedResponse)
   assert.equal(handled, true)
 
   const result = await promise
-  assert.equal(result.status, 'SUCCESS')
-  assert.equal(result.result.roadmapTitle, 'Real Java')
+  assert.equal(result.toolName, 'roadmap.current.get')
+  assert.equal(result.data.roadmapTitle, 'Real Java')
+  assert.equal(result.truncated, false)
 })
 
 test('studyPilotBusiness rejects on ok:false response without hang', async () => {
@@ -61,16 +62,16 @@ test('studyPilotBusiness handles multiple interleaved concurrent requests by req
     type: 'business_response',
     requestId: emitted[1].requestId,
     ok: true,
-    result: { status: 'SUCCESS', result: 'tasks-data' },
+    result: { toolName: 'learning.tasks.list', toolVersion: 1, data: 'tasks-data', truncated: false, action: null },
   })
   rpc.acceptBusinessResponse({
     type: 'business_response',
     requestId: emitted[0].requestId,
     ok: true,
-    result: { status: 'SUCCESS', result: 'roadmap-data' },
+    result: { toolName: 'roadmap.current.get', toolVersion: 1, data: 'roadmap-data', truncated: false, action: null },
   })
 
   const [r1, r2] = await Promise.all([p1, p2])
-  assert.equal(r1.result, 'roadmap-data')
-  assert.equal(r2.result, 'tasks-data')
+  assert.equal(r1.data, 'roadmap-data')
+  assert.equal(r2.data, 'tasks-data')
 })

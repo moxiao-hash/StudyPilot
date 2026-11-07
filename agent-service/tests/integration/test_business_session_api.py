@@ -106,7 +106,8 @@ def test_resume_session_with_different_user_token_rejects_403(test_app_and_clien
         },
     )
     assert resume_resp.status_code == 403
-    assert "业务身份与原会话不匹配" in resume_resp.json()["error"]["message"]
+    detail = resume_resp.json().get("detail") or resume_resp.json().get("error", {}).get("message", "")
+    assert "业务身份与原会话不匹配" in detail
 
 
 def test_resume_session_after_restart_without_token_rejects_401(test_app_and_client):
@@ -133,7 +134,8 @@ def test_resume_session_after_restart_without_token_rejects_401(test_app_and_cli
         },
     )
     assert resume_resp.status_code == 401
-    assert "重新验证" in resume_resp.json()["error"]["message"]
+    detail = resume_resp.json().get("detail") or resume_resp.json().get("error", {}).get("message", "")
+    assert "业务登录凭据" in detail or "重新验证" in detail
 
 
 def test_close_session_unbinds_token(test_app_and_client):
@@ -149,6 +151,10 @@ def test_close_session_unbinds_token(test_app_and_client):
     sid = resp.json()["session"]["sessionId"]
     assert app.state.business_binding.get(sid) is not None
 
-    close_resp = client.post(f"/agent/v1/sessions/{sid}/close", json={})
+    close_resp = client.post(
+        f"/agent/v1/sessions/{sid}/close",
+        headers={"X-StudyPilot-Business-Token": "tok-alice"},
+        json={},
+    )
     assert close_resp.status_code == 200
     assert app.state.business_binding.get(sid) is None

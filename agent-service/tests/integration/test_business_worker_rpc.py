@@ -19,9 +19,11 @@ from app.integration.worker import ControlWorker
 def test_worker_handles_business_request_when_bound():
     business_client = MagicMock()
     business_client.invoke.return_value = {
-        "status": "SUCCESS",
-        "result": {"roadmap": {"title": "Real Java Roadmap"}},
-        "error": None,
+        "toolName": "roadmap.current.get",
+        "toolVersion": 1,
+        "data": {"roadmap": {"title": "Real Java Roadmap"}},
+        "truncated": False,
+        "action": None,
     }
     binding_manager = MagicMock()
     binding = MagicMock()
@@ -69,7 +71,8 @@ def test_worker_handles_business_request_when_bound():
     assert resp["type"] == "business_response"
     assert resp["requestId"] == "breq-001"
     assert resp["ok"] is True
-    assert resp["result"]["status"] == "SUCCESS"
+    assert resp["result"]["toolName"] == "roadmap.current.get"
+    assert resp["result"]["data"]["roadmap"]["title"] == "Real Java Roadmap"
     assert "token" not in written[0]
     assert "owner" not in written[0]
 

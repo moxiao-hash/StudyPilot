@@ -44,7 +44,12 @@ from app.runtime.errors import (
 from app.runtime.secret_store import DevEphemeralSecretStore, InvalidKeyError
 from app.runtime.sessions import SessionManager
 from app.runtime.trial_budget import TrialBudgetManager
-from app.integration.business_client import JavaBusinessClient, BusinessClientError
+from app.integration.business_client import (
+    JavaBusinessClient,
+    BusinessClientError,
+    BusinessAuthError,
+    BusinessAccessError,
+)
 from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
 
 PROTOCOL_VERSION = "1.0-draft"
@@ -436,6 +441,36 @@ def create_app(
             if require_key and not secret_store.get_key(access.owner):
                 raise HTTPException(401, "official API key is not configured or was revoked")
 
+        if rec is not None:
+            expected_biz_owner = rec.extra.get("businessOwner")
+            biz_token = request.headers.get("x-studypilot-business-token", "").strip()
+            if expected_biz_owner:
+                # 绑有业务身份的会话，所有操作均必须携带匹配的有效业务 Token
+                if not biz_token:
+                    raise HTTPException(401, "缺少业务登录凭据 X-StudyPilot-Business-Token")
+                try:
+                    business_binding_manager.bind(session_id=sid, token=biz_token, expected_owner=expected_biz_owner)
+                except BusinessBindingOwnerMismatch as exc:
+                    raise HTTPException(403, f"业务身份与原会话不匹配: {exc}")
+                except BusinessAuthError as exc:
+                    raise HTTPException(401, f"Java 业务凭据无效: {exc}")
+                except BusinessAccessError as exc:
+                    raise HTTPException(403, f"Java 业务权限不足: {exc}")
+                except Exception as exc:
+                    raise HTTPException(401, f"Java 业务身份核验失败: {exc}")
+            elif biz_token:
+                try:
+                    binding = business_binding_manager.bind(session_id=sid, token=biz_token)
+                    with manager._lock:
+                        rec.extra["businessOwner"] = binding.owner_id
+                        manager._write_state(rec)
+                except BusinessAuthError as exc:
+                    raise HTTPException(401, f"Java 业务凭据无效: {exc}")
+                except BusinessAccessError as exc:
+                    raise HTTPException(403, f"Java 业务权限不足: {exc}")
+                except Exception as exc:
+                    raise HTTPException(401, f"Java 业务身份核验失败: {exc}")
+
     @app.get("/agent/v1/settings/key")
     async def get_key_status(request: Request) -> dict:
         _assert_official_access(request)
@@ -758,25 +793,22 @@ def create_app(
         expected_business_owner = existing.extra.get("businessOwner") if existing else None
         if expected_business_owner:
             if not business_token:
-                existing_binding = business_binding_manager.get(sid)
-                if not existing_binding:
-                    return JSONResponse(_envelope(
-                        rid, "REJECTED",
-                        error={"code": "UNAUTHENTICATED", "message": "服务重启或业务身份失效，请重新验证业务登录身份"}
-                    ), status_code=401)
-            else:
-                try:
-                    business_binding_manager.bind(session_id=sid, token=business_token, expected_owner=expected_business_owner)
-                except BusinessBindingOwnerMismatch as exc:
-                    return JSONResponse(_envelope(
-                        rid, "REJECTED",
-                        error={"code": "FORBIDDEN", "message": f"业务身份与原会话不匹配: {exc}"}
-                    ), status_code=403)
-                except Exception as exc:
-                    return JSONResponse(_envelope(
-                        rid, "REJECTED",
-                        error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
-                    ), status_code=401)
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": "缺少业务登录凭据，请重新验证业务登录身份"}
+                ), status_code=401)
+            try:
+                business_binding_manager.bind(session_id=sid, token=business_token, expected_owner=expected_business_owner)
+            except BusinessBindingOwnerMismatch as exc:
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "FORBIDDEN", "message": f"业务身份与原会话不匹配: {exc}"}
+                ), status_code=403)
+            except Exception as exc:
+                return JSONResponse(_envelope(
+                    rid, "REJECTED",
+                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
+                ), status_code=401)
         elif business_token:
             try:
                 binding = business_binding_manager.bind(session_id=sid, token=business_token)

@@ -35,9 +35,13 @@ export function registerRuntimeContext(ctx, config) {
     ? '本次为 loopback Fake Wire 工程测试，不是真实模型响应，不能据此证明模型能力。'
     : transport === 'official' ? '本次装配固定官方接口 https://api.deepseek.com；装配配置不等于已经调用成功，实际请求状态由服务端核验。'
       : '本次为固定离线 Mock，不是真实模型响应。'
+  const isReal = config.businessSource === 'java-real' || (config.businessSource !== 'synthetic-fixture' && (transport === 'official' || transport === 'fake-wire'))
+  const bizDetail = isReal
+    ? '业务工具数据为真实 Java 后端只读数据（经由受限 RPC 访问 http://127.0.0.1:8081），与模型来源分别说明。'
+    : '业务工具数据为合成只读数据，与模型来源分别说明。'
   ctx.systemPrompt.section({
     name: 'studypilot:runtime-source', order: 1100, interpolate: false,
-    text: `可信运行配置：transport=${transport}，provider=${provider}，model=${model}。${detail}业务工具数据为合成只读数据，与模型来源分别说明。`,
+    text: `可信运行配置：transport=${transport}，provider=${provider}，model=${model}。${detail}${bizDetail}`,
   })
 }
 
@@ -55,8 +59,9 @@ function errorPayload(error) {
  * M2-Z2: Handles stdio business RPC to Python management plane.
  * Exposes studyPilotBusiness service to Cordis context.
  */
-export function createBusinessRpcHandler(emitFn, { timeoutMs = 15_000 } = {}) {
+export function createBusinessRpcHandler(emitFn, { timeoutMs = 15_000, businessSource = 'java-real' } = {}) {
   const pending = new Map() // requestId -> { resolve, reject, timer }
+  const MAX_PENDING = 64
 
   function acceptBusinessResponse(msg) {
     if (msg?.type !== 'business_response') return false
@@ -85,13 +90,17 @@ export function createBusinessRpcHandler(emitFn, { timeoutMs = 15_000 } = {}) {
   }
 
   const service = {
-    isRealBusiness: true,
+    isRealBusiness: businessSource === 'java-real',
+    businessSource,
     invoke(toolName, args = {}) {
       if (typeof toolName !== 'string' || !toolName) {
         return Promise.reject(Object.assign(new Error('toolName must be a non-empty string'), { code: 'INVALID_ARGUMENT' }))
       }
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
         return Promise.reject(Object.assign(new Error('arguments must be an object'), { code: 'INVALID_ARGUMENT' }))
+      }
+      if (pending.size >= MAX_PENDING) {
+        return Promise.reject(Object.assign(new Error('too many pending business rpc requests'), { code: 'QUEUE_FULL' }))
       }
 
       return new Promise((resolve, reject) => {
@@ -198,7 +207,7 @@ export function createLineBuffer(onLine, { maxBytes = 1024 * 1024, onLog } = {})
   }
 }
 
-async function main(ctx) {
+async function main(ctx, config = {}) {
   const control = ctx.studyPilotControl
   if (control === undefined) {
     emit({ type: 'fatal', error: { code: 'UPSTREAM_FAILED', message: 'ctx.studyPilotControl is not available' } })
@@ -207,7 +216,9 @@ async function main(ctx) {
   }
 
   // M2-Z2: 提供 studyPilotBusiness 服务供领域插件调用，非阻塞转发业务 RPC
-  const businessRpc = createBusinessRpcHandler(emit, { timeoutMs: 15_000 })
+  const isReal = config.businessSource === 'java-real' || (config.businessSource !== 'synthetic-fixture' && (config.transport === 'official' || config.transport === 'fake-wire'))
+  const businessSource = isReal ? 'java-real' : 'synthetic-fixture'
+  const businessRpc = createBusinessRpcHandler(emit, { timeoutMs: 15_000, businessSource })
   if (ctx.reflect?.provide) {
     ctx.reflect.provide('studyPilotBusiness', businessRpc.service)
   } else {
@@ -304,7 +315,7 @@ export function apply(ctx, config) {
   registerRuntimeContext(ctx, config)
   const ready = ctx.get('appReady')
   const start = () => {
-    void main(ctx)
+    void main(ctx, config)
   }
   if (ready !== undefined) ready.onReady(start)
   else setTimeout(start, 0)

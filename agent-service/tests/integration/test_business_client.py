@@ -132,9 +132,11 @@ class MockJavaHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(json.dumps({
-            "status": "SUCCESS",
-            "result": {"tool": tool_name, "data": "real-java-content"},
-            "error": None,
+            "toolName": tool_name,
+            "toolVersion": 1,
+            "data": {"tool": tool_name, "content": "real-java-content"},
+            "truncated": False,
+            "action": None,
         }).encode("utf-8"))
 
 
@@ -210,8 +212,10 @@ def test_business_client_invoke_arguments_strict_payload():
             tool_name="roadmap.current.get",
             arguments={"nodeId": "node-1"},
         )
-        assert resp["status"] == "SUCCESS"
-        assert resp["result"]["tool"] == "roadmap.current.get"
+        assert resp["toolName"] == "roadmap.current.get"
+        assert resp["toolVersion"] == 1
+        assert resp["truncated"] is False
+        assert resp["action"] is None
 
         # 检查发往 Java 的 JSON 严格仅有 arguments
         req = server.requests[-1]
@@ -233,7 +237,7 @@ def test_business_client_preserves_raw_envelope_including_null_data():
         server.custom_response = lambda path, headers, body: (
             200,
             {"Content-Type": "application/json"},
-            json.dumps({"status": "SUCCESS", "result": None, "error": None}),
+            json.dumps({"toolName": "roadmap.current.get", "toolVersion": 1, "data": None, "truncated": False, "action": None}),
         )
         test_client = JavaBusinessClient(base_url="http://127.0.0.1:18081", _allow_test_port=True)
         resp = test_client.invoke(
@@ -242,8 +246,9 @@ def test_business_client_preserves_raw_envelope_including_null_data():
             arguments={},
         )
         # 必须原样返回 null，绝不能回退为离线合成路线图 fixture！
-        assert resp["status"] == "SUCCESS"
-        assert resp["result"] is None
+        assert isinstance(resp, dict)
+        assert resp["data"] is None
+        assert resp["truncated"] is False
     finally:
         server.stop()
 

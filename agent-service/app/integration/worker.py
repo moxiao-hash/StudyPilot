@@ -234,6 +234,9 @@ class ControlWorker:
         self._request_evidence: dict[str, dict] = {}
         self._budget_reservations: set[str] = set()
         self._stdin_lock = threading.Lock()
+        self._business_cache: dict[str, tuple[bool, dict | None, dict | None]] = {}
+        self._business_inflight: dict[str, threading.Event] = {}
+        self._business_lock = threading.Lock()
 
         self._proc: subprocess.Popen | None = None
         self._pending: dict[str, threading.Event] = {}
@@ -310,42 +313,83 @@ class ControlWorker:
         # EOF：进程退出
         self._ready.set()
 
+    def _sanitize_error(self, message: str, token: str = "") -> str:
+        clean = str(message or "")
+        if token and token in clean:
+            clean = clean.replace(token, "[REDACTED]")
+        return clean[:500]
+
     def _handle_business_request(self, msg: dict) -> None:
         rid = msg.get("requestId")
+        if not rid or not isinstance(rid, str):
+            return
         tool_name = msg.get("toolName")
         arguments = msg.get("arguments", {})
+
+        # 重复 requestId 幂等去重与有界并发
+        with self._business_lock:
+            if rid in self._business_cache:
+                ok, res, err = self._business_cache[rid]
+                self._send_business_response(rid, ok=ok, result=res, error=err)
+                return
+            if rid in self._business_inflight:
+                ev = self._business_inflight[rid]
+                def _wait_and_send():
+                    ev.wait(timeout=15.0)
+                    with self._business_lock:
+                        if rid in self._business_cache:
+                            ok, res, err = self._business_cache[rid]
+                            self._send_business_response(rid, ok=ok, result=res, error=err)
+                threading.Thread(target=_wait_and_send, daemon=True).start()
+                return
+
+            if len(self._business_inflight) >= 16:
+                self._send_business_response(
+                    rid,
+                    ok=False,
+                    error={"code": "QUEUE_FULL", "message": "Too many concurrent business requests"},
+                )
+                return
+
+            ev = threading.Event()
+            self._business_inflight[rid] = ev
 
         def _execute():
             from app.integration.business_client import BusinessClientError
 
-            if not self.business_binding_manager or not self.business_client:
-                self._send_business_response(
-                    rid,
-                    ok=False,
-                    error={"code": "UNAVAILABLE", "message": "Java 业务客户端未配置"},
-                )
-                return
-
-            binding = self.business_binding_manager.get(self.session_id)
-            if not binding:
-                self._send_business_response(
-                    rid,
-                    ok=False,
-                    error={"code": "UNAUTHORIZED", "message": "会话未绑定有效的业务登录身份"},
-                )
-                return
-
+            token = ""
             try:
+                if not self.business_binding_manager or not self.business_client:
+                    raise BusinessClientError("Java 业务客户端未配置", code="UNAVAILABLE")
+
+                binding = self.business_binding_manager.get(self.session_id)
+                if not binding:
+                    raise BusinessClientError("会话未绑定有效的业务登录身份", code="UNAUTHORIZED")
+
+                token = binding.token
                 res = self.business_client.invoke(
-                    token=binding.token,
+                    token=token,
                     tool_name=tool_name,
                     arguments=arguments,
                 )
-                self._send_business_response(rid, ok=True, result=res)
+                response = (True, res, None)
             except BusinessClientError as exc:
-                self._send_business_response(rid, ok=False, error={"code": exc.code, "message": str(exc)})
+                clean = self._sanitize_error(str(exc), token)
+                response = (False, None, {"code": exc.code, "message": clean})
             except Exception as exc:
-                self._send_business_response(rid, ok=False, error={"code": "UPSTREAM_FAILED", "message": str(exc)})
+                clean = self._sanitize_error(str(exc), token)
+                response = (False, None, {"code": "UPSTREAM_FAILED", "message": clean})
+
+            with self._business_lock:
+                if len(self._business_cache) >= 256:
+                    self._business_cache.pop(next(iter(self._business_cache)))
+                self._business_cache[rid] = response
+                event = self._business_inflight.pop(rid, None)
+                if event:
+                    event.set()
+
+            ok, res, err = response
+            self._send_business_response(rid, ok=ok, result=res, error=err)
 
         # 异步线程执行，绝不阻塞 stdout 读循环，防止死锁
         threading.Thread(target=_execute, daemon=True).start()

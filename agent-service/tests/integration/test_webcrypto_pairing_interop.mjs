@@ -3,9 +3,13 @@ import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const pythonBin = resolve(__dirname, '../../../.venv/bin/python')
+const defaultPython = resolve(__dirname, '../../../.venv/bin/python')
+const fallbackPython = resolve(__dirname, '../../../../m1-zcode/.venv/bin/python')
+const pythonBin = process.env.PYTHON_BIN
+  || (existsSync(defaultPython) ? defaultPython : fallbackPython)
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64url')

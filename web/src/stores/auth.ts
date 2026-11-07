@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { authApi } from '@/services/current/auth'
 import { TOKEN_EXPIRES_KEY, TOKEN_STORAGE_KEY } from '@/services/http'
 import type { User } from '@/types/api'
@@ -90,12 +90,32 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
   }
 
+  async function clearFloatingSession() {
+    try {
+      const { useFloatingAgentStore } = await import('@/modules/floating-agent/floatingAgentStore')
+      const floatingStore = useFloatingAgentStore()
+      await floatingStore.closeAndReset(undefined, { preserveProviderKey: true })
+    } catch {
+      // ignore
+    }
+  }
+
+  watch(
+    () => user.value?.id,
+    (newId, oldId) => {
+      if (oldId && newId !== oldId) {
+        void clearFloatingSession()
+      }
+    }
+  )
+
   function applySession(token: string, expiresAt: string, u: User) {
     const previousOwnerId = user.value?.id
     const isDifferentOwner = previousOwnerId && previousOwnerId !== u.id
 
     if (isDifferentOwner) {
       clearOwnerIsolationState(previousOwnerId)
+      void clearFloatingSession()
     }
 
     accessToken.value = token
@@ -150,6 +170,7 @@ export const useAuthStore = defineStore('auth', () => {
   function clearSession() {
     const previousOwnerId = user.value?.id
     clearOwnerIsolationState(previousOwnerId)
+    void clearFloatingSession()
 
     accessToken.value = null
     user.value = null

@@ -56,7 +56,7 @@ class BusinessNetworkError(BusinessClientError):
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise BusinessNetworkError(f"HTTP redirect to {newurl} is blocked")
+        raise BusinessNetworkError("HTTP redirect is blocked")
 
 
 class JavaBusinessClient:
@@ -83,9 +83,11 @@ class JavaBusinessClient:
         )
 
     def _sanitize(self, message: str, token: str) -> str:
+        if not message:
+            return ""
         if token and token in message:
-            return message.replace(token, "[REDACTED]")
-        return message
+            message = message.replace(token, "[REDACTED]")
+        return message[:500]
 
     def _request(self, method: str, path: str, token: str, body: dict | None = None) -> dict | list:
         if not token or not isinstance(token, str):
@@ -110,7 +112,7 @@ class JavaBusinessClient:
                 text = content.decode("utf-8")
                 return json.loads(text) if text else {}
         except HTTPError as err:
-            err_body = err.read().decode("utf-8", errors="replace")
+            err_body = err.read(MAX_RESPONSE_BYTES + 1).decode("utf-8", errors="replace")
             clean_msg = self._sanitize(err_body or err.reason or str(err.code), token)
             try:
                 parsed_err = json.loads(clean_msg)
@@ -152,6 +154,20 @@ class JavaBusinessClient:
         res = self._request("GET", "/api/harness/business/tools", token)
         if not isinstance(res, list):
             raise BusinessServerError("Invalid tools response from Java backend")
+
+        seen = set()
+        for desc in res:
+            if not isinstance(desc, dict):
+                raise BusinessServerError("Descriptor must be a dictionary")
+            name = desc.get("name")
+            effect = desc.get("effect")
+            if name not in ALLOWED_BUSINESS_TOOLS:
+                raise BusinessAccessError(f"Catalog contains forbidden non-whitelisted tool: {name}")
+            if effect != "READ":
+                raise BusinessAccessError(f"Catalog contains non-READ tool: {name} (effect={effect})")
+            if name in seen:
+                raise BusinessServerError(f"Duplicate tool descriptor in catalog: {name}")
+            seen.add(name)
         return res
 
     def invoke(self, token: str, tool_name: str, arguments: dict | None = None) -> dict:
@@ -159,6 +175,7 @@ class JavaBusinessClient:
 
         Payload strictly contains only {"arguments": arguments}.
         Rejects non-whitelisted tools locally without dispatching network calls.
+        Validates real Java AgentToolInvocationResponse envelope.
         """
         if tool_name not in ALLOWED_BUSINESS_TOOLS:
             raise BusinessAccessError(
@@ -170,6 +187,31 @@ class JavaBusinessClient:
 
         body = {"arguments": args_payload}
         res = self._request("POST", f"/api/harness/business/tools/{tool_name}/invoke", token, body=body)
-        if not isinstance(res, dict) or "status" not in res:
-            raise BusinessServerError("Invalid tool invocation envelope from Java backend")
+        if not isinstance(res, dict):
+            raise BusinessServerError("Invalid tool invocation envelope: response must be a JSON object")
+
+        # 拒绝虚构的 status/result 伪成功信封
+        if "status" in res or "result" in res:
+            raise BusinessServerError("Invalid tool invocation envelope: fabricated status/result not allowed")
+
+        # 真实 Java 合同 (AgentToolInvocationResponse):
+        # toolName (string), toolVersion (int), data (any), truncated (bool), action (string or None)
+        if res.get("toolName") != tool_name:
+            raise BusinessServerError(
+                f"Tool name mismatch in Java response: expected {tool_name}, got {res.get('toolName')}"
+            )
+
+        if not isinstance(res.get("toolVersion"), int):
+            raise BusinessServerError("Invalid tool invocation envelope: missing or non-integer toolVersion")
+
+        if "data" not in res:
+            raise BusinessServerError("Invalid tool invocation envelope: missing 'data' field")
+
+        if not isinstance(res.get("truncated"), bool):
+            raise BusinessServerError("Invalid tool invocation envelope: missing or non-boolean 'truncated' field")
+
+        action = res.get("action")
+        if action is not None and not isinstance(action, str):
+            raise BusinessServerError("Invalid tool invocation envelope: 'action' must be string or None")
+
         return res
