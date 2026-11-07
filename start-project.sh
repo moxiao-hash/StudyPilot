@@ -23,10 +23,11 @@ import urllib.request
 
 root = Path(sys.argv[1]).resolve()
 mode = sys.argv[2]
-backend_root = root.parent / 'project-minimax-task-33' / 'backend'
-ai_root = root.parent / 'project-zcode-task-33' / 'ai-service'
-web_root = root.parent / 'project-zcode-task-33' / 'web'
+backend_root = root / 'backend'
+ai_root = root / 'ai-service'
+web_root = root / 'web'
 component_roots = (root, backend_root, ai_root, web_root)
+PROTECTED_EXTERNAL_PORTS = frozenset({8080})
 
 runtime = root / '.studypilot-runtime'
 runtime.mkdir(mode=0o700, exist_ok=True)
@@ -79,6 +80,8 @@ def owned(record):
 
 
 def terminate(name, record):
+    if record.get('port') in PROTECTED_EXTERNAL_PORTS:
+        raise RuntimeError(f'{name} 记录的端口 {record.get("port")} 属于外部受保护项目，禁止关闭。')
     if not members(record):
         return
     if not owned(record):
@@ -106,6 +109,8 @@ def port_busy(port):
 
 
 def clear_port(port):
+    if port in PROTECTED_EXTERNAL_PORTS:
+        raise RuntimeError(f'端口 {port} 属于外部受保护项目，禁止清理。')
     # Only target listeners and their descendants, never their process group:
     # an IDE-launched Java service can share its IDE's process group.
     parents = {}
@@ -188,6 +193,9 @@ if mode == '--stop':
         record = state.get(name)
         if not record:
             continue
+        if record.get('port') in PROTECTED_EXTERNAL_PORTS:
+            errors.append(f"{name} 状态记录中包含受保护端口 {record.get('port')}，拒绝停止。")
+            continue
         try:
             terminate(name, record)
             if port_busy(record['port']):
@@ -232,14 +240,19 @@ try:
     env.setdefault('QDRANT_PATH', str(root / 'ai-service/data/qdrant'))
     env.setdefault('FASTEMBED_CACHE_PATH', str(root / 'ai-service/data/fastembed'))
     ports = {name: int(os.environ.get(key, default)) for name, key, default in (
-        ('后端', 'STUDYPILOT_BACKEND_PORT', '8080'),
+        ('后端', 'STUDYPILOT_BACKEND_PORT', '8081'),
         ('AI 服务', 'STUDYPILOT_AI_PORT', '8000'),
         ('前端', 'STUDYPILOT_WEB_PORT', '5173'))}
     if len(set(ports.values())) != 3 or any(not 1 <= p <= 65535 for p in ports.values()):
         raise RuntimeError('三个服务端口必须不同，且在 1–65535 内。')
     for name, port in ports.items():
+        if port in PROTECTED_EXTERNAL_PORTS:
+            raise RuntimeError(f'{name} 端口配置为 {port}，属于外部受保护项目（Java 练习项目），禁止占用。')
+    for name, port in ports.items():
         record = state.get(name)
         if record and members(record):
+            if record.get('port') in PROTECTED_EXTERNAL_PORTS:
+                raise RuntimeError(f'{name} 状态记录中包含受保护端口 {record.get("port")}，拒绝操作。')
             if not owned(record) or record['port'] != port or record.get('component') != identities[name]:
                 raise RuntimeError(f'{name} 已有不同配置的实例，请先运行关闭脚本。')
     if not (root / 'ai-service' / '.env').exists():

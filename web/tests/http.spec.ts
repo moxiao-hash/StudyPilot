@@ -79,4 +79,9 @@ describe('http 拦截器', () => {
     })
     expect(describeError(error)).toContain('已被修改')
   })
+
+  it('默认 baseURL 指向 8081 端口，保护 8080 不受影响', () => {
+    expect(http.defaults.baseURL).toBe('http://localhost:8081')
+    expect(http.defaults.baseURL).not.toContain('8080')
+  })
 })

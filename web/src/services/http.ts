@@ -11,7 +11,7 @@ export const TOKEN_EXPIRES_KEY = 'studypilot.accessTokenExpiresAt'
  * 禁止在这里配置 Python 地址、内部令牌或任何模型 Key。
  */
 export const http = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080',
+  baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8081',
   timeout: 45_000,
 })
 

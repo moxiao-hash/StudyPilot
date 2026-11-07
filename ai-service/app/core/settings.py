@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     model_name: str = "deepseek-v4-flash"
     deepseek_api_key: SecretStr = SecretStr("")
 
-    java_backend_base_url: str = "http://localhost:8080"
+    java_backend_base_url: str = "http://localhost:8081"
     internal_service_token: SecretStr = SecretStr("")
     nightly_adjustment_interval_minutes: int = 15
     automation_worker_id: str = "studypilot-ai-automation-local"

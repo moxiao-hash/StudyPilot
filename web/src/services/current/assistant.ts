@@ -74,7 +74,7 @@ export function subscribeAssistantEvents(
     }
   }
 
-  const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080').replace(/\/+$/, '')
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8081').replace(/\/+$/, '')
   const endpoint = `${baseUrl}/api/assistant/conversations/${encodeURIComponent(conversationId)}/events`
 
   async function connect() {

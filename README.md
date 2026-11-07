@@ -105,11 +105,11 @@ npm run build
 ./stop-project.sh
 ```
 
-启动脚本明确运行 `../project-minimax-task-33/backend` 的后端和
-`../project-zcode-task-33` 的 AI 服务、前端，启动时打印各组件路径与 Git 版本。
-根目录 `ai-service/.venv` 为共享运行环境（两版本依赖声明相同），
+启动脚本明确运行当前工作区下的 `backend` 后端、`ai-service` AI 服务和 `web` 前端，
+启动时打印各组件路径与 Git 版本。
+根目录 `ai-service/.venv` 为运行环境，
 稳定配置与加密会话数据库继续使用根目录 `ai-service` 的已有文件。默认端口分别为
-8080、8000、5173。首次启动或后端源码更新时会构建后端；随后逐项等待健康检查，
+8081、8000、5173（8080 为受保护的外部项目端口，脚本禁止占用）。首次启动或后端源码更新时会构建后端；随后逐项等待健康检查，
 全部成功后输出网页地址。重复启动只复用同目录、同 Git 版本且源码摘要一致的受管理实例；切换版本须先关闭再启动；启动失败会关闭本次
 新启动的服务。进程状态与日志在 `.studypilot-runtime/`，不提交 Git。
 
@@ -123,7 +123,7 @@ npm run build
 后端、AI 服务与前端之间的地址会同步调整，例如：
 
 ```bash
-STUDYPILOT_BACKEND_PORT=8081 ./start-project.sh
+STUDYPILOT_BACKEND_PORT=8082 ./start-project.sh
 ```
 
 另可设置 `STUDYPILOT_AI_PORT`、`STUDYPILOT_WEB_PORT`。关闭时无需再传端口；
