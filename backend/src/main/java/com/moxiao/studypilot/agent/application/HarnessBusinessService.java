@@ -45,36 +45,63 @@ public class HarnessBusinessService {
     }
 
     /**
-     * 执行白名单内只读工具。非白名单工具抛 IllegalArgumentException（映射 404）；
-     * 白名单内但 effect 非 READ 的工具抛 IllegalStateException（映射 403）。
-     * 若工具已在 Java 注册但属于非允许工具（如 WRITE / coding），显式抛出 IllegalStateException（映射 403），
-     * 绝不调用 Registry 执行。
+     * 校验工具访问权限（白名单与只读检查）。
+     * 区分未注册工具与注册但非白名单（如写工具、coding 工具）。
+     */
+    public void validateAccess(String toolName) {
+        if (!ALLOWED_TOOLS.contains(toolName)) {
+            boolean isKnownRegisteredTool = registry.catalog().stream()
+                    .anyMatch(d -> d.name().equals(toolName));
+            if (isKnownRegisteredTool) {
+                throw new ToolAccessDeniedException("禁止调用非只读白名单工具: " + toolName);
+            }
+            throw new ToolNotFoundException("未注册工具: " + toolName);
+        }
+        AgentToolDescriptor descriptor = registry.catalog().stream()
+                .filter(d -> d.name().equals(toolName))
+                .findFirst()
+                .orElseThrow(() -> new ToolNotFoundException("未注册工具: " + toolName));
+        if (descriptor.effect() != AgentToolEffect.READ) {
+            throw new ToolAccessDeniedException("仅允许 READ 工具，当前为: " + descriptor.effect());
+        }
+    }
+
+    /**
+     * 执行工具调用。底层业务或 Registry 内部异常保持原样向上抛出，
+     * 不在门面层通用捕获并误报为 403。
+     */
+    public AgentToolInvocationResponse invoke(
+            AuthenticatedUser user, String toolName,
+            tools.jackson.databind.JsonNode arguments
+    ) {
+        return registry.invoke(toolName,
+                new AgentToolInvocationRequest(user.id(), null, arguments));
+    }
+
+    /**
+     * 组合权限校验与执行入口。
      */
     public AgentToolInvocationResponse invokeAllowed(
             AuthenticatedUser user, String toolName,
             tools.jackson.databind.JsonNode arguments
     ) {
-        if (!ALLOWED_TOOLS.contains(toolName)) {
-            // 区分未知工具与已知但非白名单（如 WRITE / coding 工具）
-            boolean isKnownRegisteredTool = registry.catalog().stream()
-                    .anyMatch(d -> d.name().equals(toolName));
-            if (isKnownRegisteredTool) {
-                throw new IllegalStateException("禁止调用非只读白名单工具: " + toolName);
-            }
-            throw new IllegalArgumentException("未注册工具: " + toolName);
-        }
-        AgentToolDescriptor descriptor = registry.catalog().stream()
-                .filter(d -> d.name().equals(toolName))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("未注册工具: " + toolName));
-        if (descriptor.effect() != AgentToolEffect.READ) {
-            throw new IllegalStateException("仅允许 READ 工具，当前为: " + descriptor.effect());
-        }
-        return registry.invoke(toolName,
-                new AgentToolInvocationRequest(user.id(), null, arguments));
+        validateAccess(toolName);
+        return invoke(user, toolName, arguments);
     }
 
     public boolean isForbiddenTopLevelKey(String key) {
         return FORBIDDEN_KEYS.contains(key);
+    }
+
+    public static class ToolAccessDeniedException extends RuntimeException {
+        public ToolAccessDeniedException(String message) {
+            super(message);
+        }
+    }
+
+    public static class ToolNotFoundException extends RuntimeException {
+        public ToolNotFoundException(String message) {
+            super(message);
+        }
     }
 }

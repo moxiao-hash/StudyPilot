@@ -5,7 +5,6 @@ import com.moxiao.studypilot.agent.tool.AgentToolDescriptor;
 import com.moxiao.studypilot.agent.tool.AgentToolInvocationResponse;
 import com.moxiao.studypilot.auth.security.AuthenticatedUser;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -91,16 +90,21 @@ public class HarnessBusinessController {
 
         JsonNode arguments = root.has("arguments") ? root.get("arguments") : objectMapper.createObjectNode();
 
+        // 1. 仅对门面自身白名单与 READ 权限做校验并映射为 403 / 404
         try {
-            return service.invokeAllowed(user, toolName, arguments);
+            service.validateAccess(toolName);
+        } catch (HarnessBusinessService.ToolNotFoundException notFound) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, notFound.getMessage());
+        } catch (HarnessBusinessService.ToolAccessDeniedException denied) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, denied.getMessage());
+        }
+
+        // 2. 调用底座与业务服务执行：参数错误由 registry 抛出 IllegalArgumentException 映射为 400；
+        // 底层业务异常保持原样（不被通用 catch 误报为 403 权限不足）
+        try {
+            return service.invoke(user, toolName, arguments);
         } catch (IllegalArgumentException err) {
-            // 工具未注册时 404；参数校验失败（类型、缺少参数等）应返回 400
-            if (err.getMessage() != null && err.getMessage().startsWith("未注册工具")) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, err.getMessage());
-            }
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, err.getMessage());
-        } catch (IllegalStateException notAllowed) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, notAllowed.getMessage());
         }
     }
 }

@@ -45,6 +45,9 @@ class HarnessBusinessControllerTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired AgentToolRegistry registry;
     @Autowired LearningTaskJpaRepository learningTaskRepository;
+    @Autowired com.moxiao.studypilot.course.application.CourseCatalogImporter courseImporter;
+    @Autowired com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter roadmapImporter;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
     void rejectsRequestsWithoutBearerToken() throws Exception {
@@ -248,6 +251,36 @@ class HarnessBusinessControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"arguments\":{\"nodeId\":12345}}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void brokenBusinessStateIsNotMisreportedAsPermissionDenied() throws Exception {
+        courseImporter.importCatalog();
+        roadmapImporter.importCatalog();
+        String token = register();
+
+        mockMvc.perform(post("/api/roadmap-enrollments")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roadmapCode\":\"studypilot-java-ai\",\"templateVersion\":2}"))
+                .andExpect(status().isCreated());
+
+        String ownerId = decodeOwnerId(token);
+        jdbc.update("UPDATE user_roadmaps SET template_id=? WHERE owner_id=?",
+                "00000000-0000-0000-0000-0000000000ff", ownerId);
+
+        try {
+            var response = mockMvc.perform(post("/api/harness/business/tools/roadmap.current.get/invoke")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andReturn().getResponse();
+            assertThat(response.getStatus())
+                    .as("底层业务异常绝不能被误报为 403 权限拒绝，实际为: %s", response.getStatus())
+                    .isGreaterThanOrEqualTo(500);
+        } catch (jakarta.servlet.ServletException failure) {
+            assertThat(failure.getCause()).isInstanceOf(IllegalStateException.class);
+        }
     }
 
     private String register() throws Exception {
