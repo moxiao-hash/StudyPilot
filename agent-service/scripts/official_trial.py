@@ -163,7 +163,8 @@ def inspect_assembly(config):
         )
         driver = ("- insert:\n    - id: studypilot-worker-driver\n"
                   f"      name: '{driver_dir / 'worker_driver.mjs'}'\n"
-                  "      config:\n        transport: official\n        provider: deepseek-official\n        model: deepseek-flash\n")
+                  "      config:\n        transport: official\n        provider: deepseek-official\n        model: deepseek-flash\n"
+                  "        businessSource: synthetic-fixture\n")
         if not re.fullmatch(r"(?:#[^\n]*\n)*" + re.escape(llm + driver), patch):
             raise ValueError("unknown provider overlay fields, rows, endpoint, or model")
         link = profile / "node_modules/@studypilot/m1-control"

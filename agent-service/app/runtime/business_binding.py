@@ -31,10 +31,11 @@ class SessionBusinessBinding:
     owner_id: str
     token: str
     bound_at: float
+    generation: int = 1
 
     def __repr__(self) -> str:
         # 保护凭据不进入日志或调试输出
-        return f"<SessionBusinessBinding session_id={self.session_id!r} owner_id={self.owner_id!r}>"
+        return f"<SessionBusinessBinding session_id={self.session_id!r} owner_id={self.owner_id!r} gen={self.generation}>"
 
 
 class BusinessBindingManager:
@@ -43,6 +44,7 @@ class BusinessBindingManager:
     def __init__(self, client: JavaBusinessClient) -> None:
         self.client = client
         self._bindings: dict[str, SessionBusinessBinding] = {}
+        self._epochs: dict[str, int] = {}
         self._lock = threading.Lock()
 
     def bind(
@@ -76,13 +78,23 @@ class BusinessBindingManager:
                 f"Resolved Java owner '{owner_id}' does not match expected session owner '{expected_owner}'"
             )
 
-        binding = SessionBusinessBinding(
-            session_id=session_id,
-            owner_id=owner_id,
-            token=token,
-            bound_at=time.time(),
-        )
         with self._lock:
+            existing = self._bindings.get(session_id)
+            if existing and existing.token == token and existing.owner_id == owner_id:
+                # 正常同账号每次 HTTP 复核保持当前 epoch，不无故轮换
+                generation = existing.generation
+            else:
+                # 首次绑定、显式 unbind 之后重绑、或换账号：开启新的授权生命周期 generation
+                generation = self._epochs.get(session_id, 0) + 1
+                self._epochs[session_id] = generation
+
+            binding = SessionBusinessBinding(
+                session_id=session_id,
+                owner_id=owner_id,
+                token=token,
+                bound_at=time.time(),
+                generation=generation,
+            )
             self._bindings[session_id] = binding
         return binding
 
@@ -93,13 +105,17 @@ class BusinessBindingManager:
     def unbind(self, session_id: str) -> None:
         with self._lock:
             self._bindings.pop(session_id, None)
+            self._epochs[session_id] = self._epochs.get(session_id, 0) + 1
 
     def unbind_owner(self, owner_id: str) -> None:
         with self._lock:
             to_remove = [sid for sid, b in self._bindings.items() if b.owner_id == owner_id]
             for sid in to_remove:
                 del self._bindings[sid]
+                self._epochs[sid] = self._epochs.get(sid, 0) + 1
 
     def clear_all(self) -> None:
         with self._lock:
+            for sid in list(self._bindings.keys()):
+                self._epochs[sid] = self._epochs.get(sid, 0) + 1
             self._bindings.clear()

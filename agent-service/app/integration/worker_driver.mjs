@@ -35,8 +35,13 @@ export function registerRuntimeContext(ctx, config) {
     ? '本次为 loopback Fake Wire 工程测试，不是真实模型响应，不能据此证明模型能力。'
     : transport === 'official' ? '本次装配固定官方接口 https://api.deepseek.com；装配配置不等于已经调用成功，实际请求状态由服务端核验。'
       : '本次为固定离线 Mock，不是真实模型响应。'
-  const isReal = config.businessSource === 'java-real' || (config.businessSource !== 'synthetic-fixture' && (transport === 'official' || transport === 'fake-wire'))
-  const bizDetail = isReal
+
+  const businessSource = config?.businessSource || process.env.STUDYPILOT_BUSINESS_SOURCE || 'synthetic-fixture'
+  if (!['java-real', 'synthetic-fixture'].includes(businessSource)) {
+    throw Error(`invalid or missing businessSource: ${businessSource}`)
+  }
+
+  const bizDetail = businessSource === 'java-real'
     ? '业务工具数据为真实 Java 后端只读数据（经由受限 RPC 访问 http://127.0.0.1:8081），与模型来源分别说明。'
     : '业务工具数据为合成只读数据，与模型来源分别说明。'
   ctx.systemPrompt.section({

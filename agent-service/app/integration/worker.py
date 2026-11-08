@@ -145,6 +145,7 @@ def build_worker_command(
             f"        transport: {'fake-wire' if base_url is not None else 'official'}\n"
             "        provider: deepseek-official\n"
             "        model: deepseek-flash\n"
+            f"        businessSource: {business_source}\n"
         )
     else:
         patch = (
@@ -162,6 +163,7 @@ def build_worker_command(
             "        transport: offline-mock\n"
             "        provider: mock\n"
             "        model: mock-m1\n"
+            f"        businessSource: {business_source}\n"
         )
     (profile_dir / "cordis.patch.yml").write_text(patch)
 
@@ -345,11 +347,25 @@ class ControlWorker:
         # 重复 requestId 幂等去重与有界并发
         with self._business_lock:
             if rid in self._business_cache:
-                cached_token, ok, res, err = self._business_cache[rid]
-                if cached_token == current_binding.token:
+                cached_gen, cached_token, cached_payload, (ok, res, err) = self._business_cache[rid]
+                if cached_gen == current_binding.generation and cached_token == current_binding.token:
+                    if cached_payload != (tool_name, arguments):
+                        self._send_business_response(
+                            rid,
+                            ok=False,
+                            error={"code": "INVALID_ARGUMENT", "message": "Conflicting payload for identical requestId"},
+                        )
+                        return
                     self._send_business_response(rid, ok=ok, result=res, error=err)
                     return
+                # 旧 generation 缓存失效（经过了 unbind/rebind 轮换）：立即拒绝，绝不复用旧成功结果
                 del self._business_cache[rid]
+                self._send_business_response(
+                    rid,
+                    ok=False,
+                    error={"code": "STALE_REQUEST", "message": "请求 ID 属于已解绑的历史生命周期，已失效"},
+                )
+                return
 
             if rid in self._business_inflight:
                 if len(self._business_inflight[rid]) < 16:
@@ -370,6 +386,7 @@ class ControlWorker:
             from app.integration.business_client import BusinessClientError
 
             token = current_binding.token
+            bound_gen = current_binding.generation
             try:
                 if not self.business_client:
                     raise BusinessClientError("Java 业务客户端未配置", code="UNAVAILABLE")
@@ -380,30 +397,34 @@ class ControlWorker:
                     arguments=arguments,
                 )
 
-                # 发布前再次核验绑定！如果在执行期间会话被 unbind 或撤销，拒绝以 ok=true 发布旧结果
+                # 发布前再次核验绑定与 generation！如果在执行期间会话被 unbind 或重绑轮换，拒绝以 ok=true 发布旧结果
                 active_binding = (
                     self.business_binding_manager.get(self.session_id)
                     if self.business_binding_manager
                     else None
                 )
-                if not active_binding or active_binding.token != token:
-                    raise BusinessClientError("会话在执行期间已被解除绑定或切换", code="UNAUTHORIZED")
+                if (
+                    not active_binding
+                    or active_binding.token != token
+                    or active_binding.generation != bound_gen
+                ):
+                    raise BusinessClientError("会话在执行期间已被解除绑定或生命周期已轮换", code="UNAUTHORIZED")
 
-                response = (token, True, res, None)
+                response = (True, res, None)
             except BusinessClientError as exc:
                 clean = self._sanitize_error(str(exc), token)
-                response = (token, False, None, {"code": exc.code, "message": clean})
+                response = (False, None, {"code": exc.code, "message": clean})
             except Exception as exc:
                 clean = self._sanitize_error(str(exc), token)
-                response = (token, False, None, {"code": "UPSTREAM_FAILED", "message": clean})
+                response = (False, None, {"code": "UPSTREAM_FAILED", "message": clean})
 
             with self._business_lock:
                 if len(self._business_cache) >= 256:
                     self._business_cache.pop(next(iter(self._business_cache)))
-                self._business_cache[rid] = response
+                self._business_cache[rid] = (bound_gen, token, (tool_name, arguments), response)
                 duplicates = self._business_inflight.pop(rid, [])
 
-            cached_token, ok, res, err = response
+            ok, res, err = response
             self._send_business_response(rid, ok=ok, result=res, error=err)
             for dup_rid in duplicates:
                 self._send_business_response(dup_rid, ok=ok, result=res, error=err)

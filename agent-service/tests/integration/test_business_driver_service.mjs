@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createBusinessRpcHandler } from '../../app/integration/worker_driver.mjs'
+import { createBusinessRpcHandler, registerRuntimeContext } from '../../app/integration/worker_driver.mjs'
 
 test('studyPilotBusiness service emits business_request and settles upon business_response', async () => {
   const emitted = []
@@ -95,3 +95,27 @@ test('studyPilotBusiness enforces bounded pending limit (MAX_PENDING 64)', async
   rpc.dispose()
 })
 
+test('registerRuntimeContext handles businessSource explicitly and rejects unknown sources', () => {
+  const mockCtx = (sections) => ({
+    systemPrompt: { section: (s) => sections.push(s) },
+  })
+
+  // 1. official 模式但缺 source：必须声明为合成只读数据，绝不猜真实 Java！
+  const s1 = []
+  registerRuntimeContext(mockCtx(s1), { transport: 'official', provider: 'deepseek-official', model: 'deepseek-flash' })
+  assert.equal(s1.length, 1)
+  assert.ok(s1[0].text.includes('业务工具数据为合成只读数据'))
+  assert.ok(!s1[0].text.includes('真实 Java 后端'))
+
+  // 2. 显式 java-real：必须声明为真实 Java 后端只读数据
+  const s2 = []
+  registerRuntimeContext(mockCtx(s2), { transport: 'official', provider: 'deepseek-official', model: 'deepseek-flash', businessSource: 'java-real' })
+  assert.equal(s2.length, 1)
+  assert.ok(s2[0].text.includes('业务工具数据为真实 Java 后端只读数据'))
+
+  // 3. 未知 source：必须直接抛错拒绝
+  assert.throws(
+    () => registerRuntimeContext(mockCtx([]), { transport: 'official', provider: 'deepseek-official', model: 'deepseek-flash', businessSource: 'untrusted-source' }),
+    /invalid or missing businessSource/
+  )
+})
