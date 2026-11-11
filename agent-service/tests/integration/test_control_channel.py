@@ -21,7 +21,7 @@ PLUGIN_WORKTREE = os.environ.get(
     "STUDYPILOT_PLUGIN_WORKTREE",
     "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek",
 )
-PLUGIN_COMMIT = "46ab91a6b3dc00d69af4391cc492c1643b0706d5"
+PLUGIN_COMMIT = "468f4dccd691629f815c8787606670d633c5b6cc"
 
 
 def identity(subject: str = "subject-11111111") -> dict:
