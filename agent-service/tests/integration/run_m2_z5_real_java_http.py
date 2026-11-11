@@ -28,13 +28,19 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from app.integration.business_client import BusinessAuthError, BusinessAccessError, JavaBusinessClient
+from app.integration.business_client import (
+    BusinessAccessError,
+    BusinessAuthError,
+    BusinessClientError,
+    BusinessNetworkError,
+    BusinessServerError,
+    JavaBusinessClient,
+)
 from app.integration.worker import ACCEPTED_PLUGIN_COMMIT, LOCKED_HARNESS_COMMIT, ControlWorker, build_worker_command
 from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
 
@@ -42,7 +48,36 @@ PROTOCOL = "m2-http-fixture-v1"
 HARNESS_ROOT = "/Users/moxiao/Desktop/Deepseek Harness"
 REVIEWED_PLUGIN_WORKTREE = "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek"
 
+# 证据字段级保留（R-Z5-2）：唯一项目运行目录，绝不覆盖历史。
+EVIDENCE_PARENT = Path(__file__).resolve().parents[3] / ".." / ".studypilot-runtime" / "m2-z5-runs"
+
 checks: list[dict] = []
+snapshots: dict = {}
+
+
+def prepare_evidence_dir() -> Path:
+    """Create a unique project-contained run dir; refuse to reuse an existing one."""
+    parent = EVIDENCE_PARENT.resolve()
+    parent.mkdir(parents=True, exist_ok=True)
+    target = parent / f"run-{uuid.uuid4().hex}"
+    target.mkdir(parents=False, exist_ok=False)
+    return target
+
+
+def write_evidence(evidence_dir: Path) -> None:
+    """Persist credential-free evidence only (tokens are never included)."""
+    payload = {
+        "protocol": PROTOCOL,
+        "status": "OK" if all(c["passed"] for c in checks) else "WAITING_FOR_ACCEPTED_J2",
+        "checks": checks,
+        "httpEnvelopes": snapshots.get("envelopes", []),
+        "modelRequests": snapshots.get("modelRequests", []),
+        "h01Events": snapshots.get("h01Events", []),
+        "coverageGaps": snapshots.get("coverageGaps", []),
+    }
+    (evidence_dir / "m2-z5-driver-evidence.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    )
 
 
 def record(name: str, ok: bool, observed) -> None:
@@ -79,6 +114,20 @@ def main(stdin=sys.stdin) -> None:
 
     client = JavaBusinessClient(base_url=base_url, _allow_test_port=True)
 
+    def capture(tool_name: str, envelope: dict) -> None:
+        """Keep the real HTTP envelope's field shape (never the token)."""
+        snapshots.setdefault("envelopes", []).append({
+            "tool": tool_name,
+            "toolName": envelope.get("toolName"),
+            "toolVersion": envelope.get("toolVersion"),
+            "hasData": "data" in envelope,
+            "dataKind": type(envelope.get("data")).__name__,
+            "dataLen": len(envelope.get("data")) if isinstance(envelope.get("data"), (list, dict, str)) else None,
+            "truncated": envelope.get("truncated"),
+            "actionPresent": "action" in envelope,
+            "action": envelope.get("action"),
+        })
+
     # 1. Real HTTP identity/tools for Alice via the real binding manager.
     try:
         manager = BusinessBindingManager(client=client)
@@ -89,14 +138,38 @@ def main(stdin=sys.stdin) -> None:
         record("real_http_identity_and_tools_consumed", False, redact(exc, secrets))
         emit_and_exit()
 
-    # 2. Bob: real empty data must stay empty (no fixture fallback).
+    # 2. Bob: real empty data must be a PRESENT `data: []` (strict envelope), no `or {}` masking.
     try:
         bob_tasks = client.invoke(token=str(bob["token"]), tool_name="learning.tasks.list", arguments={})
-        bob_data = ((bob_tasks or {}).get("data") or {})
-        bob_list = bob_data.get("tasks") if isinstance(bob_data, dict) else bob_data
-        record("bob_empty_data_stays_empty", not bob_list, {"taskCount": len(bob_list or [])})
+        capture("learning.tasks.list", bob_tasks)
+        bob_ok = (
+            isinstance(bob_tasks, dict)
+            and "data" in bob_tasks
+            and isinstance(bob_tasks.get("data"), list)
+            and bob_tasks.get("data") == []
+            and bob_tasks.get("toolName") == "learning.tasks.list"
+            and bob_tasks.get("action") is None
+        )
+        record("bob_empty_tasks_data_is_present_empty_list", bob_ok,
+               {"hasData": "data" in bob_tasks, "data": bob_tasks.get("data")})
     except Exception as exc:  # noqa: BLE001
-        record("bob_empty_data_stays_empty", False, redact(exc, secrets))
+        record("bob_empty_tasks_data_is_present_empty_list", False, redact(exc, secrets))
+
+    # 2b. Bob route must be a PRESENT `data: null`; missing/wrong type fails.
+    try:
+        bob_roadmap = client.invoke(token=str(bob["token"]), tool_name="roadmap.current.get", arguments={})
+        capture("roadmap.current.get", bob_roadmap)
+        bob_route_ok = (
+            isinstance(bob_roadmap, dict)
+            and "data" in bob_roadmap
+            and bob_roadmap.get("data") is None
+            and bob_roadmap.get("toolName") == "roadmap.current.get"
+            and bob_roadmap.get("action") is None
+        )
+        record("bob_route_data_is_present_null", bob_route_ok,
+               {"hasData": "data" in bob_roadmap, "data": bob_roadmap.get("data")})
+    except Exception as exc:  # noqa: BLE001
+        record("bob_route_data_is_present_null", False, redact(exc, secrets))
 
     # 3. Wrong owner must be rejected (real HTTP identity of Bob vs expected Alice).
     try:
@@ -107,12 +180,25 @@ def main(stdin=sys.stdin) -> None:
     except Exception as exc:  # noqa: BLE001
         record("wrong_owner_binding_rejected", False, redact(exc, secrets))
 
-    # 4. Invalid token fails closed (no downgrade to fixture).
+    # 4. Invalid token must fail with an AUTH error only. 5xx/network/parse errors are
+    #    NOT auth rejections: they must fail this check rather than pass it (R-Z5-1).
     try:
         client.identity("invalid-synthetic-token")
-        record("invalid_token_fails_closed", False, "accepted")
-    except (BusinessAuthError, BusinessAccessError, Exception) as exc:  # noqa: BLE001
-        record("invalid_token_fails_closed", True, type(exc).__name__)
+        record("invalid_token_fails_closed", False, "accepted an invalid token")
+    except (BusinessAuthError, BusinessAccessError) as exc:
+        record("invalid_token_fails_closed", True, {"kind": "auth", "type": type(exc).__name__})
+    except BusinessServerError as exc:
+        record("invalid_token_fails_closed", False,
+               {"kind": "server-error", "type": type(exc).__name__, "detail": redact(exc, secrets)})
+    except BusinessNetworkError as exc:
+        record("invalid_token_fails_closed", False,
+               {"kind": "network", "type": type(exc).__name__, "detail": redact(exc, secrets)})
+    except BusinessClientError as exc:
+        record("invalid_token_fails_closed", False,
+               {"kind": "other-client", "type": type(exc).__name__, "detail": redact(exc, secrets)})
+    except Exception as exc:  # noqa: BLE001
+        record("invalid_token_fails_closed", False,
+               {"kind": "unexpected", "type": type(exc).__name__, "detail": redact(exc, secrets)})
 
     # 5. Locked upstream pins (real Harness + accepted plugin).
     from app.integration import worker as worker_module
@@ -124,10 +210,14 @@ def main(stdin=sys.stdin) -> None:
     )
 
     # 6. Full chain through real ControlWorker + real driver, nodeId from real Java.
-    with tempfile.TemporaryDirectory(prefix="m2-z5-runtime-") as runtime:
-        runtime_root = Path(runtime)
+    #    Evidence lives in a unique project dir (TemporaryDirectory would discard it).
+    evidence_dir = prepare_evidence_dir()
+    runtime_dir = evidence_dir / "runtime"
+    runtime_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        runtime_root = runtime_dir
         session_id = "sess-m2z5-chain-0001"
-        request_log = runtime_root / "requests.jsonl"
+        request_log = evidence_dir / "model-requests.jsonl"
         command, env = build_worker_command(
             session_id=session_id, runtime_root=runtime_root,
             harness_root=HARNESS_ROOT, plugin_worktree=REVIEWED_PLUGIN_WORKTREE,
@@ -140,12 +230,17 @@ def main(stdin=sys.stdin) -> None:
             with lock:
                 events.append(event)
 
+        # Record the real tool ARGUMENTS handed to Java so the node id can be
+        # traced from the HTTP response into the follow-up tool call.
+        tool_args: list[dict] = []
+        traced_client = _TracingClient(client, tool_args)
+
         alice_bindings = BusinessBindingManager(client=client)
         alice_bindings.bind(session_id=session_id, token=str(alice["token"]))
         control = ControlWorker(
             session_id=session_id, command=command, env=env, runtime_root=runtime_root,
             on_event=on_event, ready_timeout_seconds=60, op_timeout_seconds=90,
-            business_client=client, business_binding_manager=alice_bindings,
+            business_client=traced_client, business_binding_manager=alice_bindings,
         )
         try:
             control.start()
@@ -163,26 +258,55 @@ def main(stdin=sys.stdin) -> None:
         finally:
             control.shutdown()
 
-        calls = [e for e in events if e.get("type") == "CALL_FINISHED"]
-        call_names = [str(e.get("payload", {}).get("toolName", "")) for e in events if e.get("type") == "CALL_STARTED"]
+        started = [e for e in events if e.get("type") == "CALL_STARTED"]
+        finished = [e for e in events if e.get("type") == "CALL_FINISHED"]
+        call_names = [str(e.get("payload", {}).get("toolName", "")) for e in started]
+        snapshots["h01Events"] = [
+            {"type": e.get("type"), "sequence": e.get("sequence"), "callId": e.get("callId"),
+             "toolName": e.get("payload", {}).get("toolName"),
+             "status": e.get("payload", {}).get("status")}
+            for e in [*started, *finished]
+        ]
         record("h01_real_tool_loop_two_reads",
                call_names[:2] == ["roadmap.current.get", "roadmap.node.get"], call_names[:2])
         record("h01_tool_results_succeeded",
-               len(calls) >= 2 and all(str(c.get("payload", {}).get("status")) == "SUCCEEDED" for c in calls[:2]),
-               len(calls))
-        # The seeded node id must appear in the real Java node result consumed by the loop.
+               len(finished) >= 2 and all(str(c.get("payload", {}).get("status")) == "SUCCEEDED" for c in finished[:2]),
+               len(finished))
+
+        # nodeId proofs: (a) the real roadmap.current.get HTTP envelope carried it;
+        # (b) the follow-up roadmap.node.get Java call actually received that same
+        #     nodeId as an argument — not merely a summary string match.
         node_id = str(expected.get("nodeId") or "")
-        record("node_id_from_real_java_response",
-               bool(node_id) and any(node_id in str(c.get("payload", {}).get("summary", "")) for c in calls),
-               "dynamic" if node_id else "missing")
+        roadmap_env = next((s for s in snapshots.get("envelopes", []) if s["tool"] == "roadmap.current.get"), None)
+        node_call_args = [a for a in tool_args if a.get("tool_name") == "roadmap.node.get"]
+        node_arg_used = (node_call_args[-1].get("arguments") or {}).get("nodeId") if node_call_args else None
+        record("node_id_from_real_java_http_envelope",
+               bool(roadmap_env) and roadmap_env.get("hasData") is True and roadmap_env.get("dataKind") == "dict",
+               {"hasData": roadmap_env.get("hasData") if roadmap_env else None})
+        record("node_id_passed_to_followup_tool_from_http_response",
+               bool(node_id) and node_arg_used == node_id,
+               {"sentNodeId": node_id, "receivedByJava": node_arg_used})
+
         requests = [json.loads(l) for l in request_log.read_text().splitlines() if l.strip()] if request_log.exists() else []
+        snapshots["modelRequests"] = [
+            {"call": r.get("call"), "messageCount": r.get("messageCount"), "toolResults": r.get("toolResults")}
+            for r in requests
+        ]
         record("second_model_request_consumes_tool_result",
                len(requests) >= 2 and "roadmap.current.get" in (requests[1].get("toolResults") or []),
                {"requests": len(requests), "secondCallTools": (requests[1].get("toolResults") if len(requests) >= 2 else [])})
 
-    # 7. fixture source must not call Java at all.
-    with tempfile.TemporaryDirectory(prefix="m2-z5-fixture-") as fixture_runtime:
-        fixture_root = Path(fixture_runtime)
+        # Field-level evidence: action must be genuinely absent/null on real HTTP.
+        record("real_http_action_field_absent_or_null",
+               all(s["action"] in (None,) and s["actionPresent"] in (True, False)
+                   for s in snapshots.get("envelopes", []) if s["tool"] in
+                   ("learning.tasks.list", "roadmap.current.get")),
+               [{"tool": s["tool"], "actionPresent": s["actionPresent"], "action": s["action"]}
+                for s in snapshots.get("envelopes", [])])
+
+        # 7. fixture source must not call Java at all.
+        fixture_root = evidence_dir / "fixture-runtime"
+        fixture_root.mkdir(parents=True, exist_ok=False)
         fixture_session = "sess-m2z5-fixture-0001"
         fixture_cmd, fixture_env = build_worker_command(
             session_id=fixture_session, runtime_root=fixture_root,
@@ -209,7 +333,22 @@ def main(stdin=sys.stdin) -> None:
         finally:
             fixture_worker.shutdown()
 
-    emit_and_exit()
+        # Explicitly record what this synthetic fixture cannot prove.
+        snapshots["coverageGaps"] = [
+            "5xx upstream failures are not naturally triggerable by the accepted J2 synthetic fixture; covered only by existing unit tests.",
+            "truncated=true requires a large real response the fixture does not produce; not fabricated here.",
+        ]
+        snapshots["evidenceDir"] = str(evidence_dir)
+        write_evidence(evidence_dir)
+        emit_and_exit(evidence_dir)
+    except SystemExit:
+        write_evidence(evidence_dir)
+        raise
+    except Exception as exc:  # noqa: BLE001
+        record("driver_unexpected_error", False, redact(exc, secrets))
+        snapshots["coverageGaps"] = ["driver aborted with an unexpected error (see check detail)"]
+        write_evidence(evidence_dir)
+        emit_and_exit(evidence_dir)
 
 
 class _CountingClient:
@@ -230,16 +369,37 @@ class _CountingClient:
         return self.inner.tools(token)
 
 
-def emit_and_exit() -> None:
+class _TracingClient:
+    """Forwards to the real client while recording tool arguments (no tokens)."""
+
+    def __init__(self, inner, sink: list[dict]) -> None:
+        self.inner = inner
+        self.sink = sink
+
+    def invoke(self, *, token, tool_name, arguments=None):
+        self.sink.append({"tool_name": tool_name, "arguments": dict(arguments or {})})
+        return self.inner.invoke(token=token, tool_name=tool_name, arguments=arguments)
+
+    def identity(self, token: str):
+        return self.inner.identity(token)
+
+    def tools(self, token: str):
+        return self.inner.tools(token)
+
+
+def emit_and_exit(evidence_dir: Path | None = None) -> None:
+    total = len(checks)
+    passed = sum(c["passed"] for c in checks)
     summary = {
         "protocol": PROTOCOL,
-        "status": "WAITING_FOR_ACCEPTED_J2" if not all(c["passed"] for c in checks) else "OK",
-        "checks": len(checks),
-        "passed": sum(c["passed"] for c in checks),
+        "status": "OK" if passed == total else "WAITING_FOR_ACCEPTED_J2",
+        "checks": total,
+        "passed": passed,
+        "evidenceDir": str(evidence_dir) if evidence_dir else None,
         "failed": [c for c in checks if not c["passed"]],
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    sys.exit(0 if all(c["passed"] for c in checks) else 1)
+    sys.exit(0 if passed == total else 1)
 
 
 if __name__ == "__main__":

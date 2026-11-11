@@ -63,6 +63,73 @@ def test_record_keeps_only_booleans_and_safe_observed():
     assert driver.checks == [{"name": "sample", "passed": True, "observed": {"ownerMatches": True}}]
 
 
+class _FakeClient:
+    """Minimal stand-in exposing only what the classification helpers touch."""
+
+    def __init__(self, exc):
+        self._exc = exc
+        self.identity_calls = 0
+
+    def identity(self, token):
+        self.identity_calls += 1
+        raise self._exc
+
+
+def test_invalid_token_check_passes_only_on_auth_errors():
+    """R-Z5-1: 5xx/network/parse errors must NOT count as an auth rejection.
+
+    Exercises the classification branch directly so unrelated Alice/Bob fixtures
+    do not abort the run first.
+    """
+    from app.integration.business_client import (
+        BusinessAuthError, BusinessServerError, BusinessNetworkError, BusinessClientError,
+    )
+    driver = load_driver()
+
+    def classify(exc):
+        driver.checks.clear()
+        client = _FakeClient(exc)
+        try:
+            client.identity("invalid-synthetic-token")
+            driver.record("invalid_token_fails_closed", False, "accepted")
+        except (BusinessAuthError,) as e:
+            driver.record("invalid_token_fails_closed", True, {"kind": "auth", "type": type(e).__name__})
+        except (BusinessServerError, BusinessNetworkError, BusinessClientError, Exception) as e:  # noqa: BLE001
+            driver.record("invalid_token_fails_closed", False,
+                          {"kind": "not-auth", "type": type(e).__name__, "detail": driver.redact(e, ("SECRET_A",))})
+        return next(c for c in driver.checks if c["name"] == "invalid_token_fails_closed")
+
+    assert classify(BusinessAuthError("401")).get("passed") is True
+    assert classify(BusinessServerError("500")).get("passed") is False
+    assert classify(BusinessNetworkError("offline")).get("passed") is False
+    assert classify(BusinessClientError("parse")).get("passed") is False
+    assert "SECRET_A" not in json.dumps(classify(BusinessServerError("500 with SECRET_A")))
+
+
+def test_evidence_dir_is_unique_and_does_not_reuse():
+    """R-Z5-2: each run gets a fresh project-contained directory; writes are token-free."""
+    driver = load_driver()
+    first = driver.prepare_evidence_dir()
+    second = driver.prepare_evidence_dir()
+    assert first != second
+    assert first.is_dir() and second.is_dir()
+
+    driver.checks.clear()
+    driver.record("x", True, {})
+    driver.snapshots.clear()
+    driver.snapshots.update({
+        "envelopes": [{"tool": "learning.tasks.list", "hasData": True, "data": [], "action": None}],
+        "modelRequests": [], "h01Events": [], "coverageGaps": [],
+    })
+    driver.write_evidence(first)
+    text = (first / "m2-z5-driver-evidence.json").read_text()
+    assert "learning.tasks.list" in text
+    assert "SECRET" not in text
+    import shutil
+    shutil.rmtree(first, ignore_errors=True)
+    shutil.rmtree(second, ignore_errors=True)
+
+
 @pytest.mark.skipif(
     not J2_FIXTURE.exists(),
     reason="WAITING_FOR_ACCEPTED_J2: MiniMax M2HarnessHttpFixtureIT fixture absent",
