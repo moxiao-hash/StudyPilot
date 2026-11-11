@@ -7,10 +7,17 @@ m2-bounded-capture-contract-20261111.md.  No runner / network / process / file
 side effects beyond writing this evidence file.
 """
 
+import os
 import sys
-import types
 
 import pytest
+
+# Cwd-independent import: resolve the sibling module under this file's dir,
+# without relying on an external PYTHONPATH. Works from both the
+# agent-service root and the integration directory.
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
 
 # Import the component under test (must exist for GREEN; fails as RED).
 from m2_bounded_capture import BoundedCapture
@@ -136,6 +143,31 @@ def test_feed_none_rejected():
     cap = BoundedCapture(max_bytes=10)
     with pytest.raises(TypeError):
         cap.feed(None)
+
+
+def test_feed_bytearray_rejected_and_state_unchanged():
+    # Contract: chunk must be raw bytes only; bytearray and memoryview must be
+    # rejected (R1). Rejection must happen BEFORE touching total/data.
+    cap = BoundedCapture(max_bytes=10)
+    cap.feed(b"hello")
+    before = cap.snapshot()
+    with pytest.raises(TypeError):
+        cap.feed(bytearray(b"cd"))
+    # state must be exactly as before the rejected call
+    after = cap.snapshot()
+    assert after == before
+    assert after["data"] == b"hello"
+    assert after["total_bytes"] == 5
+
+
+def test_feed_memoryview_rejected_and_state_unchanged():
+    cap = BoundedCapture(max_bytes=10)
+    cap.feed(b"hello")
+    before = cap.snapshot()
+    with pytest.raises(TypeError):
+        cap.feed(memoryview(b"cd"))
+    after = cap.snapshot()
+    assert after == before
 
 
 # ---------------------------------------------------------------------------

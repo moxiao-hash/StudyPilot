@@ -52,9 +52,12 @@ class BoundedCapture:
         self._total = 0
 
     def feed(self, chunk: bytes) -> None:
-        if not isinstance(chunk, (bytes, bytearray)):
+        # Strict bytes-only (R1): reject bytearray / memoryview / any non-bytes
+        # BEFORE touching total/data, so rejected calls leave state unchanged.
+        # Only the exact `bytes` type is accepted; `bytearray` and `memoryview`
+        # are NOT, even though they are buffer-like.
+        if type(chunk) is not bytes:
             raise TypeError("chunk must be bytes")
-        chunk = bytes(chunk)
         n = len(chunk)
         if n == 0:
             return
