@@ -5,12 +5,13 @@ Runs the REAL locked DeepSeek Harness CLI, the accepted M2-D1 plugin bundle,
 the real worker_driver.mjs Cordis service, and the real Python ControlWorker
 stdio bridge. A synthetic Java-shaped service answers business RPC over NDJSON.
 The fixed mock provider must make a SECOND (and THIRD) real AgentLoop model
-request that consumes the dynamic nodeId returned by the Java tool result.
+request that consumes the run-unique nodeId returned by that run's Java tool result.
 
 Usage (from agent-service, with PYTHONPATH=$PWD):
-  python tests/integration/run_m2_z3_business_chain.py <evidence-dir>
+  python tests/integration/run_m2_z3_business_chain.py <fresh-or-empty-evidence-dir>
 
-Exit 0 only when every check passes; writes evidence JSON to the given dir.
+Exit 0 only when every check passes. An existing NON-EMPTY evidence directory is
+refused before any file is written, so historical evidence bytes are never changed.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -33,8 +35,9 @@ REVIEWED_PLUGIN_WORKTREE = Path("/Users/moxiao/IdeaProjects/StudyPilot/.worktree
 REVIEWED_PLUGIN_COMMIT = "5a2af6bdcd94778ec1d07b64fd7432827b1ce71d"
 SESSION_ID = "sess-m2-z3-chain-0001"
 CONFIG_VERSION = "cfg-m2-z3-001"
-NODE_ID = "node-m2-z3-dynamic-7319"
 SYNTHETIC_TOKEN = "synthetic-business-token-m2z3"
+# 每次运行生成独有合成 nodeId，杜绝固定 sentinel 冒充“动态工具结果”。
+NODE_ID = f"node-m2-z3-{uuid.uuid4().hex[:16]}"
 
 checks: list[dict] = []
 
@@ -60,6 +63,7 @@ class SyntheticJavaStub:
 
     def __init__(self) -> None:
         self.calls: list[dict] = []
+        self.responses: list[dict] = []
         self.failure_mode: str | None = None
 
     def invoke(self, *, token: str, tool_name: str, arguments: dict) -> dict:
@@ -89,12 +93,32 @@ class SyntheticJavaStub:
             }
         else:
             data = {"tasks": [{"taskId": "task-m2-z3-001", "title": "完成 Spring Boot 练习", "status": "TODO", "estimatedMinutes": 30}]}
-        return {"toolName": tool_name, "toolVersion": 7, "data": data, "truncated": False, "action": None}
+        response = {"toolName": tool_name, "toolVersion": 7, "data": data, "truncated": False, "action": None}
+        self.responses.append(response)
+        return response
+
+
+def prepare_evidence_dir(raw: str | None) -> Path:
+    """Never reuse an existing non-empty evidence directory; fail before any write."""
+    if raw is None:
+        return Path(tempfile.mkdtemp(prefix="m2-z3-chain-"))
+    target = Path(raw).resolve()
+    if target.exists():
+        if not target.is_dir() or any(target.iterdir()):
+            print(f"REFUSE: evidence directory is non-empty or not a directory: {target}", file=sys.stderr)
+            sys.exit(3)
+        return target
+    try:
+        target.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        if any(target.iterdir()):
+            print(f"REFUSE: evidence directory was created concurrently and is non-empty: {target}", file=sys.stderr)
+            sys.exit(3)
+    return target
 
 
 def main() -> None:
-    evidence_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="m2-z3-chain-"))
-    evidence_dir.mkdir(parents=True, exist_ok=True)
+    evidence_dir = prepare_evidence_dir(sys.argv[1] if len(sys.argv) > 1 else None)
 
     # 1. Exact accepted upstream versions + clean source trees.
     record("harness_exact_pin", git_head(HARNESS_ROOT) == LOCKED_HARNESS_COMMIT, LOCKED_HARNESS_COMMIT[:12])
@@ -181,11 +205,20 @@ def main() -> None:
                [c["tool_name"] for c in java.calls])
         record("java_rpc_used_bound_business_token",
                all(c["token"] == SYNTHETIC_TOKEN for c in java.calls), "all matched")
-        record("second_model_request_uses_dynamic_node_id",
-               any(c["arguments"].get("nodeId") == NODE_ID for c in java.calls if c["tool_name"] == "roadmap.node.get"),
-               NODE_ID)
         started = [e for e in events if e.get("type") == "CALL_STARTED"]
         finished = [e for e in events if e.get("type") == "CALL_FINISHED"]
+        first_roadmap = java.responses[0] if java.responses else {}
+        returned_node_id = (((first_roadmap.get("data") or {}).get("roadmap") or {}).get("nodes") or [{}])[0].get("nodeId")
+        second_call_node = next((c["arguments"].get("nodeId") for c in java.calls
+                                 if c["tool_name"] == "roadmap.node.get"), None)
+        record("run_unique_node_id_is_not_a_fixed_sentinel",
+               isinstance(returned_node_id, str) and returned_node_id == NODE_ID
+               and returned_node_id != "node-m2-z3-dynamic-7319" and len(returned_node_id) > 20,
+               returned_node_id)
+        record("second_model_request_uses_dynamic_node_id_from_this_run_result",
+               second_call_node == returned_node_id == NODE_ID
+               and any(NODE_ID in str(e.get("payload", {}).get("summary", "")) for e in finished),
+               {"returned": returned_node_id, "usedBySecondCall": second_call_node})
         record("h01_call_started_and_finished_no_duplicates",
                len(started) == 2 and len(finished) == 2 and all(str(e.get("payload", {}).get("status")) == "SUCCEEDED" for e in finished),
                [e.get("payload", {}).get("toolName") for e in started])
@@ -193,7 +226,7 @@ def main() -> None:
                any("toolVersion" in str(e.get("payload", {}).get("summary", "")) for e in finished), "envelope present")
         answers = [str(e.get("payload", {}).get("content", "")) for e in events if e.get("type") == "ASSISTANT_MESSAGE"]
         record("final_answer_cites_real_java_fields",
-               any(NODE_ID not in a and "3/8" in a and "90" in a and "M2-Z3 合成" in a for a in answers),
+               any("3/8" in a and "90" in a and "M2-Z3 合成" in a and "Spring Boot 基础" in a for a in answers),
                answers[-1][:160] if answers else "")
 
         # 4. fixture mode must NOT trigger Java RPC, and java-real without binding fails closed.
@@ -284,9 +317,12 @@ def main() -> None:
             "pluginWorktree": str(REVIEWED_PLUGIN_WORKTREE),
             "pythonSha": git_head(str(Path(__file__).resolve().parents[3])),
             "businessSource": "java-real",
+            "runUniqueNodeId": NODE_ID,
+            "evidenceDir": str(evidence_dir),
             "checks": checks,
             "realModelRequests": requests,
             "javaRpcCalls": java.calls,
+            "javaResponses": java.responses,
             "projectedEvents": events,
             "scope": "synthetic-only: original Harness CLI + accepted plugin + real driver + Python ControlWorker + synthetic Java stub",
         }

@@ -10,7 +10,8 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -18,7 +19,10 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SERVICE_ROOT = resolve(HERE, '..', '..')
 const REVIEWED_PLUGIN_ROOT = '/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek/agent-plugins/studypilot'
 const HARNESS_ROOT = '/Users/moxiao/Desktop/Deepseek Harness'
-const EVIDENCE_DIR = resolve(SERVICE_ROOT, '..', '.studypilot-runtime', 'm2-z3-runtime-evidence-20261111')
+const EVIDENCE_PARENT = resolve(SERVICE_ROOT, '..', '.studypilot-runtime', 'm2-z3-runtime-runs')
+const EVIDENCE_DIR = join(EVIDENCE_PARENT, `run-${randomUUID()}`)
+mkdirSync(EVIDENCE_PARENT, { recursive: true })
+mkdirSync(EVIDENCE_DIR, { recursive: false }) // refuse to reuse an existing run directory
 const H01_VALIDATOR = '/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek/scripts/harness/runtime-contract.mjs'
 
 const checks = []

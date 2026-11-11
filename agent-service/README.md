@@ -61,16 +61,16 @@ interface StudyPilotBusiness {
 
 生成的 `m1z1` profile 为 sdk-derived 分层装配（`@deepseek-ai/dsh-base` → `@deepseek-ai/dsh-sdk-app` → `@studypilot/m1-control` → 可信 profile overlay）。overlay 整行替换 `studypilot-control` 并显式写入 `businessSource`（`java-real` 或 `synthetic-fixture`），同时把同一来源传给 `studypilot-worker-driver` 的晚绑定服务；官方模型不再推断真实业务来源。
 
-候选启动命令（仅供 Codex 审查，本包**未**启动或替换任何现有实例；8116/5186 及内存 Key、5 元账本保持原进程不动）：
+候选启动命令（仅供 Codex 审查；**不得据此直接替换现有 8116/5186**，现有实例由 Codex 管理并沿用既有 Origin/Host/owner/本地直连保护门禁）：
 
 ```bash
 cd /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-zcode/agent-service
 .venv/bin/python scripts/official_trial.py \
   --dev --enable-official-trial --local-direct \
   --owner <fixed-owner> \
-  --origin http://localhost:5186 \
-  --host 127.0.0.1:8116 \
-  --bind 127.0.0.1 --port 8116 \
+  --origin <existing-ui-origin> \
+  --host <existing-service-host> \
+  --bind 127.0.0.1 --port <chosen-port> \
   --harness-root "/Users/moxiao/Desktop/Deepseek Harness" \
   --plugin-worktree /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek \
   --runtime-root /Users/moxiao/IdeaProjects/StudyPilot/.studypilot-runtime/m2-z3-runtime \
@@ -78,8 +78,10 @@ cd /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-zcode/agent-service
   --preflight
 ```
 
-`--preflight` 只读装配检查；去掉后才会启动监听。正式替换实例前必须由 Codex 显式管理现有 8116，且用户自行在浏览器中录入 Key；本包不触碰账本、不读取 `.env`/Key、不发付费请求。
+**preflight 与账本（如实）**：`--preflight` 做装配检查，但返回前仍会调用 `TrialBudgetManager` **只读**现有共享账本（不写、不重置），因此不能声称“完全不触碰账本”。本包的全部验证均使用隔离合成 Java stub 与临时运行时目录，未对原 5 元账本执行 preflight 或写入；若需账本只读预检，应由 Codex 使用隔离测试账本执行。正式替换实例前必须由 Codex 显式停启现有 8116，且用户自行在浏览器中录入 Key；本包不触碰账本、不读取 `.env`/Key、不发付费请求。
 
 ### 完整合成调用链证据
 
-`tests/integration/run_m2_z3_business_chain.py` 派生真实原 Harness CLI、已验收插件、真实 `worker_driver.mjs` 与 Python `ControlWorker`，由固定 mock provider 首轮选工具 → stdio `business_request` → 合成 Java 信封（含动态 `nodeId`）→ 原 AgentLoop 第二/三次真实模型请求消费工具结果 → 完成回答。fixture 模式不触发 Java RPC；缺业务绑定、未知 source、错误 pin、缺依赖均失败关闭。这是**纯合成**全链验证，不代表真实用户数据、真实 Java/DB 或真实付费模型已接通。
+`tests/integration/run_m2_z3_business_chain.py` 派生真实原 Harness CLI、已验收插件、真实 `worker_driver.mjs` 与 Python `ControlWorker`，由固定 mock provider 首轮选工具 → stdio `business_request` → 合成 Java 信封（含**本次运行 uuid4 生成的独有 `nodeId`**）→ 原 AgentLoop 第二/三次真实模型请求消费工具结果 → 完成回答。fixture 模式不触发 Java RPC；缺业务绑定、未知 source、错误 pin、缺依赖均失败关闭。这是**纯合成**全链验证，不代表真实用户数据、真实 Java/DB 或真实付费模型已接通。
+
+证据目录使用唯一运行子目录（`.studypilot-runtime/m2-z3-runs/run-<uuid>` 与 `m2-z3-runtime-runs/run-<uuid>`）；直接脚本收到已存在非空目录会 `REFUSE`（退出码 3）且不修改任何历史字节。
