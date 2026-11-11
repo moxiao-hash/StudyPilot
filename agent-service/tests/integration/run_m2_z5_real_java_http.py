@@ -33,6 +33,12 @@ import time
 import uuid
 from pathlib import Path
 
+# The Java J2 fixture launches this script directly with no PYTHONPATH and a
+# foreign cwd; self-bootstrap the agent-service root so real modules import.
+SERVICE_ROOT = Path(__file__).resolve().parents[2]
+if str(SERVICE_ROOT) not in sys.path:
+    sys.path.insert(0, str(SERVICE_ROOT))
+
 from app.integration.business_client import (
     BusinessAccessError,
     BusinessAuthError,
@@ -49,7 +55,7 @@ HARNESS_ROOT = "/Users/moxiao/Desktop/Deepseek Harness"
 REVIEWED_PLUGIN_WORKTREE = "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek"
 
 # 证据字段级保留（R-Z5-2）：唯一项目运行目录，绝不覆盖历史。
-EVIDENCE_PARENT = Path(__file__).resolve().parents[3] / ".." / ".studypilot-runtime" / "m2-z5-runs"
+EVIDENCE_PARENT = SERVICE_ROOT.parent / ".studypilot-runtime" / "m2-z5-runs"
 
 checks: list[dict] = []
 snapshots: dict = {}
@@ -66,18 +72,31 @@ def prepare_evidence_dir() -> Path:
 
 def write_evidence(evidence_dir: Path) -> None:
     """Persist credential-free evidence only (tokens are never included)."""
+    total = len(checks)
+    passed = sum(c["passed"] for c in checks)
     payload = {
         "protocol": PROTOCOL,
-        "status": "OK" if all(c["passed"] for c in checks) else "WAITING_FOR_ACCEPTED_J2",
+        # The Java J2 fixture requires lowercase "ok" and FAIL on any failure.
+        "status": summary_status(total, passed),
         "checks": checks,
         "httpEnvelopes": snapshots.get("envelopes", []),
         "modelRequests": snapshots.get("modelRequests", []),
         "h01Events": snapshots.get("h01Events", []),
+        "nodeProof": snapshots.get("nodeProof", {}),
         "coverageGaps": snapshots.get("coverageGaps", []),
     }
     (evidence_dir / "m2-z5-driver-evidence.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     )
+
+
+def summary_status(total: int, passed: int) -> str:
+    """'ok' only when every check passed; otherwise 'fail'.
+
+    The Java fixture asserts status == "ok". A failure must be reported as a real
+    failure, never disguised as a "waiting for J2" state.
+    """
+    return "ok" if total > 0 and passed == total else "fail"
 
 
 def record(name: str, ok: bool, observed) -> None:
@@ -230,10 +249,10 @@ def main(stdin=sys.stdin) -> None:
             with lock:
                 events.append(event)
 
-        # Record the real tool ARGUMENTS handed to Java so the node id can be
-        # traced from the HTTP response into the follow-up tool call.
+        # Record real tool traffic scoped to Alice so node provenance is tied to
+        # Alice's own route, never to Bob's null route.
         tool_args: list[dict] = []
-        traced_client = _TracingClient(client, tool_args)
+        traced_client = _TracingClient(client, tool_args, account="alice")
 
         alice_bindings = BusinessBindingManager(client=client)
         alice_bindings.bind(session_id=session_id, token=str(alice["token"]))
@@ -264,7 +283,11 @@ def main(stdin=sys.stdin) -> None:
         snapshots["h01Events"] = [
             {"type": e.get("type"), "sequence": e.get("sequence"), "callId": e.get("callId"),
              "toolName": e.get("payload", {}).get("toolName"),
-             "status": e.get("payload", {}).get("status")}
+             "status": e.get("payload", {}).get("status"),
+             # Error is credential-free (no tokens/headers); keep it for diagnosis.
+             **({"errorCode": (e.get("payload", {}).get("error") or {}).get("code"),
+                 "errorMessage": str((e.get("payload", {}).get("error") or {}).get("message", ""))[:300]}
+                if e.get("payload", {}).get("error") else {})}
             for e in [*started, *finished]
         ]
         record("h01_real_tool_loop_two_reads",
@@ -273,19 +296,21 @@ def main(stdin=sys.stdin) -> None:
                len(finished) >= 2 and all(str(c.get("payload", {}).get("status")) == "SUCCEEDED" for c in finished[:2]),
                len(finished))
 
-        # nodeId proofs: (a) the real roadmap.current.get HTTP envelope carried it;
-        # (b) the follow-up roadmap.node.get Java call actually received that same
-        #     nodeId as an argument — not merely a summary string match.
+        # nodeId proofs, ALICE-SCOPED (never Bob's null route):
+        # (a) Alice's own roadmap.current.get HTTP response carried a real node id;
+        # (b) the follow-up roadmap.node.get call actually sent that exact node id.
         node_id = str(expected.get("nodeId") or "")
-        roadmap_env = next((s for s in snapshots.get("envelopes", []) if s["tool"] == "roadmap.current.get"), None)
-        node_call_args = [a for a in tool_args if a.get("tool_name") == "roadmap.node.get"]
-        node_arg_used = (node_call_args[-1].get("arguments") or {}).get("nodeId") if node_call_args else None
-        record("node_id_from_real_java_http_envelope",
-               bool(roadmap_env) and roadmap_env.get("hasData") is True and roadmap_env.get("dataKind") == "dict",
-               {"hasData": roadmap_env.get("hasData") if roadmap_env else None})
-        record("node_id_passed_to_followup_tool_from_http_response",
-               bool(node_id) and node_arg_used == node_id,
-               {"sentNodeId": node_id, "receivedByJava": node_arg_used})
+        alice_proof = _build_node_proof(tool_args, "alice")
+        node_call = next((e for e in tool_args if e.get("tool_name") == "roadmap.node.get"), None)
+        node_error = ((node_call or {}).get("response") or {}).get("_error")
+        snapshots["nodeProof"] = alice_proof
+        record("node_id_from_alice_http_response",
+               bool(alice_proof["aliceNodeId"]) and alice_proof["aliceNodeId"] == node_id,
+               {"aliceNodeId": alice_proof["aliceNodeId"], "seededNodeId": node_id})
+        record("node_id_passed_to_followup_tool_from_alice_response",
+               alice_proof["ok"] is True,
+               {"aliceNodeId": alice_proof["aliceNodeId"], "receivedByJava": alice_proof["followupArg"],
+                "followupError": node_error})
 
         requests = [json.loads(l) for l in request_log.read_text().splitlines() if l.strip()] if request_log.exists() else []
         snapshots["modelRequests"] = [
@@ -338,6 +363,16 @@ def main(stdin=sys.stdin) -> None:
             "5xx upstream failures are not naturally triggerable by the accepted J2 synthetic fixture; covered only by existing unit tests.",
             "truncated=true requires a large real response the fixture does not produce; not fabricated here.",
         ]
+        if not alice_proof["ok"] and alice_proof["aliceNodeId"]:
+            snapshots["coverageGaps"].append(
+                "route->node follow-up did not reach Java with Alice's real node id: the read-only plugin's "
+                "fixed mock provider selects the node by displayStatus==='IN_PROGRESS' and falls back to a "
+                "hard-coded synthetic id when the freshly enrolled roadmap node is AVAILABLE/LOCKED "
+                "(Java RoadmapEnrollmentService.java:196-205 seeds AvailabilityStatus.AVAILABLE; "
+                "displayStatus mapping at RoadmapQueryService.java:442-464 only yields IN_PROGRESS for "
+                "LearningStatus.IN_PROGRESS). Real Java then 404s '路线节点不存在'. This is an upstream "
+                "fixture/plugin limitation, NOT changed here per the card (plugin/Java read-only)."
+            )
         snapshots["evidenceDir"] = str(evidence_dir)
         write_evidence(evidence_dir)
         emit_and_exit(evidence_dir)
@@ -370,15 +405,36 @@ class _CountingClient:
 
 
 class _TracingClient:
-    """Forwards to the real client while recording tool arguments (no tokens)."""
+    """Forwards to the real client while recording account-scoped tool traffic.
 
-    def __init__(self, inner, sink: list[dict]) -> None:
+    Records the arguments AND the returned envelope per account label, so node
+    provenance can be tied to the specific account that was actually queried
+    (never to an unrelated account's null route). Tokens are never recorded.
+    """
+
+    def __init__(self, inner, sink: list[dict], account: str = "") -> None:
         self.inner = inner
         self.sink = sink
+        self.account = account
 
     def invoke(self, *, token, tool_name, arguments=None):
-        self.sink.append({"tool_name": tool_name, "arguments": dict(arguments or {})})
-        return self.inner.invoke(token=token, tool_name=tool_name, arguments=arguments)
+        try:
+            envelope = self.inner.invoke(token=token, tool_name=tool_name, arguments=arguments)
+        except Exception as exc:  # noqa: BLE001 - record credential-free failure, then re-raise
+            self.sink.append({
+                "account": self.account,
+                "tool_name": tool_name,
+                "arguments": dict(arguments or {}),
+                "response": {"_error": {"type": type(exc).__name__, "message": str(exc)[:300]}},
+            })
+            raise
+        self.sink.append({
+            "account": self.account,
+            "tool_name": tool_name,
+            "arguments": dict(arguments or {}),
+            "response": envelope,
+        })
+        return envelope
 
     def identity(self, token: str):
         return self.inner.identity(token)
@@ -387,19 +443,62 @@ class _TracingClient:
         return self.inner.tools(token)
 
 
+def _first_present_node_id(data) -> str | None:
+    """Extract a node id from either `stages[].nodes[].id` or `roadmap.nodes[].nodeId`."""
+    if not isinstance(data, dict):
+        return None
+    stages = data.get("stages")
+    if isinstance(stages, list):
+        for stage in stages:
+            for node in (stage or {}).get("nodes") or []:
+                if isinstance(node, dict) and node.get("id"):
+                    return str(node["id"])
+    roadmap = data.get("roadmap")
+    if isinstance(roadmap, dict):
+        for node in roadmap.get("nodes") or []:
+            if isinstance(node, dict) and node.get("nodeId"):
+                return str(node["nodeId"])
+    return None
+
+
+def _route_node_id_for_token(sink: list[dict], account: str) -> str | None:
+    """The node id carried by THIS account's own roadmap.current.get response."""
+    for entry in sink:
+        if entry.get("account") == account and entry.get("tool_name") == "roadmap.current.get":
+            response = entry.get("response") or {}
+            return _first_present_node_id(response.get("data"))
+    return None
+
+
+def _build_node_proof(sink: list[dict], account: str) -> dict:
+    """Precisely compare the follow-up node argument against this account's route."""
+    route_node = _route_node_id_for_token(sink, account)
+    followup = next(
+        (e for e in sink if e.get("account") == account and e.get("tool_name") == "roadmap.node.get"),
+        None,
+    )
+    followup_arg = (followup.get("arguments") or {}).get("nodeId") if followup else None
+    return {
+        "account": account,
+        "aliceNodeId": route_node,
+        "followupArg": followup_arg,
+        "ok": bool(route_node) and followup_arg == route_node,
+    }
+
+
 def emit_and_exit(evidence_dir: Path | None = None) -> None:
     total = len(checks)
     passed = sum(c["passed"] for c in checks)
     summary = {
         "protocol": PROTOCOL,
-        "status": "OK" if passed == total else "WAITING_FOR_ACCEPTED_J2",
+        "status": summary_status(total, passed),
         "checks": total,
         "passed": passed,
         "evidenceDir": str(evidence_dir) if evidence_dir else None,
         "failed": [c for c in checks if not c["passed"]],
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    sys.exit(0 if passed == total else 1)
+    sys.exit(0 if passed == total and total > 0 else 1)
 
 
 if __name__ == "__main__":

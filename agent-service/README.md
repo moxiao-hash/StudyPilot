@@ -56,7 +56,7 @@ interface StudyPilotBusiness {
 
 精确版本（启动前由 `verify_upstream` / `inspect_assembly` 强制校验，错误 SHA、dirty 插件源、缺依赖一律拒绝启动）：
 - 原 Harness：`/Users/moxiao/Desktop/Deepseek Harness` @ `ddefc45fbc7f8e46dd73185e68295696d1297887`
-- 领域插件：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek` @ `5a2af6bdcd94778ec1d07b64fd7432827b1ce71d`
+- 领域插件：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek` @ `46ab91a6b3dc00d69af4391cc492c1643b0706d5`
 - Java 业务桥：固定回环 `http://127.0.0.1:8081`（严禁 8080）
 
 生成的 `m1z1` profile 为 sdk-derived 分层装配（`@deepseek-ai/dsh-base` → `@deepseek-ai/dsh-sdk-app` → `@studypilot/m1-control` → 可信 profile overlay）。overlay 整行替换 `studypilot-control` 并显式写入 `businessSource`（`java-real` 或 `synthetic-fixture`），同时把同一来源传给 `studypilot-worker-driver` 的晚绑定服务；官方模型不再推断真实业务来源。

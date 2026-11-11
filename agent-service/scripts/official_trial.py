@@ -22,7 +22,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
-PLUGIN_COMMIT = "5a2af6bdcd94778ec1d07b64fd7432827b1ce71d"
+PLUGIN_COMMIT = "46ab91a6b3dc00d69af4391cc492c1643b0706d5"
 SAFE_ENV = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR"})
 BUNDLES = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-sdk-app", "@studypilot/m1-control"]
 SERVICE_ROOT = Path(__file__).resolve().parents[1]

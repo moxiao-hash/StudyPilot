@@ -32,7 +32,7 @@ from app.runtime.business_binding import BusinessBindingManager
 
 HARNESS_ROOT = "/Users/moxiao/Desktop/Deepseek Harness"
 REVIEWED_PLUGIN_WORKTREE = Path("/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek")
-REVIEWED_PLUGIN_COMMIT = "5a2af6bdcd94778ec1d07b64fd7432827b1ce71d"
+REVIEWED_PLUGIN_COMMIT = "46ab91a6b3dc00d69af4391cc492c1643b0706d5"
 SESSION_ID = "sess-m2-z3-chain-0001"
 CONFIG_VERSION = "cfg-m2-z3-001"
 SYNTHETIC_TOKEN = "synthetic-business-token-m2z3"

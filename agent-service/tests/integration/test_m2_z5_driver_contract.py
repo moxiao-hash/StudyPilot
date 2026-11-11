@@ -141,3 +141,93 @@ def test_full_real_http_chain_requires_accepted_j2():
     synthetic self-tests above for a real Java HTTP全链 pass.
     """
     pytest.skip("J2 fixture present but not yet accepted by Codex (WAITING_FOR_ACCEPTED_J2)")
+
+
+def test_summary_status_key_is_lowercase_ok_required_by_java_fixture():
+    """M2-Z6: the Java J2 fixture asserts status == "ok" (lowercase), never "OK"."""
+    driver = load_driver()
+    driver.checks.clear()
+    driver.record("sample", True, {})
+    out = io.StringIO()
+    old = sys.stdout
+    sys.stdout = out
+    try:
+        with pytest.raises(SystemExit):
+            driver.emit_and_exit(None)
+    finally:
+        sys.stdout = old
+    summary = json.loads(out.getvalue())
+    assert summary["status"] == "ok", summary["status"]
+    assert summary["status"] != "OK"
+
+
+def test_failure_summary_is_fail_not_waiting():
+    """M2-Z6: a failed check must report FAIL, not a fake 'waiting for J2' state."""
+    driver = load_driver()
+    driver.checks.clear()
+    driver.record("sample", False, {"reason": "regression"})
+    out = io.StringIO()
+    old = sys.stdout
+    sys.stdout = out
+    try:
+        with pytest.raises(SystemExit) as exc:
+            driver.emit_and_exit(None)
+    finally:
+        sys.stdout = old
+    assert exc.value.code == 1
+    summary = json.loads(out.getvalue())
+    assert summary["status"] == "fail", summary["status"]
+    assert "WAITING" not in json.dumps(summary)
+
+
+class _AliceAwareClient:
+    """Returns Alice's route with a dynamic node, Bob's route as null (mirrors J2)."""
+
+    def __init__(self):
+        self.invokes = []
+
+    def identity(self, token):
+        return {"ownerId": "alice" if token == "ALICE" else "bob", "allowedTools": [
+            "roadmap.current.get", "roadmap.node.get", "learning.tasks.list", "assessment.mastery.list"]}
+
+    def tools(self, token):
+        return [{"name": n, "version": 1, "category": "c", "effect": "READ", "riskLevel": "LOW",
+                 "requiredScope": "s", "idempotencyRequired": False, "inputSchema": {}, "outputSchema": {},
+                 "timeoutMillis": 1000} for n in ("roadmap.current.get", "roadmap.node.get",
+                                                  "learning.tasks.list", "assessment.mastery.list")]
+
+    def invoke(self, *, token, tool_name, arguments=None):
+        self.invokes.append((token, tool_name, dict(arguments or {})))
+        if token == "BOB":
+            if tool_name == "learning.tasks.list":
+                return {"toolName": tool_name, "toolVersion": 1, "data": [], "truncated": False}
+            return {"toolName": tool_name, "toolVersion": 1, "data": None, "truncated": False}
+        if tool_name == "roadmap.current.get":
+            return {"toolName": tool_name, "toolVersion": 1,
+                    "data": {"stages": [{"nodes": [{"id": "alice-node-xyz", "displayStatus": "IN_PROGRESS"}]}]},
+                    "truncated": False}
+        if tool_name == "roadmap.node.get":
+            return {"toolName": tool_name, "toolVersion": 1,
+                    "data": {"id": arguments.get("nodeId")}, "truncated": False}
+        return {"toolName": tool_name, "toolVersion": 1, "data": [{"taskId": "t1"}], "truncated": False}
+
+
+def test_alice_node_proof_uses_alice_response_not_bob_null_route():
+    """M2-Z6: node proof must be tied to Alice's answered route, never Bob's null."""
+    driver = load_driver()
+    client = _AliceAwareClient()
+    sink: list[dict] = []
+    traced = driver._TracingClient(client, sink, account="ALICE")
+    alice_env = traced.invoke(token="ALICE", tool_name="roadmap.current.get", arguments={})
+    bob_env = traced.invoke(token="BOB", tool_name="roadmap.current.get", arguments={})
+    traced.invoke(token="ALICE", tool_name="roadmap.node.get", arguments={"nodeId": "alice-node-xyz"})
+
+    own = driver._route_node_id_for_token(sink, "ALICE")
+    assert own == "alice-node-xyz"
+    assert driver._route_node_id_for_token(sink, "BOB") is None
+
+    proof = driver._build_node_proof(sink, "ALICE")
+    assert proof["aliceNodeId"] == "alice-node-xyz"
+    assert proof["followupArg"] == "alice-node-xyz"
+    assert proof["ok"] is True
+    assert bob_env["data"] is None and alice_env["data"] is not None
