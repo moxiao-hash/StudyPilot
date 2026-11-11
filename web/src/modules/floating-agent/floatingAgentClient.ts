@@ -188,6 +188,25 @@ function businessHeaders(targetUrl?: string): Record<string, string> {
   return token ? { 'X-StudyPilot-Business-Token': token } : {}
 }
 
+export type BusinessSource = 'java-real' | 'synthetic-fixture'
+
+/**
+ * Resolve one token snapshot and the explicit business source derived from it.
+ *
+ * The same snapshot drives both the request header and the body field, so an
+ * account switch while the request is in flight cannot make them disagree, and
+ * a missing credential can never open a real-business session. Model `mode`
+ * (offline-mock/deepseek-official) is deliberately independent of this source.
+ */
+export function resolveBusinessSource(targetUrl?: string): { token: string | null; businessSource: BusinessSource } {
+  const token = targetUrl && !isLoopbackTarget(targetUrl) ? null : (businessTokenSupplier?.() ?? null)
+  return { token, businessSource: token ? 'java-real' : 'synthetic-fixture' }
+}
+
+function businessHeadersFrom(token: string | null): Record<string, string> {
+  return token ? { 'X-StudyPilot-Business-Token': token } : {}
+}
+
 function requestBase(url: string): string {
   return url.split('/sessions')[0]!.split('/settings')[0]!
 }
@@ -280,11 +299,24 @@ export async function createSession(
   mode: 'offline-mock' | 'deepseek-official' = 'offline-mock',
   configVersion = mode === 'deepseek-official' ? 'cfg-m1-official-01' : 'cfg-m1-z1-offline01',
 ): Promise<CreateSessionResult> {
-  const resp = await postJson(`${baseUrl}/sessions`, {
-    protocolVersion: '1.0-draft',
-    ...(mode === 'offline-mock' ? { requester: { owner: 'offline-demo' }, identity: offlineIdentity() } : {}),
-    configVersion,
-    mode,
+  // One token snapshot for both the header and the declared data source.
+  const { token, businessSource } = resolveBusinessSource(baseUrl)
+  const resp = await fetch(`${baseUrl}/sessions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders(requestBase(baseUrl)),
+      ...businessHeadersFrom(token),
+    },
+    redirect: 'error',
+    credentials: 'omit',
+    body: JSON.stringify({
+      protocolVersion: '1.0-draft',
+      ...(mode === 'offline-mock' ? { requester: { owner: 'offline-demo' }, identity: offlineIdentity() } : {}),
+      configVersion,
+      mode,
+      businessSource,
+    }),
   })
   const body = await parseEnvelope(resp)
   const session = (body.session ?? {}) as { sessionId?: string; configVersion?: string; runtimeSource?: RuntimeSource }
