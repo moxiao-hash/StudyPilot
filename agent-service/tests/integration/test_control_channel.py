@@ -19,9 +19,9 @@ HARNESS_ROOT = os.environ.get("STUDYPILOT_HARNESS_ROOT", "/Users/moxiao/Desktop/
 HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
 PLUGIN_WORKTREE = os.environ.get(
     "STUDYPILOT_PLUGIN_WORKTREE",
-    "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek",
+    "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek",
 )
-PLUGIN_COMMIT = "afb8b62e7848286e6a955cefc019f3cfe2d57732"
+PLUGIN_COMMIT = "5a2af6bdcd94778ec1d07b64fd7432827b1ce71d"
 
 
 def identity(subject: str = "subject-11111111") -> dict:

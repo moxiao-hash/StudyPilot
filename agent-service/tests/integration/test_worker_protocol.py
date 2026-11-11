@@ -152,7 +152,7 @@ def test_worker_environment_is_scrubbed_and_does_not_leak_ambient_env(tmp_path, 
         session_id="sess-envtest0001",
         runtime_root=tmp_path / "rt",
         harness_root="/Users/moxiao/Desktop/Deepseek Harness",
-        plugin_worktree=__import__('os').environ.get('STUDYPILOT_PLUGIN_WORKTREE', '/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek'),
+        plugin_worktree=__import__('os').environ.get('STUDYPILOT_PLUGIN_WORKTREE', '/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek'),
         mock_requests=str(tmp_path / "req.jsonl"),
         api_key="sk-dev-ephemeral-key-999",
     )

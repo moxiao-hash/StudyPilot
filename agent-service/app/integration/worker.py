@@ -26,7 +26,8 @@ from typing import Callable
 from app.runtime.errors import UpstreamFailed
 
 LOCKED_HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
-ACCEPTED_PLUGIN_COMMIT = "afb8b62e7848286e6a955cefc019f3cfe2d57732"
+# M2-D1 已独立验收插件（codex/harness-m2-deepseek @ m2-deepseek，54/54 单测 + 46/46 原 Harness 证据）
+ACCEPTED_PLUGIN_COMMIT = "5a2af6bdcd94778ec1d07b64fd7432827b1ce71d"
 DRIVER_RELATIVE = "app/integration/worker_driver.mjs"
 
 
@@ -73,10 +74,16 @@ def build_worker_command(
     import os
 
     verify_upstream(harness_root, plugin_worktree)
+    if business_source not in ("java-real", "synthetic-fixture"):
+        raise UpstreamFailed(f"untrusted businessSource: {business_source}")
 
     plugin_dir = Path(plugin_worktree) / "agent-plugins" / "studypilot"
     if not (plugin_dir / "package.json").exists():
         raise UpstreamFailed(f"control plugin package missing at {plugin_dir}")
+    if not (plugin_dir / "cordis.patch.yml").exists():
+        raise UpstreamFailed(f"reviewed sdk-derived plugin bundle patch missing at {plugin_dir}")
+    if mode != "deepseek-official" and not (plugin_dir / "tests" / "fixtures" / "mock-provider.ts").exists():
+        raise UpstreamFailed(f"fixed mock provider fixture missing at {plugin_dir}")
     driver = Path(__file__).resolve().parent / "worker_driver.mjs"
     if not driver.exists():
         raise UpstreamFailed(f"worker driver missing at {driver}")
@@ -109,6 +116,7 @@ def build_worker_command(
         link.unlink()
     link.symlink_to(plugin_dir, target_is_directory=True)
 
+    endpoint = "https://api.deepseek.com"
     if mode == "deepseek-official":
         from urllib.parse import urlsplit
         endpoint = base_url or "https://api.deepseek.com"
@@ -120,52 +128,67 @@ def build_worker_command(
         ):
             raise UpstreamFailed("official target must be fixed official URL or explicit offline loopback wire")
         endpoint = endpoint.rstrip("/")
-        patch = (
-            "# M1-Z1 official API overlay (ZCode Owner; synthetic data trial).\n"
-            "- id: llm-deepseek\n"
-            "  disabled: false\n"
+
+    def _trusted_profile_patch() -> str:
+        """M2-Z3: sdk-derived bundle overlay.
+
+        The accepted M2-D1 plugin ships its own layered cordis.patch.yml (base →
+        sdk-app → @studypilot/m1-control). The Python-generated profile patch is a
+        LATER overlay: it whole-row replaces `studypilot-control` with the trusted
+        businessSource and inserts evidence-only mock provider + real worker driver.
+        Both the control plugin config and the driver's late-bound service must
+        carry the SAME explicit source; the plugin fails closed on conflict.
+        """
+        header = "# M2-Z3 trusted generated profile overlay (reviewed sdk-derived M2-D1 bundle).\n"
+        control = (
+            "- id: studypilot-control\n"
             "  config:\n"
-            "    protocol: chat-completions\n"
-            f"    baseURL: '{endpoint}'\n"
-            "    apiKeyEnv: STUDYPILOT_DEEPSEEK_KEY\n"
-            "    thinking: disabled\n"
-            "    reasoningEffort: off\n"
-            "    maxTokens: 2048\n"
-            "    retryPolicy:\n"
-            "      mode: normal\n"
-            "      maxRetries: 0\n\n"
-            "- id: agent-default-model\n"
-            "  config:\n"
-            "    provider: deepseek-official\n"
-            "    model: deepseek-flash\n\n"
-            "- insert:\n"
-            f"    - id: studypilot-worker-driver\n"
-            f"      name: '{driver}'\n"
-            "      config:\n"
-            f"        transport: {'fake-wire' if base_url is not None else 'official'}\n"
-            "        provider: deepseek-official\n"
-            "        model: deepseek-flash\n"
-            f"        businessSource: {business_source}\n"
+            f"    provider: {'deepseek-official' if mode == 'deepseek-official' else 'mock'}\n"
+            f"    model: {'deepseek-flash' if mode == 'deepseek-official' else 'mock-m1'}\n"
+            "    maxTokens: 4096\n"
+            f"    businessSource: {business_source}\n"
         )
-    else:
-        patch = (
-            "# M1-Z1 offline worker overlay (ZCode Owner; evidence/test scaffolding only).\n"
-            "- insert:\n"
-            f"    - id: studypilot-mock-provider\n"
-            f"      name: '{plugin_dir / 'tests' / 'fixtures' / 'mock-provider.ts'}'\n"
-            "      config:\n"
-            "        provider: mock\n"
-            "        model: mock-m1\n"
-            f"        requestLog: '{mock_requests}'\n"
-            f"    - id: studypilot-worker-driver\n"
-            f"      name: '{driver}'\n"
-            "      config:\n"
-            "        transport: offline-mock\n"
-            "        provider: mock\n"
-            "        model: mock-m1\n"
-            f"        businessSource: {business_source}\n"
-        )
-    (profile_dir / "cordis.patch.yml").write_text(patch)
+        rows = ["- insert:\n"]
+        if mode == "deepseek-official":
+            rows.append("    - id: studypilot-worker-driver\n"
+                        f"      name: '{driver}'\n"
+                        "      config:\n"
+                        f"        transport: {'fake-wire' if base_url is not None else 'official'}\n"
+                        "        provider: deepseek-official\n"
+                        "        model: deepseek-flash\n"
+                        f"        businessSource: {business_source}\n")
+        else:
+            rows.append("    - id: studypilot-mock-provider\n"
+                        f"      name: '{plugin_dir / 'tests' / 'fixtures' / 'mock-provider.ts'}'\n"
+                        "      config:\n"
+                        "        provider: mock\n"
+                        "        model: mock-m1\n"
+                        f"        requestLog: '{mock_requests}'\n")
+            rows.append("    - id: studypilot-worker-driver\n"
+                        f"      name: '{driver}'\n"
+                        "      config:\n"
+                        "        transport: offline-mock\n"
+                        "        provider: mock\n"
+                        "        model: mock-m1\n"
+                        f"        businessSource: {business_source}\n")
+        llm_overlay = ""
+        if mode == "deepseek-official":
+            # Plugin bundle disables llm-deepseek for its offline evidence profile;
+            # the trusted official overlay re-enables the fixed official transport.
+            llm_overlay = (
+                "- id: llm-deepseek\n  disabled: false\n  config:\n"
+                "    protocol: chat-completions\n"
+                f"    baseURL: '{endpoint}'\n"
+                "    apiKeyEnv: STUDYPILOT_DEEPSEEK_KEY\n"
+                "    thinking: disabled\n"
+                "    reasoningEffort: off\n    maxTokens: 2048\n"
+                "    retryPolicy:\n      mode: normal\n      maxRetries: 0\n\n"
+                "- id: agent-default-model\n  config:\n"
+                "    provider: deepseek-official\n    model: deepseek-flash\n\n"
+            )
+        return header + llm_overlay + control + "".join(rows)
+
+    (profile_dir / "cordis.patch.yml").write_text(_trusted_profile_patch())
 
     node = shutil.which("node")
     if node is None:
@@ -192,7 +215,7 @@ def build_worker_command(
             "STUDYPILOT_OFFICIAL_TRANSPORT": "1",
             "STUDYPILOT_OFFICIAL_SESSION": session_id,
         })
-        if base_url is not None:
+        if (base_url is not None and mode == "deepseek-official"):
             env["STUDYPILOT_OFFICIAL_TEST_TARGET"] = endpoint + "/chat/completions"
         command += ["--import", str(driver.parent / "official_transport.mjs")]
     command += [str(cli), "--profile", "m1z1"]

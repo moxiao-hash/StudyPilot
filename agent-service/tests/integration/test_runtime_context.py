@@ -4,7 +4,7 @@ import subprocess
 
 from app.integration import worker
 
-NEW_PIN = 'afb8b62e7848286e6a955cefc019f3cfe2d57732'
+NEW_PIN = '5a2af6bdcd94778ec1d07b64fd7432827b1ce71d'
 
 
 def test_worker_and_launcher_share_new_reviewed_exact_pin():

@@ -22,7 +22,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
-PLUGIN_COMMIT = "afb8b62e7848286e6a955cefc019f3cfe2d57732"
+PLUGIN_COMMIT = "5a2af6bdcd94778ec1d07b64fd7432827b1ce71d"
 SAFE_ENV = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR"})
 BUNDLES = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-sdk-app", "@studypilot/m1-control"]
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
@@ -152,20 +152,26 @@ def inspect_assembly(config):
         if command != expected_command or env != expected_env:
             raise ValueError("unknown worker command/environment or credential/test-target override")
         patch = (profile / "cordis.patch.yml").read_text()
-        # Accept only reviewed provider/model/driver rows; persona belongs upstream.
-        llm = (
+        # M2-Z3: reviewed M2-D1 plugin ships the base sdk-derived bundle patch;
+        # this generated overlay whole-row replaces the control config (trusted
+        # businessSource) and inserts ONLY the real worker driver.
+        expected = (
+            "# M2-Z3 trusted generated profile overlay (reviewed sdk-derived M2-D1 bundle).\n"
             "- id: llm-deepseek\n  disabled: false\n  config:\n"
             "    protocol: chat-completions\n    baseURL: 'https://api.deepseek.com'\n"
             "    apiKeyEnv: STUDYPILOT_DEEPSEEK_KEY\n    thinking: disabled\n"
-            "    reasoningEffort: off\n    maxTokens: 2048\n    retryPolicy:\n"
-            "      mode: normal\n      maxRetries: 0\n\n"
+            "    reasoningEffort: off\n    maxTokens: 2048\n"
+            "    retryPolicy:\n      mode: normal\n      maxRetries: 0\n\n"
             "- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: deepseek-flash\n\n"
+            "- id: studypilot-control\n  config:\n"
+            "    provider: deepseek-official\n    model: deepseek-flash\n"
+            "    maxTokens: 4096\n    businessSource: synthetic-fixture\n"
+            "- insert:\n    - id: studypilot-worker-driver\n"
+            f"      name: '{driver_dir / 'worker_driver.mjs'}'\n"
+            "      config:\n        transport: official\n        provider: deepseek-official\n        model: deepseek-flash\n"
+            "        businessSource: synthetic-fixture\n"
         )
-        driver = ("- insert:\n    - id: studypilot-worker-driver\n"
-                  f"      name: '{driver_dir / 'worker_driver.mjs'}'\n"
-                  "      config:\n        transport: official\n        provider: deepseek-official\n        model: deepseek-flash\n"
-                  "        businessSource: synthetic-fixture\n")
-        if not re.fullmatch(r"(?:#[^\n]*\n)*" + re.escape(llm + driver), patch):
+        if patch != expected:
             raise ValueError("unknown provider overlay fields, rows, endpoint, or model")
         link = profile / "node_modules/@studypilot/m1-control"
         if not link.is_symlink() or link.resolve() != Path(config["plugin_worktree"]) / "agent-plugins/studypilot":

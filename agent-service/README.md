@@ -51,3 +51,35 @@ interface StudyPilotBusiness {
 - `roadmap.node.get`
 - `learning.tasks.list`
 - `assessment.mastery.list`
+
+## M2-Z3 固定已验收插件与候选启动说明
+
+精确版本（启动前由 `verify_upstream` / `inspect_assembly` 强制校验，错误 SHA、dirty 插件源、缺依赖一律拒绝启动）：
+- 原 Harness：`/Users/moxiao/Desktop/Deepseek Harness` @ `ddefc45fbc7f8e46dd73185e68295696d1297887`
+- 领域插件：`/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek` @ `5a2af6bdcd94778ec1d07b64fd7432827b1ce71d`
+- Java 业务桥：固定回环 `http://127.0.0.1:8081`（严禁 8080）
+
+生成的 `m1z1` profile 为 sdk-derived 分层装配（`@deepseek-ai/dsh-base` → `@deepseek-ai/dsh-sdk-app` → `@studypilot/m1-control` → 可信 profile overlay）。overlay 整行替换 `studypilot-control` 并显式写入 `businessSource`（`java-real` 或 `synthetic-fixture`），同时把同一来源传给 `studypilot-worker-driver` 的晚绑定服务；官方模型不再推断真实业务来源。
+
+候选启动命令（仅供 Codex 审查，本包**未**启动或替换任何现有实例；8116/5186 及内存 Key、5 元账本保持原进程不动）：
+
+```bash
+cd /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-zcode/agent-service
+.venv/bin/python scripts/official_trial.py \
+  --dev --enable-official-trial --local-direct \
+  --owner <fixed-owner> \
+  --origin http://localhost:5186 \
+  --host 127.0.0.1:8116 \
+  --bind 127.0.0.1 --port 8116 \
+  --harness-root "/Users/moxiao/Desktop/Deepseek Harness" \
+  --plugin-worktree /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek \
+  --runtime-root /Users/moxiao/IdeaProjects/StudyPilot/.studypilot-runtime/m2-z3-runtime \
+  --state-dir /Users/moxiao/IdeaProjects/StudyPilot/.studypilot-runtime/m2-z3-state \
+  --preflight
+```
+
+`--preflight` 只读装配检查；去掉后才会启动监听。正式替换实例前必须由 Codex 显式管理现有 8116，且用户自行在浏览器中录入 Key；本包不触碰账本、不读取 `.env`/Key、不发付费请求。
+
+### 完整合成调用链证据
+
+`tests/integration/run_m2_z3_business_chain.py` 派生真实原 Harness CLI、已验收插件、真实 `worker_driver.mjs` 与 Python `ControlWorker`，由固定 mock provider 首轮选工具 → stdio `business_request` → 合成 Java 信封（含动态 `nodeId`）→ 原 AgentLoop 第二/三次真实模型请求消费工具结果 → 完成回答。fixture 模式不触发 Java RPC；缺业务绑定、未知 source、错误 pin、缺依赖均失败关闭。这是**纯合成**全链验证，不代表真实用户数据、真实 Java/DB 或真实付费模型已接通。

@@ -16,7 +16,7 @@ from app.runtime.trial_budget import TrialBudgetManager
 from tests.integration.fake_wire_server import FakeWireServer
 
 HARNESS_ROOT = "/Users/moxiao/Desktop/Deepseek Harness"
-PLUGIN_WORKTREE = os.environ.get("STUDYPILOT_PLUGIN_WORKTREE", "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-deepseek")
+PLUGIN_WORKTREE = os.environ.get("STUDYPILOT_PLUGIN_WORKTREE", "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek")
 OWNER = "dev-owner"
 TOKEN = "fake-local-control-token-32bytes-plus"
 HEADERS = {"Origin": "http://localhost:5173", "Authorization": f"Bearer {TOKEN}"}

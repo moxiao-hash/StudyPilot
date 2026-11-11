@@ -19,6 +19,12 @@ def assembly(launcher, config, monkeypatch):
     (harness / "apps/cli/lib/bin.js").write_text("// build artifact")
     (plugin / "agent-plugins/studypilot").mkdir(parents=True)
     (plugin / "agent-plugins/studypilot/package.json").write_text("{}")
+    # The reviewed M2-D1 bundle requires its own sdk-derived patch; the real
+    # builder refuses a bare package.json, so the isolated fixture must include it.
+    (plugin / "agent-plugins/studypilot/cordis.patch.yml").write_text(
+        "# M2-Z3 isolated assembly fixture: reviewed sdk-derived bundle placeholder.\n"
+        "- id: sdk-jsonrpc-server\n  disabled: true\n"
+    )
     monkeypatch.setattr(worker, "verify_upstream", Mock(return_value={}))
     monkeypatch.setattr(launcher, "verify_sources", Mock(return_value={
         "harnessCommit": launcher.HARNESS_COMMIT, "pluginCommit": launcher.PLUGIN_COMMIT,
