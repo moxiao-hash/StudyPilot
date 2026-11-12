@@ -87,17 +87,17 @@ def _kill(proc):
         pass
 
 
-def _harvest(proc: subprocess.Popen, bound: float) -> int:
+def _harvest(proc: subprocess.Popen, hard_deadline: float) -> int:
     """Real wait on OUR OWN handle within a hard bound; no fake results."""
     try:
-        return proc.wait(timeout=bound)
+        return proc.wait(timeout=max(hard_deadline - time.monotonic(), 0.0))
     except subprocess.TimeoutExpired:
         raise RuntimeError(
             "m2_leaf_capture: wait exceeded bound; no fake result") from None
     except OSError:
         _kill(proc)
         try:
-            return proc.wait(timeout=bound)
+            return proc.wait(timeout=max(hard_deadline - time.monotonic(), 0.0))
         except Exception:
             raise RuntimeError(
                 "m2_leaf_capture: actual wait failed; no fake result"
@@ -136,7 +136,7 @@ def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
         fds_open = {stdout_fd, stderr_fd}
 
         while fds_open:
-            rem = remaining_until(hard_deadline)
+            rem = remaining_until(deadline)
             if rem <= 0:
                 timed_out = True
                 break
@@ -178,7 +178,7 @@ def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
             timed_out = True
             _kill(proc)
             returncode = _harvest(
-                proc, max(remaining_until(hard_deadline), 0.05))
+                proc, hard_deadline)
             reaped = True
         else:
             try:
@@ -187,7 +187,11 @@ def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
                 timed_out = True
                 _kill(proc)
                 returncode = _harvest(
-                    proc, max(remaining_until(hard_deadline), 0.05))
+                    proc, hard_deadline)
+            except OSError:
+                raise RuntimeError(
+                    "m2_leaf_capture: actual wait failed; no fake result"
+                ) from None
             reaped = True
     finally:
         if selector is not None:
@@ -208,7 +212,7 @@ def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
                 _kill(proc)
                 try:
                     proc.wait(timeout=max(
-                        min(remaining_until(hard_deadline), 0.2), 0.05))
+                        min(remaining_until(hard_deadline), 0.2), 0.0))
                 except Exception:
                     pass
 

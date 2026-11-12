@@ -226,3 +226,33 @@ def test_r1_exit_before_deadline_not_marked_timeout():
     res = run_leaf_fixture([PYTHON, "-c", "pass"], timeout_seconds=0.5)
     assert res["timed_out"] is False
     assert res["returncode"] == 0
+
+
+def test_wait_failure_is_safe_and_owned_child_reaped(monkeypatch):
+    import traceback
+    from . import m2_leaf_capture as module
+    real_spawn = module.subprocess.Popen
+    handles = []
+    marker = "SYNTHETIC-WAIT-FAULT-MARKER"
+
+    def spawn(*args, **kwargs):
+        child = real_spawn(*args, **kwargs)
+        handles.append(child)
+        real_wait = child.wait
+        calls = 0
+        def wait(*a, **kw):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise OSError(marker)
+            return real_wait(*a, **kw)
+        child.wait = wait
+        return child
+
+    monkeypatch.setattr(module.subprocess, "Popen", spawn)
+    with pytest.raises(RuntimeError) as caught:
+        run_leaf_fixture([PYTHON, "-c", "pass"], timeout_seconds=0.2)
+    assert marker not in str(caught.value)
+    assert marker not in "".join(traceback.format_exception(caught.value))
+    assert handles and all(p.returncode is not None for p in handles)
+    assert all(p.stdout.closed and p.stderr.closed for p in handles)
