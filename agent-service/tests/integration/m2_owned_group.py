@@ -263,13 +263,15 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
         leader_reaped = True
 
         group_absent = _probe_group_absent(pgid, cleanup_deadline)
-    except RuntimeError:
+    except Exception:
         # Unified cleanup on ANY fault path incl. hard read/setup: ensure the
         # owned group was signaled BEFORE we ever reap (wait_started stays
         # False unless a real wait began).
         _signal_group_once(state)
-        raise
+        raise RuntimeError("m2_owned_group: execution failed; no result") from None
     finally:
+        # Also protect cancellation/BaseException paths before any wait.
+        _signal_group_once(state)
         # Close pipes/selector; ONLY best-effort single-leader reap if we never
         # harvested a result.  The GROUP signal already ran via the unified
         # path above, so descendants are not left behind.
@@ -291,6 +293,7 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
                 except OSError:
                     pass
                 try:
+                    state["wait_started"] = True
                     proc.wait(timeout=max(
                         min(remaining_until(cleanup_deadline), 0.2), 0.0))
                 except Exception:

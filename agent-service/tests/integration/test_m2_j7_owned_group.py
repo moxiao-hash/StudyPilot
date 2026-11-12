@@ -290,3 +290,35 @@ class TestParamValidation:
     def test_max_bytes_bool(self):
         with pytest.raises(TypeError):
             run_owned_group([PYTHON, "-c", "pass"], max_bytes=True)
+
+
+def test_setup_fault_signals_group_before_wait_and_is_safe(monkeypatch):
+    import traceback
+    from . import m2_owned_group as module
+    real_spawn = module.subprocess.Popen
+    real_signal = module.os.killpg
+    events, handles = [], []
+    marker = "SYNTHETIC-SETUP-FAULT"
+    def spawn(*a, **kw):
+        child = real_spawn(*a, **kw)
+        handles.append(child)
+        original = child.wait
+        def wait(*a, **kw):
+            events.append("wait")
+            return original(*a, **kw)
+        child.wait = wait
+        return child
+    def killpg(pgid, sig):
+        if sig:
+            events.append("signal")
+        return real_signal(pgid, sig)
+    def fail(*a, **kw):
+        raise OSError(marker)
+    monkeypatch.setattr(module.subprocess, "Popen", spawn)
+    monkeypatch.setattr(module.os, "killpg", killpg)
+    monkeypatch.setattr(module.os, "set_blocking", fail)
+    with pytest.raises(RuntimeError) as caught:
+        run_owned_group([PYTHON, "-c", "import time;time.sleep(2)"], timeout_seconds=.2)
+    assert marker not in "".join(traceback.format_exception(caught.value))
+    assert events.index("signal") < events.index("wait")
+    assert all(p.returncode is not None and p.stdout.closed and p.stderr.closed for p in handles)
