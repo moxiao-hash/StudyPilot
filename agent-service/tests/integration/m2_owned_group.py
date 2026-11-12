@@ -50,6 +50,7 @@ import subprocess
 import time
 
 from .m2_bounded_capture import BoundedCapture
+from .m2_group_observer import observe_owned_group
 
 __all__ = ["run_owned_group"]
 
@@ -59,6 +60,35 @@ _MAX_TIMEOUT = 5.0
 _MAX_BYTES = 65536
 _CLEANUP_BUDGET = 2.0     # total extra budget beyond timeout_seconds (<=2s cap)
 _TRANSIENT = frozenset({errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR})
+
+# J8 optional diagnostic: the D7 observer spends ps timeouts (1.0s) + J6 cleanup
+# (0.5s); reserve that much global cleanup budget before starting one read-only
+# ps.  Never extends the original deadline+2s total bound.
+_OBSERVE_RESERVE = 1.55
+
+# Fixed four-field "unknown" observation, mirroring D7's _unknown().
+_OBSERVE_UNKNOWN = {
+    "status": "unknown",
+    "member_count": None,
+    "live_count": None,
+    "zombie_count": None,
+}
+
+
+def _validated_observation(value):
+    if type(value) is not dict or set(value) != set(_OBSERVE_UNKNOWN):
+        return dict(_OBSERVE_UNKNOWN)
+    names = ("member_count", "live_count", "zombie_count")
+    if value["status"] == "unknown":
+        return dict(_OBSERVE_UNKNOWN)
+    if value["status"] != "observed":
+        return dict(_OBSERVE_UNKNOWN)
+    if any(type(value[name]) is not int or value[name] < 0 for name in names):
+        return dict(_OBSERVE_UNKNOWN)
+    if (value["member_count"] <= 0
+            or value["member_count"] != value["live_count"] + value["zombie_count"]):
+        return dict(_OBSERVE_UNKNOWN)
+    return dict(value)
 
 
 def _validate(argv, timeout_seconds, max_bytes):
@@ -167,11 +197,30 @@ def _probe_group_absent(pgid: int, cleanup_deadline: float):
 
 
 def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
-                    max_bytes: int = 65536) -> dict:
+                    max_bytes: int = 65536,
+                    observe_after_cleanup: bool = False) -> dict:
     """Spawn ONE self-owned-group leader, drain both PIPEs, conservatively
     reclaim the group (signal-before-reap, unified across all paths), report
-    fixed-fields only (no fake conclusions)."""
+    fixed-fields only (no fake conclusions).
+
+    observe_after_cleanup (default False, J8 optional diagnostic): when True
+    and ONLY after all destructive group signals have landed and the leader
+    was actually waited (reaped), run the D7 read-only observer ONCE against
+    the saved pgid using the already-verified observe_owned_group.  It sends
+    NO new signal to the target and never changes signal-before-firstwait.  If
+    the remaining global cleanup budget is < _OBSERVE_RESERVE, the observer is
+    NOT started and a fixed four-field unknown observation is returned.  The
+    original leader_returncode/reaped/timed_out/signal_attempted/group_absent/
+    unknown fields are NEVER overwritten by this diagnostic; live_count 0 does
+    NOT claim groupAbsent True.  When False (default), behavior is 100%
+    unchanged: no ps is called and no group_observation field is emitted.
+    """
     _validate(argv, timeout_seconds, max_bytes)
+    if isinstance(observe_after_cleanup, int) and not isinstance(
+            observe_after_cleanup, bool):
+        raise TypeError("observe_after_cleanup must be a bool")
+    if not isinstance(observe_after_cleanup, bool):
+        raise TypeError("observe_after_cleanup must be a bool")
 
     # Entry gate: SIGCHLD MUST be default.  Safe rejection; never modify global
     # signal configuration.
@@ -262,7 +311,30 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
         leader_returncode = _harvest_leader(proc, state, cleanup_deadline)
         leader_reaped = True
 
-        group_absent = _probe_group_absent(pgid, cleanup_deadline)
+        # When the optional diagnostic is enabled, tighten the read-only
+        # killpg(0) probe to cleanup_deadline - _OBSERVE_RESERVE so one ps has
+        # budget remaining.  The absolute total bound never exceeds
+        # cleanup_deadline (deadline+2s).
+        absence_deadline = (cleanup_deadline - _OBSERVE_RESERVE
+                            if observe_after_cleanup else cleanup_deadline)
+        group_absent = _probe_group_absent(pgid, absence_deadline)
+
+        # J8 optional diagnostic: read-only observation ONLY after the leader
+        # was actually waited (reaped) and all destructive signals have landed.
+        # Reserve _OBSERVE_RESERVE of global cleanup budget; if insufficient,
+        # return a fixed unknown observation without starting ps.  Never extends
+        # the original deadline+2s total bound.
+        group_observation = None
+        if observe_after_cleanup:
+            rem = cleanup_deadline - time.monotonic()
+            if rem < _OBSERVE_RESERVE:
+                group_observation = dict(_OBSERVE_UNKNOWN)
+            else:
+                try:
+                    group_observation = observe_owned_group(pgid)
+                except Exception:
+                    group_observation = dict(_OBSERVE_UNKNOWN)
+                group_observation = _validated_observation(group_observation)
     except Exception:
         # Unified cleanup on ANY fault path incl. hard read/setup: ensure the
         # owned group was signaled BEFORE we ever reap (wait_started stays
@@ -306,7 +378,7 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
     # unknown: honest whenever not reaped or group_absent is not exactly True.
     unknown = (not leader_reaped) or (group_absent is not True)
 
-    return {
+    result = {
         "leader_returncode": int(leader_returncode),
         "leader_reaped": bool(leader_reaped),
         "timed_out": bool(timed_out),
@@ -317,3 +389,8 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
         "stdout": out_cap.snapshot(),
         "stderr": err_cap.snapshot(),
     }
+    # Only emit group_observation when the optional diagnostic actually ran;
+    # default False keeps the original fixed field set exactly unchanged.
+    if observe_after_cleanup and group_observation is not None:
+        result["group_observation"] = group_observation
+    return result
