@@ -414,3 +414,15 @@ if __name__ == "__main__":
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_deep_valid_report_never_leaks_recursion_error():
+    # The C decoder can accept depths that a Python post-parse walk cannot.
+    data = (b'{"status":"ok","checks":{"x":true},"passed":1,"total":1,"observed":'
+            + b'[' * 2000 + b'0' + b']' * 2000 + b'}')
+    try:
+        result = parse_fixture_result(data)
+    except ValueError as exc:
+        assert str(exc) == "invalid fixture result"
+    else:
+        assert result["checks"] == {"x": True}

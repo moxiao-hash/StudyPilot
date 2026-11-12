@@ -70,23 +70,11 @@ def _reject_constant(_token: str):
     raise ValueError(_MSG_INVALID)
 
 
-def _reject_non_finite(node) -> None:
-    """Recursively reject non-finite floats (inf / -inf); finite values kept.
-
-    Legitimate JSON has no NaN/Infinity literal, but large exponents such as
-    "1e999" deserialize silently to inf under the C parser.  We walk the parsed
-    structure (dict / list / scalar) so an overflow hidden inside any field is
-    still caught, while ordinary finite floats/ints are preserved.
-    """
-    if type(node) is float:
-        if not math.isfinite(node):
-            raise ValueError(_MSG_INVALID)
-    elif type(node) is dict:
-        for value in node.values():
-            _reject_non_finite(value)
-    elif type(node) is list:
-        for item in node:
-            _reject_non_finite(item)
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(_MSG_INVALID)
+    return value
 
 
 def parse_fixture_result(data: bytes, *, truncated: bool = False) -> dict:
@@ -121,15 +109,12 @@ def parse_fixture_result(data: bytes, *, truncated: bool = False) -> dict:
             text,
             object_pairs_hook=_no_duplicate_pairs,
             parse_constant=_reject_constant,
+            parse_float=_finite_float,
         )
     except RecursionError:
         raise ValueError(_MSG_INVALID) from None
     except (ValueError, json.JSONDecodeError):
         raise ValueError(_MSG_INVALID) from None
-
-    # Reject non-finite numbers that slipped past the parser (e.g. "1e999"
-    # deserializes silently to inf). Finite floats/ints are preserved.
-    _reject_non_finite(doc)
 
     if type(doc) is not dict:
         raise ValueError(_MSG_INVALID)
