@@ -358,5 +358,59 @@ def test_marker_not_in_format_exception():
         assert _MARKER not in tb.encode("utf-8")
 
 
+# ---------------------------------------------------------------------------
+# 8. R1: deep nesting within cap and non-finite overflow floats
+# ---------------------------------------------------------------------------
+def test_deep_array_within_cap_rejected_as_value_error():
+    # 10000-deep array, 20001 bytes (within the 65536 cap) — must NOT raise a
+    # raw RecursionError; the component must convert it to a fixed ValueError.
+    raw = b"[" * 10000 + b"0" + b"]" * 10000
+    assert len(raw) <= 65536
+    with pytest.raises(ValueError):
+        parse_fixture_result(raw)
+
+
+def test_overflow_float_rejected():
+    raw = (
+        b'{"checks":{"a":true},"passed":1,"total":1,"status":"ok","score":1e999}'
+    )
+    with pytest.raises(ValueError):
+        parse_fixture_result(raw)
+
+
+def test_negative_overflow_float_rejected():
+    raw = (
+        b'{"checks":{"a":true},"passed":1,"total":1,"status":"ok","score":-1e999}'
+    )
+    with pytest.raises(ValueError):
+        parse_fixture_result(raw)
+
+
+def test_finite_float_preserved():
+    doc = {
+        "checks": {"a": True},
+        "passed": 1,
+        "total": 1,
+        "status": "ok",
+        "score": 1.5,
+        "ratio": -3.25,
+    }
+    out = parse_fixture_result(_payload(doc))
+    assert out["score"] == 1.5
+    assert out["ratio"] == -3.25
+
+
+if __name__ == "__main__":
+    raw = b"garbage-prefix-" + _MARKER + b"-suffix " + _payload(
+        {"checks": {"a": True}, "passed": 1, "total": 1, "status": "ok"}
+    )
+    try:
+        parse_fixture_result(raw)
+        assert False, "expected ValueError"
+    except ValueError as exc:
+        tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        assert _MARKER not in tb.encode("utf-8")
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
