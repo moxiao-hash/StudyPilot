@@ -1,18 +1,25 @@
-"""M2-J6: Bounded real-PIPE capture of synthetic leaf subprocesses — v1.
+"""M2-J6: Bounded real-PIPE capture of synthetic leaf subprocesses — v2 (R1).
 
 Owner: MiniMax Code.  task_id m2-j6-leaf-capture-minimax-20261112.
 
-New, non-overlapping module per contract
-m2-leaf-capture-contract-20261112.md.  It reuses the already-verified J5
-in-memory component BoundedCapture (tests/integration/m2_bounded_capture.py,
-read-only reuse) for the per-stream tail buffer.
+R1 fixes (review of 3a376df):
+  - ONE unified deadline: results deadline = start + timeout_seconds; total
+    cleanup bound = deadline + _CLEANUP_BUDGET.  Every select/wait is bounded
+    by it; a leaf that closes fd1/fd2 and sleeps still yields a timeout
+    result (kill + actual bounded wait), never an extra over-wait error.
+  - Explicit os.set_blocking(fd, False) on both pipes before the selector
+    loop (no reliance on implicit behavior).
+  - Hard read OSError (not EAGAIN/EWOULDBLOCK/EINTR) no longer masquerades
+    as EOF: it raises a fixed safe RuntimeError.
+  - Spawn failure and wait/read failure raise fixed RuntimeError with
+    `from None`: argv / command line / output are never echoed.
+  - Single harvest point; the finally block only does a bounded best-effort
+    reap when no returncode was ever obtained (no double wait over bound).
 
-Scope: only *leaf* processes spawned by this module's own Popen handles, with
-stdout/stderr as real PIPEs drained via fixed-size non-blocking reads on a
-single selector loop (Linux/macOS standard library; no threads, no third
-party deps, no line-based reads).  This does NOT prove grandchild processes,
-re-parenting, root SIGKILL, whole-tree reclamation; there is deliberately NO
-wholeTreeReclaimed field.  It does NOT authorize real services or browsers.
+Scope unchanged: only leaf processes spawned by our own Popen handles,
+stdout/stderr real PIPEs drained via fixed-size non-blocking reads on one
+selectors loop, reusing the J5 BoundedCapture (read-only).  No grandchildren,
+no whole-tree reclamation field, no services/browsers/legacy runner.
 """
 
 from __future__ import annotations
@@ -31,7 +38,8 @@ _CHUNK = 65536          # fixed-size drain chunk per stream
 _MIN_TIMEOUT = 0.05
 _MAX_TIMEOUT = 5.0
 _MAX_BYTES = 65536
-_KILL_GRACE = 1.5       # upper bound for post-kill wait (in-bound overall)
+_CLEANUP_BUDGET = 0.5   # total extra budget beyond timeout_seconds (<=2s cap)
+_TRANSIENT = frozenset({errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR})
 
 
 def _validate(argv, timeout_seconds, max_bytes):
@@ -47,9 +55,6 @@ def _validate(argv, timeout_seconds, max_bytes):
     if isinstance(timeout_seconds, bool) or not isinstance(
             timeout_seconds, (int, float)):
         raise TypeError("timeout_seconds must be a finite number")
-    if isinstance(timeout_seconds, float) and not (
-            -1e308 < timeout_seconds < 1e308):
-        raise ValueError("timeout_seconds must be finite")
     if not _MIN_TIMEOUT <= timeout_seconds <= _MAX_TIMEOUT:
         raise ValueError(
             f"timeout_seconds must be in [{_MIN_TIMEOUT}, {_MAX_TIMEOUT}]")
@@ -59,27 +64,44 @@ def _validate(argv, timeout_seconds, max_bytes):
         raise ValueError(f"max_bytes must be in [0, {_MAX_BYTES}]")
 
 
-def _harvest(proc: subprocess.Popen) -> int:
-    """Blockingly wait on OUR OWN handle and return the real returncode.
-
-    If the actual wait fails, no fake result is returned: a fixed safe
-    RuntimeError is raised after best-effort cleanup of our own handles.
-    """
+def _spawn(argv):
+    """Popen with no argv/echo on failure: fixed safe RuntimeError, from None."""
     try:
-        return proc.wait(timeout=_KILL_GRACE)
+        return subprocess.Popen(
+            argv,
+            shell=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except Exception:
+        # Never echo argv (which may embed the failing path/command).
+        raise RuntimeError(
+            "m2_leaf_capture: spawn failed; no result") from None
+
+
+def _kill(proc):
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _harvest(proc: subprocess.Popen, bound: float) -> int:
+    """Real wait on OUR OWN handle within a hard bound; no fake results."""
+    try:
+        return proc.wait(timeout=bound)
     except subprocess.TimeoutExpired:
         raise RuntimeError(
-            "m2_leaf_capture: post-kill wait exceeded grace; no fake result")
+            "m2_leaf_capture: wait exceeded bound; no fake result") from None
     except OSError:
+        _kill(proc)
         try:
-            proc.kill()
-        except OSError:
-            pass
-        try:
-            return proc.wait(timeout=_KILL_GRACE)
-        except Exception as exc:
+            return proc.wait(timeout=bound)
+        except Exception:
             raise RuntimeError(
-                "m2_leaf_capture: actual wait failed; no fake result") from exc
+                "m2_leaf_capture: actual wait failed; no fake result"
+            ) from None
 
 
 def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
@@ -92,31 +114,33 @@ def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
     proc = None
     selector = None
     timed_out = False
-    deadline = time.monotonic() + timeout_seconds
     returncode = None
-    fds_open = set()
+    reaped = False
+    start = time.monotonic()
+    deadline = start + timeout_seconds          # results deadline
+    hard_deadline = deadline + _CLEANUP_BUDGET  # absolute total bound
+
+    def remaining_until(target: float) -> float:
+        return target - time.monotonic()
 
     try:
-        proc = subprocess.Popen(
-            argv,
-            shell=False,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        proc = _spawn(argv)
         stdout_fd = proc.stdout.fileno()
         stderr_fd = proc.stderr.fileno()
-        fds_open = {stdout_fd, stderr_fd}
+        # Explicit non-blocking: no reliance on implicit pipe behavior.
+        os.set_blocking(stdout_fd, False)
+        os.set_blocking(stderr_fd, False)
         selector = selectors.DefaultSelector()
         selector.register(stdout_fd, selectors.EVENT_READ, "stdout")
         selector.register(stderr_fd, selectors.EVENT_READ, "stderr")
+        fds_open = {stdout_fd, stderr_fd}
 
         while fds_open:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            rem = remaining_until(hard_deadline)
+            if rem <= 0:
                 timed_out = True
                 break
-            for key, _mask in selector.select(remaining):
+            for key, _mask in selector.select(rem):
                 fd = key.fileobj
                 stream = key.data
                 try:
@@ -124,42 +148,48 @@ def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
                 except BlockingIOError:
                     continue
                 except OSError as exc:
-                    if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    if exc.errno in _TRANSIENT:
                         continue
-                    chunk = b""  # treat as EOF on hard error
+                    # Hard read error is NOT EOF: fixed safe failure,
+                    # never echoing argv or output.
+                    raise RuntimeError(
+                        "m2_leaf_capture: read failed; no fake result"
+                    ) from None
                 if chunk:
-                    if stream == "stdout":
-                        out_cap.feed(chunk)
-                    else:
-                        err_cap.feed(chunk)
+                    (out_cap if stream == "stdout" else err_cap).feed(chunk)
                 else:
+                    # EOF for this stream only: stop watching it.  This
+                    # does NOT wait for process exit past the deadline.
                     selector.unregister(fd)
                     fds_open.discard(fd)
-        # Streams drained or deadline hit.
-        if fds_open and not timed_out:
-            # Hard EOF on both fds removed them from fds_open; if any remain
-            # but deadline not reached, this was an unexpected EOF without
-            # chunk==b"" path — treat remaining as drained.
-            pass
         selector.close()
         selector = None
-        # Close our pipe ends; child (if alive) then gets EPIPE/SIGPIPE.
-        if proc.stdout:
-            proc.stdout.close()
-        if proc.stderr:
-            proc.stderr.close()
+        # Close OUR pipe ends so a lingering child gets EPIPE on write.
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None and not stream.closed:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
 
-        if timed_out:
-            try:
-                proc.kill()
-            except OSError:
-                pass
-            returncode = _harvest(proc)
+        # Unified wait phase: everything bounded by hard_deadline.
+        rem = remaining_until(deadline)
+        if timed_out or rem <= 0:
+            timed_out = True
+            _kill(proc)
+            returncode = _harvest(
+                proc, max(remaining_until(hard_deadline), 0.05))
+            reaped = True
         else:
-            returncode = _harvest(proc)
-        waited = True
+            try:
+                returncode = proc.wait(timeout=rem)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                _kill(proc)
+                returncode = _harvest(
+                    proc, max(remaining_until(hard_deadline), 0.05))
+            reaped = True
     finally:
-        # Only our own handles are cleaned up; never scan/kill other procs.
         if selector is not None:
             try:
                 selector.close()
@@ -172,22 +202,19 @@ def run_leaf_fixture(argv: list, *, timeout_seconds: float = 1.0,
                         stream.close()
                     except OSError:
                         pass
-        # If we never reaped (exception path), do a best-effort real wait on
-        # our own handle so no zombie is left, but do not fabricate results.
-        if proc is not None and returncode is None:
-            try:
-                proc.kill()
-            except OSError:
-                pass
-            try:
-                proc.wait(timeout=_KILL_GRACE)
-            except Exception:
-                pass
+            # Single bounded best-effort reap ONLY if we never harvested;
+            # never a second unbounded wait.
+            if not reaped and returncode is None:
+                _kill(proc)
+                try:
+                    proc.wait(timeout=max(
+                        min(remaining_until(hard_deadline), 0.2), 0.05))
+                except Exception:
+                    pass
 
     if returncode is None:
-        # Defensive: cannot fabricate a returncode.
         raise RuntimeError(
-            "m2_leaf_capture: no actual wait result; no fake result")
+            "m2_leaf_capture: no actual wait result; no fake result") from None
 
     return {
         "returncode": int(returncode),

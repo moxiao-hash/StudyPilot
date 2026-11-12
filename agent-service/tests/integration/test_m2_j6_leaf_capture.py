@@ -176,3 +176,53 @@ def test_e2e_stream_snapshots_are_dict_contract_shape():
     assert isinstance(res["stdout"], dict)
     assert set(res["stdout"]) == {"data", "total_bytes", "retained_bytes",
                                   "dropped_bytes"}
+
+
+# ---------------------------------------------------------------------------
+# R1 real-world counter-examples (m2-j6-r1-dispatch-20261112-01)
+# ---------------------------------------------------------------------------
+
+R1_LEAF = (
+    "import os, time\n"
+    "os.close(1)\n"      # close stdout
+    "os.close(2)\n"      # close stderr
+    "time.sleep(5)\n"    # linger without any pipe
+)
+
+
+def test_r1_close_fds_then_sleep_is_timeout_result():
+    """Leaf closes fd1/fd2 then sleeps 5s, timeout=0.1: must return a real
+    timeout result (timed_out=True, waited=True, rc<0) in-bounds, NOT a
+    RuntimeError from over-waiting past the deadline."""
+    import time as _t
+    t0 = _t.monotonic()
+    res = run_leaf_fixture([PYTHON, "-c", R1_LEAF], timeout_seconds=0.1)
+    dt = _t.monotonic() - t0
+    assert res["timed_out"] is True
+    assert res["waited"] is True
+    assert res["returncode"] != 0
+    # Total bound: timeout + 2s cap from the shared contract.
+    assert dt <= 2.1
+
+
+def test_r1_ambient_argv_not_echoed():
+    """The safe RuntimeError for spawn failure must not echo argv or the
+    failing command; only the fixed message is surfaced."""
+    try:
+        run_leaf_fixture(["/no/such/python-xyz-secret-path", "-c", "pass"],
+                         timeout_seconds=1.0)
+    except RuntimeError as exc:
+        msg = str(exc)
+        assert "no/such/python" not in msg
+        assert "secret-path" not in msg
+        assert "-c" not in msg
+    else:
+        pytest.fail("expected RuntimeError on spawn failure")
+
+
+def test_r1_exit_before_deadline_not_marked_timeout():
+    """A fast leaf that exits before EOF-both-streams must not be flagged
+    timed_out merely because wait started near the deadline."""
+    res = run_leaf_fixture([PYTHON, "-c", "pass"], timeout_seconds=0.5)
+    assert res["timed_out"] is False
+    assert res["returncode"] == 0
