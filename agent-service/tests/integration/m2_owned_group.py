@@ -1,49 +1,43 @@
-"""M2-J7: conservative self-owned process-group reclamation experiment — v1.
+"""M2-J7: conservative self-owned process-group reclamation experiment — v2 (R1).
 
 Owner: MiniMax Code.  task_id m2-j7-owned-group-minimax-20261112.
 branch codex/harness-m2-j7-owned-group; base a6d60428f77bad6da93a8b2e8b0d3e6f376640a1.
 
-This module is NEW and NON-OVERLAPPING with J5/J6/K6/K7.  J5 BoundedCapture
-and J6 run_leaf_fixture are imported READ-ONLY and reused as-is; their
-internals (incl. J6's Popen, which has no group-ownership semantics) are NOT
-modified.  This is deliberately NOT a D6 ctypes/waitid sketch: ECHILD is never
-treated as group-absence, P_PGID is never passed as an option, and no ctypes
-ABI is authorized.
+R1 fixes (review of 2acae8c — Codex rework m2-j7-r1-dispatch-20261112-01):
+  - pgid is registered AT SPAWN as proc.pid (expected_pgid); a successful
+    spawn always has a real group to reclaim.
+  - UNIFIED cleanup path: one helper `_ensure_group_signaled()` fires
+    killpg(expected_pgid, SIGKILL) at most once, strictly BEFORE the first
+    proc.wait.  Both the normal flow and EVERY fault path (hard read error,
+    hard setup error) go through it, so a crashing child/descendant can never
+    be left behind by the finally block (which previously only killed the
+    single leader pid).
+  - `wait_started` guard: once we actually begin reaping (proc.wait), no
+    further destructive group signal is ever sent (avoids pgid-reuse risk
+    after reap).
+  - Hard read / setup errors still raise fixed RuntimeError `from None`,
+    never echoing argv/output/underlying exception.
 
-Scope (shared contract m2-owned-group-contract-20261112.md):
+Scope (shared contract m2-owned-group-contract-20261112.md) unchanged:
   - run_owned_group(argv, *, timeout_seconds=1.0, max_bytes=65536) -> dict
   - Entry gate: signal.getsignal(SIGCHLD) MUST be SIG_DFL; any other handler
     or SIG_IGN is a fixed safe rejection.  Global signal config is never
-    modified.  This experiment is single-threaded with no external waiter.
+    modified.  Single-threaded, no external waiter.
   - Exactly ONE subprocess.Popen(shell=False, stdin=DEVNULL,
     stdout=PIPE, stderr=PIPE, start_new_session=True) -> a directly-held
-    leader whose PGID == leader pid.  The live Popen object is kept; no
-    `with` context manager (which would implicitly wait on exit).
-  - Identity is preserved by the lifetime of the freshly-created group and the
-    not-yet-reaped leader.  We never call proc.poll/is_running/waitpid on the
-    leader before sending the destructive group signal; only this call reaps,
-    via its own handle.
+    leader whose PGID == leader pid.  Live Popen object kept; no `with`.
   - Drain both PIPE streams (J5 BoundedCapture, fixed non-blocking chunk,
-    selectors) until BOTH reach EOF or the results deadline is hit.
-  - All destructive killpg(pgid, SIGKILL) MUST occur while the leader is still
-    NOT reaped (before any proc.wait).  ESRCH is recorded, never treated as a
-    success nor as a fake reclamation.  signal_attempted is True once we
-    attempt killpg.
-  - Only AFTER every destructive signal is sent do we perform the actual
-    bounded wait on the leader (real code / leader_reaped).  We never send a
-    destructive group signal again after reaping (avoids pgid reuse risk).
-  - THEN a read-only os.killpg(pgid, 0) poll, bounded to the SAME absolute
-    cleanup boundary: ESRCH -> group_absent True; success -> False;
-    permission/unknown -> None.  ECHILD is NOT used as group-absence.  This
-    post-wait observation is NOT a stable birth identity and NOT a proof of
-    whole-tree reclamation; pgid reuse can cause a conservative False/None.
+    selectors) until BOTH EOF or the results deadline.
+  - Destructive killpg(pgid, SIGKILL) BEFORE any proc.wait; ESRCH recorded.
+    signal_attempted True once attempted.  Only AFTER all destructive signals
+    do we actually bounded-wait the leader (real code / leader_reaped).
+  - THEN read-only os.killpg(pgid, 0) poll to the SAME absolute cleanup
+    boundary: ESRCH -> True, present -> False, perm/unknown -> None.  ECHILD
+    is NOT used as group-absence (D6 sketch rejected).
   - unknown == True whenever (not leader_reaped) OR (group_absent is not True).
-    No wholeTreeReclaimed / orphan-0 / fake-exit-0 conclusions are ever made.
-  - On hard read / spawn / wait errors: fixed RuntimeError raised `from None`,
-    never echoing argv, output, or the underlying exception.  The finally block
-    only closes pipes/selector and does a single bounded best-effort reap of
-    the leader (proc.kill, single pid — NOT a group signal) when no result was
-    ever obtained.
+    No wholeTreeReclaimed / orphan-0 / fake-exit-0 conclusions.
+  - This is NOT a D6 ctypes/waitid sketch: ECHILD != group-absence, P_PGID is
+    never an option, no ctypes ABI authorized.
 """
 
 from __future__ import annotations
@@ -105,21 +99,33 @@ def _spawn(argv):
             "m2_owned_group: spawn failed; no result") from None
 
 
-def _signal_group(pgid: int) -> None:
-    """Destructive SIGKILL to OUR OWN exact pgid. ESRCH recorded as attempted."""
+def _signal_group_once(state) -> None:
+    """Destructive killpg(SIGKILL) to OUR OWN exact pgid, at most once, and
+    strictly BEFORE any proc.wait (guard on state['wait_started']).
+
+    Unified cleanup: called from the normal flow AND every fault path, so a
+    crashing child/descendant is never left behind (pre-R1 finally only killed
+    the single leader pid).  ESRCH/EPERM are recorded, never echoed.
+    """
+    if state["signal_attempted"]:
+        return
+    if state["wait_started"]:
+        return
+    pgid = state["expected_pgid"]
+    if pgid is None:
+        return
+    state["signal_attempted"] = True
     try:
         os.killpg(pgid, signal.SIGKILL)
     except ProcessLookupError:
-        # group already empty; we still attempted.
         pass
     except OSError:
-        # EPERM or other; we still attempted.  Never echo.
         pass
 
 
-def _harvest_leader(proc: subprocess.Popen, pgid: int,
-                    hard_deadline: float) -> int:
+def _harvest_leader(proc: subprocess.Popen, state, hard_deadline: float) -> int:
     """Real wait on OUR OWN handle within a hard bound; no fake results."""
+    state["wait_started"] = True          # guard: no more group signals
     try:
         return proc.wait(timeout=max(hard_deadline - time.monotonic(), 0.0))
     except subprocess.TimeoutExpired:
@@ -127,7 +133,6 @@ def _harvest_leader(proc: subprocess.Popen, pgid: int,
             "m2_owned_group: actual wait exceeded bound; no fake result"
         ) from None
     except OSError:
-        # wait failed; best-effort single-pid kill (NOT a group signal), retry.
         try:
             proc.kill()
         except OSError:
@@ -143,8 +148,8 @@ def _harvest_leader(proc: subprocess.Popen, pgid: int,
 def _probe_group_absent(pgid: int, cleanup_deadline: float):
     """Read-only os.killpg(pgid, 0) poll to the SAME absolute boundary.
 
-    Returns True (ESRCH ever seen), False (group still present at boundary),
-    or None (permission/unknown error or never observed).  ECHILD is NOT used.
+    True (ESRCH ever seen), False (group still present at boundary), or None
+    (permission/unknown).  ECHILD is NOT used as group-absence.
     """
     last = None
     while True:
@@ -164,11 +169,12 @@ def _probe_group_absent(pgid: int, cleanup_deadline: float):
 def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
                     max_bytes: int = 65536) -> dict:
     """Spawn ONE self-owned-group leader, drain both PIPEs, conservatively
-    reclaim the group, and report fixed-fields only (no fake conclusions)."""
+    reclaim the group (signal-before-reap, unified across all paths), report
+    fixed-fields only (no fake conclusions)."""
     _validate(argv, timeout_seconds, max_bytes)
 
-    # Entry gate: SIGCHLD MUST be default.  Any other disposition is a safe
-    # rejection; we do NOT modify global signal configuration.
+    # Entry gate: SIGCHLD MUST be default.  Safe rejection; never modify global
+    # signal configuration.
     if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
         raise RuntimeError(
             "m2_owned_group: SIGCHLD not default; safe rejection") from None
@@ -177,10 +183,13 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
     err_cap = BoundedCapture(max_bytes)
     proc = None
     selector = None
-    pgid = None
+    state = {
+        "expected_pgid": None,   # registered at spawn (== proc.pid)
+        "signal_attempted": False,
+        "wait_started": False,
+    }
     timed_out = False
     cleanup_trigger = None
-    signal_attempted = False
     leader_reaped = False
     leader_returncode = None
     start = time.monotonic()
@@ -192,7 +201,10 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
 
     try:
         proc = _spawn(argv)
-        pgid = os.getpgid(proc.pid)            # exact owned pgid (no reap)
+        # Register expected_pgid AT SPAWN: a successful spawn always has a real
+        # group (PGID == leader pid) to reclaim, even on later fault paths.
+        state["expected_pgid"] = proc.pid
+        pgid = state["expected_pgid"]
         stdout_fd = proc.stdout.fileno()
         stderr_fd = proc.stderr.fileno()
         os.set_blocking(stdout_fd, False)
@@ -219,7 +231,9 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
                 except OSError as exc:
                     if exc.errno in _TRANSIENT:
                         continue
-                    # Hard read error is NOT EOF: fixed safe failure.
+                    # Hard read error is NOT EOF: unified cleanup (group
+                    # signal BEFORE reap), then fixed safe failure.
+                    _signal_group_once(state)
                     raise RuntimeError(
                         "m2_owned_group: read failed; no fake result"
                     ) from None
@@ -229,13 +243,11 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
                     selector.unregister(fd)
                     fds_open.discard(fd)
         else:
-            # loop exited via EOF on both streams (not via break).
             cleanup_trigger = "streams_closed"
 
         if selector is not None:
             selector.close()
             selector = None
-        # Close OUR pipe ends so a lingering child gets EPIPE on write.
         for stream in (proc.stdout, proc.stderr):
             if stream is not None and not stream.closed:
                 try:
@@ -243,18 +255,24 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
                 except OSError:
                     pass
 
-        # Destructive group signal ONLY while leader is still NOT reaped.
-        # (We have never called proc.poll/wait on the leader up to here.)
-        _signal_group(pgid)
-        signal_attempted = True
+        # Destructive group signal BEFORE the first actual wait.
+        _signal_group_once(state)
 
         # Only NOW perform the actual bounded wait on the leader.
-        leader_returncode = _harvest_leader(proc, pgid, cleanup_deadline)
+        leader_returncode = _harvest_leader(proc, state, cleanup_deadline)
         leader_reaped = True
 
-        # Read-only probe to the SAME absolute cleanup boundary.
         group_absent = _probe_group_absent(pgid, cleanup_deadline)
+    except RuntimeError:
+        # Unified cleanup on ANY fault path incl. hard read/setup: ensure the
+        # owned group was signaled BEFORE we ever reap (wait_started stays
+        # False unless a real wait began).
+        _signal_group_once(state)
+        raise
     finally:
+        # Close pipes/selector; ONLY best-effort single-leader reap if we never
+        # harvested a result.  The GROUP signal already ran via the unified
+        # path above, so descendants are not left behind.
         if selector is not None:
             try:
                 selector.close()
@@ -267,8 +285,6 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
                         stream.close()
                     except OSError:
                         pass
-            # Single bounded best-effort reap of the LEADER only (single pid,
-            # not a group signal) if we never harvested a result.
             if not leader_reaped and leader_returncode is None:
                 try:
                     proc.kill()
@@ -292,7 +308,7 @@ def run_owned_group(argv: list, *, timeout_seconds: float = 1.0,
         "leader_reaped": bool(leader_reaped),
         "timed_out": bool(timed_out),
         "cleanup_trigger": cleanup_trigger,
-        "signal_attempted": bool(signal_attempted),
+        "signal_attempted": bool(state["signal_attempted"]),
         "group_absent": group_absent,       # True | False | None
         "unknown": bool(unknown),
         "stdout": out_cap.snapshot(),

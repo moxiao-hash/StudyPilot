@@ -172,6 +172,90 @@ def test_hard_spawn_failure_safe_runtime_error(monkeypatch):
     assert "secret-spawn-path" not in str(caught.value)
 
 
+def test_hard_read_fault_on_real_leaf_signals_group_before_wait(monkeypatch):
+    """R1 fault-order: a hard OSError from os.read on a REAL leaf must still
+    fire killpg(pgid, SIGKILL) BEFORE any proc.wait (so a same-pgid descendant
+    is never orphaned), then raise the fixed safe RuntimeError.  The pre-R1
+    finally only killed the single leader pid; here we assert the GROUP signal
+    precedes the leader wait."""
+    from . import m2_owned_group as module
+    events = []
+    real_killpg = os.killpg
+    real_os_read = os.read
+    real_spawn = module.subprocess.Popen
+
+    def spy_killpg(pgid, sig):
+        if sig == signal.SIGKILL:
+            events.append(("killpg", pgid, sig))
+        return real_killpg(pgid, sig)
+
+    read_calls = {"n": 0}
+
+    def spy_read(fd, n):
+        read_calls["n"] += 1
+        if read_calls["n"] == 3:           # inject a hard (non-transient) error
+            raise OSError(5, "EIO-hard-injected")  # not EAGAIN/EWOULDBLOCK/EINTR
+        return real_os_read(fd, n)
+
+    def spawn(*args, **kwargs):
+        child = real_spawn(*args, **kwargs)
+        real_wait = child.wait
+
+        def wait(*a, **kw):
+            events.append(("wait", child.pid))
+            return real_wait(*a, **kw)
+        child.wait = wait
+        return child
+
+    monkeypatch.setattr(os, "killpg", spy_killpg)
+    monkeypatch.setattr(os, "read", spy_read)
+    monkeypatch.setattr(module.subprocess, "Popen", spawn)
+
+    with pytest.raises(RuntimeError) as caught:
+        run_owned_group([PYTHON, "-c", J7_CLEAN_LEAF], timeout_seconds=1.0)
+    msg = str(caught.value)
+    assert "EIO-hard-injected" not in msg
+    assert "secret" not in msg
+    # group signal fired, and strictly before any leader wait
+    assert events, "expected killpg/wait ordering events"
+    first_kill = next((i for i, e in enumerate(events) if e[0] == "killpg"),
+                      None)
+    first_wait = next((i for i, e in enumerate(events) if e[0] == "wait"),
+                      None)
+    assert first_kill is not None
+    assert events[first_kill] == ("killpg", events[first_kill][1], signal.SIGKILL)
+    if first_wait is not None:
+        assert first_kill < first_wait
+
+
+def test_group_1_bulk_dual_stream_pattern_tail_counts():
+    """Behavior group 1 (bulk): both streams >=256KiB, exact tail and counts;
+    cap 4096 keeps the correct tail bytes; zero capacity still counts."""
+    BULK = b"A" * 262144
+    res = run_owned_group([PYTHON, "-c",
+                           "import sys; sys.stdout.write('A'*262144); "
+                           "sys.stderr.write('B'*262144)"],
+                          timeout_seconds=2.0, max_bytes=4096)
+    assert res["leader_returncode"] == 0
+    assert res["leader_reaped"] is True
+    assert res["timed_out"] is False
+    for stream, byte in (("stdout", b"A"), ("stderr", b"B")):
+        snap = res[stream]
+        assert snap["total_bytes"] == 262144
+        assert snap["retained_bytes"] == 4096
+        assert snap["dropped_bytes"] == 262144 - 4096
+        assert snap["data"] == byte * 4096
+        assert len(snap["data"]) == 4096
+
+    res0 = run_owned_group([PYTHON, "-c",
+                            "import sys; sys.stdout.write('A'*262144); "
+                            "sys.stderr.write('B'*262144)"],
+                           timeout_seconds=2.0, max_bytes=0)
+    assert res0["stdout"]["total_bytes"] == 262144
+    assert res0["stdout"]["retained_bytes"] == 0
+    assert res0["stdout"]["data"] == b""
+
+
 def test_output_and_unknown_fields_present():
     """Fixed field shape exact; unknown honest when group_absent not True
     (timeout case).  No wholeTreeReclaimed field exists."""
