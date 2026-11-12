@@ -56,6 +56,8 @@ cd /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-j6-leaf-minimax/agent-ser
 
 ## 已知边界（本卡不证明）
 
+- backend/mvnw.cmd 出现未提交的 "M" 状态：经字节级对比，工作区内容与 HEAD 完全一致（8481字节 IDENTICAL），差异仅为仓库 text 属性在 checkout 时的 CRLF/LF eol 归一化伪差异，非本卡写入，未纳入任何提交，契约本就不纳入该历史文件。
+
 - 不证明孙进程、重挂（re-parenting）、根 SIGKILL、整树回收。
 - 不接入旧 runner / JS / Z10；未启动浏览器、Java、Vite、uvicorn 或任何业务服务；未触碰 8080/8081/8116/5186 端口。
 - 合成叶子仅为 Python 解释器 -c 短脚本；不用于真实命令或服务。
