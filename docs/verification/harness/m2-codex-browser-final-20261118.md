@@ -22,12 +22,12 @@
 - `agent-service/tests/integration/run_m2_codex_browser_parent.py`：分配排除 `8080/8081/8116/5186` 的随机回环端口（本次实测 `webPort=61306`、`agentPort=61307`），启动 Maven `M2HarnessHttpFixtureIT` 并归档脱敏证据。
 - `agent-service/tests/integration/test_m2_codex_browser_chain.py`：3 项端口隔离、`stdin` 进程组捕获解析、B1/B2 哈希关联与防篡改反例单测（RED -> GREEN）。
 
-## 2. 核心验收结果（25/25 全通过，总耗时 12.086 秒）
+## 2. 核心验收结果（26/26 全通过，总耗时 12.086 秒）
 
 1. **B1（Alice 真实鉴权与工具闭环）**：
    - 临时非持久 `sessionStorage` 恢复身份后，真实 `GET /api/auth/me` 返回 `200`，浮窗触发器可见，点击面板发送“我现在进度怎样，接下来先学什么？”。
    - 真实创建 `mode="offline-mock"`、`businessSource="java-real"` 会话，服务端 `BusinessBindingManager` 绑定 owner 与 Java principal 完全一致。
-   - 投影事件依次完成 `roadmap.current.get`（`SUCCEEDED`）与 `roadmap.node.get`（`SUCCEEDED`），轮次 `COMPLETED`。
+   - 第 1 轮完成 `roadmap.current.get`（`SUCCEEDED`）与 `roadmap.node.get`（`SUCCEEDED`），第 2 轮发送“今天只有 30 分钟呢？”完成 `learning.tasks.list`（`SUCCEEDED`，返回真实种子任务 `M2-J2 fixture task` 并声明未排定日程），第 3 轮发送“刚才我的时间限制是多少？”完成历史指代回忆且不重调工具，前三轮均 `COMPLETED`。
    - `mock-requests.jsonl` 中第 3 次模型请求 `toolEvidence` 的 `ev[0].selectedNodeIdSha256`、`ev[1].nodeIdArgumentSha256` 与 Java 真实种子节点 `studypilot-java-ai-v2-java-environment-first-program` 的 SHA256（`f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb`）三方完全相等；投影 `callId` 映射哈希与 `ev[0].callIdSha256`、`ev[1].callIdSha256` 完全相等。
 2. **B2（Bob 独立非持久 Context 与空路线隔离）**：
    - 独立 `browser.newContext()` 真实 `GET /api/auth/me` 返回 `200`，新建独立会话 ID（与 Alice 不同）。

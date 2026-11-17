@@ -1,8 +1,8 @@
 {
   "protocol": "m2-http-fixture-v1",
   "status": "ok",
-  "passed": 25,
-  "total": 25,
+  "passed": 26,
+  "total": 26,
   "checks": [
     {
       "name": "locked_harness_and_plugin_pins",
@@ -16,7 +16,7 @@
       "name": "agent_service_started_on_isolated_loopback",
       "passed": true,
       "observed": {
-        "port": 61307
+        "port": 50043
       }
     },
     {
@@ -24,7 +24,7 @@
       "passed": true,
       "observed": {
         "allowedStatus": 200,
-        "allowedOriginHeader": "http://127.0.0.1:61306",
+        "allowedOriginHeader": "http://127.0.0.1:50042",
         "evilStatus": 403,
         "evilOriginHeader": null
       }
@@ -43,7 +43,7 @@
       "name": "vite_isolated_server_ready",
       "passed": true,
       "observed": {
-        "webOrigin": "http://127.0.0.1:61306"
+        "webOrigin": "http://127.0.0.1:50042"
       }
     },
     {
@@ -73,6 +73,11 @@
     },
     {
       "name": "browser_b1_alice_assistant_completed_without_error",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b1_alice_turn2_tasks_and_turn3_recall_completed",
       "passed": true,
       "observed": true
     },
@@ -119,10 +124,25 @@
         "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
         "aliceCallIdSha256s": [
           "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
-          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+          "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a"
+        ],
+        "aliceTasksMatchedToolEvidence": [
+          {
+            "callIdSha256": "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a",
+            "toolName": "learning.tasks.list",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "09a8064564a4ce7dd1144da30e4d56b73f6b027ca69920eadd2c301c1659f495",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          }
         ],
         "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
         "aliceTurnEndReasons": [
+          "COMPLETED",
+          "COMPLETED",
           "COMPLETED",
           "CANCELLED"
         ],
@@ -135,7 +155,7 @@
             "toolName": "roadmap.current.get",
             "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
             "resultState": "matched",
-            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "resultTextSha256": "6432165089a601b34fcfce0d1f866b1d0a37de22d5b3a3b0fd4ddb50732b45a5",
             "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
             "nodeIdArgumentSha256": null,
             "dataIsNull": false
@@ -172,10 +192,25 @@
         "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
         "aliceCallIdSha256s": [
           "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
-          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+          "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a"
+        ],
+        "aliceTasksMatchedToolEvidence": [
+          {
+            "callIdSha256": "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a",
+            "toolName": "learning.tasks.list",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "09a8064564a4ce7dd1144da30e4d56b73f6b027ca69920eadd2c301c1659f495",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          }
         ],
         "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
         "aliceTurnEndReasons": [
+          "COMPLETED",
+          "COMPLETED",
           "COMPLETED",
           "CANCELLED"
         ],
@@ -188,7 +223,7 @@
             "toolName": "roadmap.current.get",
             "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
             "resultState": "matched",
-            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "resultTextSha256": "6432165089a601b34fcfce0d1f866b1d0a37de22d5b3a3b0fd4ddb50732b45a5",
             "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
             "nodeIdArgumentSha256": null,
             "dataIsNull": false
@@ -225,10 +260,25 @@
         "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
         "aliceCallIdSha256s": [
           "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
-          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+          "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a"
+        ],
+        "aliceTasksMatchedToolEvidence": [
+          {
+            "callIdSha256": "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a",
+            "toolName": "learning.tasks.list",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "09a8064564a4ce7dd1144da30e4d56b73f6b027ca69920eadd2c301c1659f495",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          }
         ],
         "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
         "aliceTurnEndReasons": [
+          "COMPLETED",
+          "COMPLETED",
           "COMPLETED",
           "CANCELLED"
         ],
@@ -241,7 +291,7 @@
             "toolName": "roadmap.current.get",
             "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
             "resultState": "matched",
-            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "resultTextSha256": "6432165089a601b34fcfce0d1f866b1d0a37de22d5b3a3b0fd4ddb50732b45a5",
             "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
             "nodeIdArgumentSha256": null,
             "dataIsNull": false
@@ -278,10 +328,25 @@
         "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
         "aliceCallIdSha256s": [
           "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
-          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+          "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a"
+        ],
+        "aliceTasksMatchedToolEvidence": [
+          {
+            "callIdSha256": "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a",
+            "toolName": "learning.tasks.list",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "09a8064564a4ce7dd1144da30e4d56b73f6b027ca69920eadd2c301c1659f495",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          }
         ],
         "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
         "aliceTurnEndReasons": [
+          "COMPLETED",
+          "COMPLETED",
           "COMPLETED",
           "CANCELLED"
         ],
@@ -294,7 +359,7 @@
             "toolName": "roadmap.current.get",
             "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
             "resultState": "matched",
-            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "resultTextSha256": "6432165089a601b34fcfce0d1f866b1d0a37de22d5b3a3b0fd4ddb50732b45a5",
             "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
             "nodeIdArgumentSha256": null,
             "dataIsNull": false
@@ -331,10 +396,25 @@
         "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
         "aliceCallIdSha256s": [
           "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
-          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+          "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a"
+        ],
+        "aliceTasksMatchedToolEvidence": [
+          {
+            "callIdSha256": "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a",
+            "toolName": "learning.tasks.list",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "09a8064564a4ce7dd1144da30e4d56b73f6b027ca69920eadd2c301c1659f495",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          }
         ],
         "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
         "aliceTurnEndReasons": [
+          "COMPLETED",
+          "COMPLETED",
           "COMPLETED",
           "CANCELLED"
         ],
@@ -347,7 +427,7 @@
             "toolName": "roadmap.current.get",
             "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
             "resultState": "matched",
-            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "resultTextSha256": "6432165089a601b34fcfce0d1f866b1d0a37de22d5b3a3b0fd4ddb50732b45a5",
             "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
             "nodeIdArgumentSha256": null,
             "dataIsNull": false
@@ -384,10 +464,25 @@
         "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
         "aliceCallIdSha256s": [
           "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
-          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+          "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a"
+        ],
+        "aliceTasksMatchedToolEvidence": [
+          {
+            "callIdSha256": "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a",
+            "toolName": "learning.tasks.list",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "09a8064564a4ce7dd1144da30e4d56b73f6b027ca69920eadd2c301c1659f495",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          }
         ],
         "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
         "aliceTurnEndReasons": [
+          "COMPLETED",
+          "COMPLETED",
           "COMPLETED",
           "CANCELLED"
         ],
@@ -400,7 +495,7 @@
             "toolName": "roadmap.current.get",
             "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
             "resultState": "matched",
-            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "resultTextSha256": "6432165089a601b34fcfce0d1f866b1d0a37de22d5b3a3b0fd4ddb50732b45a5",
             "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
             "nodeIdArgumentSha256": null,
             "dataIsNull": false
@@ -447,7 +542,7 @@
             "live_count": null,
             "zombie_count": null
           },
-          "stdout_bytes": 2617,
+          "stdout_bytes": 3333,
           "stderr_bytes": 0
         },
         "viteGroup": {
@@ -475,13 +570,13 @@
     }
   ],
   "evidence": {
-    "webOrigin": "http://127.0.0.1:61306",
-    "agentAuthority": "127.0.0.1:61307",
-    "javaBaseUrl": "http://127.0.0.1:61354",
+    "webOrigin": "http://127.0.0.1:50042",
+    "agentAuthority": "127.0.0.1:50043",
+    "javaBaseUrl": "http://127.0.0.1:50081",
     "browserHelperReport": {
       "status": "ok",
-      "passed": 10,
-      "total": 10,
+      "passed": 11,
+      "total": 11,
       "checks": {
         "stdin_contract_valid": true,
         "b3_unauthenticated_redirected_and_hidden": true,
@@ -489,6 +584,7 @@
         "b3_alice_key_status_401_stays_offline": true,
         "b1_alice_session_created_java_real": true,
         "b1_alice_assistant_completed_without_error": true,
+        "b1_alice_turn2_tasks_and_turn3_recall_completed": true,
         "b3_alice_stop_demo_completed": true,
         "b2_bob_auth_me_200": true,
         "b2_bob_session_isolated_from_alice": true,
@@ -507,6 +603,8 @@
           "triggerMounted": true,
           "panelOpened": true,
           "assistantText": "系统记录：当前学习路线《StudyPilot Java + AI 学习路线》必修完成 0/123。\n系统记录：节点 java-environment-first-program JDK 环境与第一个程序，目标「用 javac 编译含 main 方法的 HelloStudy.java，再用 java 命令从 classpath 启动；根据 JAVA_HOME 与 PATH 输出定位“javac: command not found”」，估时 45 分钟，前置 未返回。\n建议（模型建议，未修改系统计划）：下一步可尝试推进这个进行中节点；如需更细安排可以再告诉我有多少时间。",
+          "turn2BudgetText": "你本轮给出的限制是 30 分钟（用户输入，不是系统记录）。\n系统记录任务：00218e65-f18c-46f7-af33-3caa22011f01「M2-J2 fixture task」估时 30 分钟，状态 TODO。\n建议（模型建议）：用这 30 分钟先做这项任务；这是基于当前快照的可尝试安排，未在系统中排定日程。",
+          "turn3RecallText": "你刚才给出的限制是 30 分钟（来自会话历史中的上一条用户消息，不是系统记录）。我仍建议先做 30 分钟的 Spring Boot 配置练习；这是基于历史快照的建议，未修改任何系统记录。",
           "errorLineCount": 0,
           "networkSummary": {
             "authMeStatuses": [
@@ -518,7 +616,7 @@
             "sessionsCreated": [
               {
                 "status": 200,
-                "sessionId": "sess-ec88925019b4cf44",
+                "sessionId": "sess-692dc8f1d3e071b6",
                 "mode": "offline-mock",
                 "transport": "offline-mock",
                 "businessSource": "java-real",
@@ -550,6 +648,8 @@
           "triggerMounted": true,
           "panelOpened": true,
           "assistantText": "系统记录：当前路线没有可用节点（或尚未加入路线），我不会猜测节点 ID，也不调用 roadmap.node.get。",
+          "turn2BudgetText": null,
+          "turn3RecallText": null,
           "errorLineCount": 0,
           "networkSummary": {
             "authMeStatuses": [
@@ -561,7 +661,7 @@
             "sessionsCreated": [
               {
                 "status": 200,
-                "sessionId": "sess-1b217b218e013e5c",
+                "sessionId": "sess-11f134bfb0982023",
                 "mode": "offline-mock",
                 "transport": "offline-mock",
                 "businessSource": "java-real",
@@ -586,10 +686,25 @@
       "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
       "aliceCallIdSha256s": [
         "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
-        "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+        "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+        "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a"
+      ],
+      "aliceTasksMatchedToolEvidence": [
+        {
+          "callIdSha256": "f3ca2bab864eb8335573922d2acbabf3f8eeca32717b4e9f4fb52f2395d8c82a",
+          "toolName": "learning.tasks.list",
+          "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "resultState": "matched",
+          "resultTextSha256": "09a8064564a4ce7dd1144da30e4d56b73f6b027ca69920eadd2c301c1659f495",
+          "selectedNodeIdSha256": null,
+          "nodeIdArgumentSha256": null,
+          "dataIsNull": false
+        }
       ],
       "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
       "aliceTurnEndReasons": [
+        "COMPLETED",
+        "COMPLETED",
         "COMPLETED",
         "CANCELLED"
       ],
@@ -602,7 +717,7 @@
           "toolName": "roadmap.current.get",
           "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
           "resultState": "matched",
-          "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+          "resultTextSha256": "6432165089a601b34fcfce0d1f866b1d0a37de22d5b3a3b0fd4ddb50732b45a5",
           "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
           "nodeIdArgumentSha256": null,
           "dataIsNull": false
@@ -645,7 +760,7 @@
           "live_count": null,
           "zombie_count": null
         },
-        "stdout_bytes": 2617,
+        "stdout_bytes": 3333,
         "stderr_bytes": 0
       },
       "viteGroup": {

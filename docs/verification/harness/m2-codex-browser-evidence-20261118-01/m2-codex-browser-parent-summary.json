@@ -1,10 +1,10 @@
 {
   "status": "ok",
   "mavenReturnCode": 0,
-  "elapsedSeconds": 12.086,
-  "runDir": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-codex-browser-integration/.studypilot-runtime/m2-codex-browser-runs/run-1e53917646e8404e85654c697728fc22",
-  "webPort": 61306,
-  "agentPort": 61307,
+  "elapsedSeconds": 12.957,
+  "runDir": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-codex-browser-integration/.studypilot-runtime/m2-codex-browser-runs/run-1c3198f1abdc408bb0d5c255c5f6e77f",
+  "webPort": 50042,
+  "agentPort": 50043,
   "pins": {
     "frontend": {
       "path": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-kimi",
@@ -32,6 +32,6 @@
     }
   },
   "childStatus": "ok",
-  "childPassed": 25,
-  "childTotal": 25
+  "childPassed": 26,
+  "childTotal": 26
 }

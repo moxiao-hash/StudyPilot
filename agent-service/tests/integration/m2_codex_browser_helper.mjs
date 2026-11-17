@@ -252,10 +252,26 @@ async function runAuthenticatedChatTurn(context, { webUrl, token, label, runStop
   await sendBtn.waitFor({ state: 'visible', timeout: 15000 })
 
   const assistantText = redact((await completedAssistant.first().innerText()).trim())
-  const errorLineCount = await page.locator('[data-testid="chat-error-line"]').count()
-
+  let turn2BudgetText = null
+  let turn3RecallText = null
   let stopDemoResult = null
+
   if (runStopDemo) {
+    // Turn 2: 30-minute task suggestion via real Java learning.tasks.list
+    await composer.fill('今天只有 30 分钟呢？')
+    await sendBtn.click()
+    await completedAssistant.nth(1).waitFor({ state: 'visible', timeout: 30000 })
+    await sendBtn.waitFor({ state: 'visible', timeout: 15000 })
+    turn2BudgetText = redact((await completedAssistant.nth(1).innerText()).trim())
+
+    // Turn 3: multi-turn referential recall without extra tool call
+    await composer.fill('刚才我的时间限制是多少？')
+    await sendBtn.click()
+    await completedAssistant.nth(2).waitFor({ state: 'visible', timeout: 30000 })
+    await sendBtn.waitFor({ state: 'visible', timeout: 15000 })
+    turn3RecallText = redact((await completedAssistant.nth(2).innerText()).trim())
+
+    // Turn 4: Stop cancellation demo
     await composer.fill('取消演示')
     await sendBtn.click()
     const streamingBubble = page.locator('.message-bubble.msg-assistant.streaming')
@@ -272,6 +288,8 @@ async function runAuthenticatedChatTurn(context, { webUrl, token, label, runStop
     }
   }
 
+  const errorLineCount = await page.locator('[data-testid="chat-error-line"]').count()
+
   return {
     label,
     finalPath: new URL(page.url()).pathname,
@@ -279,6 +297,8 @@ async function runAuthenticatedChatTurn(context, { webUrl, token, label, runStop
     triggerMounted: true,
     panelOpened: true,
     assistantText,
+    turn2BudgetText,
+    turn3RecallText,
     errorLineCount,
     networkSummary,
     stopDemoResult,
@@ -394,6 +414,13 @@ export async function main() {
         aliceRun.errorLineCount === 0
         && aliceRun.assistantText.includes('系统记录：当前学习路线')
         && aliceRun.assistantText.includes('系统记录：节点')
+      checks.b1_alice_turn2_tasks_and_turn3_recall_completed =
+        typeof aliceRun.turn2BudgetText === 'string'
+        && aliceRun.turn2BudgetText.includes('M2-J2 fixture task')
+        && aliceRun.turn2BudgetText.includes('未在系统中排定日程')
+        && typeof aliceRun.turn3RecallText === 'string'
+        && aliceRun.turn3RecallText.includes('你刚才给出的限制是 30 分钟')
+        && aliceRun.turn3RecallText.includes('未修改任何系统记录')
       checks.b3_alice_stop_demo_completed =
         Boolean(aliceRun.stopDemoResult?.stopButtonClicked)
         && Boolean(aliceRun.stopDemoResult?.sendButtonRestored)

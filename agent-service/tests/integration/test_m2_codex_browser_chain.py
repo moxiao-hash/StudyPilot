@@ -55,13 +55,18 @@ def test_correlate_b1_b2_evidence_accepts_matching_hashes_and_rejects_mismatches
     node_hash = _sha256(node_id)
     alice_c1 = "call-mock-0001"
     alice_c2 = "call-mock-0002"
+    alice_c3 = "call-mock-0004"
     bob_c1 = "call-mock-0001"
 
     alice_events = [
         {"type": "CALL_STARTED", "callId": f"call-{alice_c1}", "payload": {"toolName": "roadmap.current.get"}},
-        {"type": "CALL_FINISHED", "callId": alice_c1, "payload": {"toolName": "roadmap.current.get", "status": "SUCCEEDED"}},
+        {"type": "CALL_FINISHED", "callId": f"call-{alice_c1}", "payload": {"toolName": "roadmap.current.get", "status": "SUCCEEDED"}},
         {"type": "CALL_STARTED", "callId": f"call-{alice_c2}", "payload": {"toolName": "roadmap.node.get"}},
-        {"type": "CALL_FINISHED", "callId": alice_c2, "payload": {"toolName": "roadmap.node.get", "status": "SUCCEEDED"}},
+        {"type": "CALL_FINISHED", "callId": f"call-{alice_c2}", "payload": {"toolName": "roadmap.node.get", "status": "SUCCEEDED"}},
+        {"type": "TURN_FINISHED", "payload": {"endReason": "COMPLETED"}},
+        {"type": "CALL_STARTED", "callId": f"call-{alice_c3}", "payload": {"toolName": "learning.tasks.list"}},
+        {"type": "CALL_FINISHED", "callId": f"call-{alice_c3}", "payload": {"toolName": "learning.tasks.list", "status": "SUCCEEDED"}},
+        {"type": "TURN_FINISHED", "payload": {"endReason": "COMPLETED"}},
         {"type": "TURN_FINISHED", "payload": {"endReason": "COMPLETED"}},
         {"type": "TURN_FINISHED", "payload": {"endReason": "CANCELLED"}},
     ]
@@ -122,6 +127,24 @@ def test_correlate_b1_b2_evidence_accepts_matching_hashes_and_rejects_mismatches
                     "nodeIdArgumentSha256": node_hash,
                     "dataIsNull": False,
                 },
+            ],
+        },
+        {
+            "call": 5,
+            "toolResults": ["learning.tasks.list"],
+            "messageCount": 9,
+            "toolEvidenceSchemaVersion": 1,
+            "toolEvidence": [
+                {
+                    "callIdSha256": _sha256(alice_c3),
+                    "toolName": "learning.tasks.list",
+                    "argumentsSha256": _sha256("{}"),
+                    "resultState": "matched",
+                    "resultTextSha256": _sha256("tasks-json"),
+                    "selectedNodeIdSha256": None,
+                    "nodeIdArgumentSha256": None,
+                    "dataIsNull": False,
+                }
             ],
         },
         {

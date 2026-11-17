@@ -245,10 +245,10 @@ def correlate_b1_b2_evidence(
     alice_turn_reasons = [str((e.get("payload") or {}).get("endReason", "")) for e in alice_turns]
 
     b1_tools_ok = (
-        alice_started_names[:2] == ["roadmap.current.get", "roadmap.node.get"]
-        and len(alice_finished) >= 2
-        and alice_finished_statuses[:2] == ["SUCCEEDED", "SUCCEEDED"]
-        and "COMPLETED" in alice_turn_reasons
+        alice_started_names == ["roadmap.current.get", "roadmap.node.get", "learning.tasks.list"]
+        and len(alice_finished) == 3
+        and alice_finished_statuses == ["SUCCEEDED", "SUCCEEDED", "SUCCEEDED"]
+        and alice_turn_reasons.count("COMPLETED") >= 3
     )
     b3_stop_cancelled_ok = "CANCELLED" in alice_turn_reasons
 
@@ -257,8 +257,10 @@ def correlate_b1_b2_evidence(
 
     alice_call_id_1 = _model_id_from_projection(str(alice_started[0].get("callId", ""))) if len(alice_started) >= 1 else ""
     alice_call_id_2 = _model_id_from_projection(str(alice_started[1].get("callId", ""))) if len(alice_started) >= 2 else ""
+    alice_call_id_3 = _model_id_from_projection(str(alice_started[2].get("callId", ""))) if len(alice_started) >= 3 else ""
     alice_c1_hash = sha256_hex(alice_call_id_1) if alice_call_id_1 else ""
     alice_c2_hash = sha256_hex(alice_call_id_2) if alice_call_id_2 else ""
+    alice_c3_hash = sha256_hex(alice_call_id_3) if alice_call_id_3 else ""
 
     bob_started = [e for e in bob_events if e.get("type") == "CALL_STARTED"]
     bob_finished = [e for e in bob_events if e.get("type") == "CALL_FINISHED"]
@@ -287,8 +289,10 @@ def correlate_b1_b2_evidence(
     )
 
     alice_linked = False
+    alice_tasks_linked = False
     bob_linked = False
     alice_matched_entry = None
+    alice_tasks_matched_entry = None
     bob_matched_entry = None
 
     for req in mock_requests:
@@ -318,6 +322,16 @@ def correlate_b1_b2_evidence(
             e0 = ev[0]
             if (
                 isinstance(e0, dict)
+                and e0.get("callIdSha256") == alice_c3_hash
+                and e0.get("toolName") == "learning.tasks.list"
+                and e0.get("resultState") == "matched"
+                and e0.get("dataIsNull") is False
+                and e0.get("selectedNodeIdSha256") is None
+            ):
+                alice_tasks_linked = True
+                alice_tasks_matched_entry = ev
+            elif (
+                isinstance(e0, dict)
                 and e0.get("callIdSha256") == bob_c1_hash
                 and e0.get("toolName") == "roadmap.current.get"
                 and e0.get("resultState") == "matched"
@@ -330,7 +344,7 @@ def correlate_b1_b2_evidence(
     checks = {
         "model_log_redacts_last_user_text": bool(no_raw_user_text),
         "b1_alice_two_read_tools_succeeded": bool(b1_tools_ok),
-        "b1_model_evidence_links_java_node_and_calls": bool(alice_linked),
+        "b1_model_evidence_links_java_node_and_calls": bool(alice_linked and alice_tasks_linked),
         "b3_stop_turn_cancelled_in_session_events": bool(b3_stop_cancelled_ok),
         "b2_bob_single_roadmap_tool_no_node_call": bool(b2_tools_ok),
         "b2_bob_model_evidence_data_is_null": bool(bob_linked),
@@ -340,7 +354,8 @@ def correlate_b1_b2_evidence(
         "checks": checks,
         "summary": {
             "expectedNodeIdSha256": expected_node_hash,
-            "aliceCallIdSha256s": [alice_c1_hash, alice_c2_hash],
+            "aliceCallIdSha256s": [alice_c1_hash, alice_c2_hash, alice_c3_hash],
+            "aliceTasksMatchedToolEvidence": alice_tasks_matched_entry,
             "bobCallIdSha256": bob_c1_hash,
             "aliceTurnEndReasons": alice_turn_reasons,
             "bobTurnEndReasons": bob_turn_reasons,
