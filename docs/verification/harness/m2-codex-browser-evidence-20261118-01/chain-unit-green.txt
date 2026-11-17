@@ -1,0 +1,18 @@
+Exit code: 0
+STDOUT:
+============================= test session starts ==============================
+platform darwin -- Python 3.12.13, pytest-9.1.1, pluggy-1.7.0 -- /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m1-zcode/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-codex-browser-integration/agent-service
+plugins: asyncio-1.4.0, anyio-4.15.1
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 3 items
+
+tests/integration/test_m2_codex_browser_chain.py::test_pick_isolated_loopback_ports_excludes_forbidden_and_returns_distinct PASSED [ 33%]
+tests/integration/test_m2_codex_browser_chain.py::test_run_stdin_group_helper_passes_stdin_and_validates_result PASSED [ 66%]
+tests/integration/test_m2_codex_browser_chain.py::test_correlate_b1_b2_evidence_accepts_matching_hashes_and_rejects_mismatches PASSED [100%]
+
+============================== 3 passed in 0.19s ===============================
+
+STDERR:
+

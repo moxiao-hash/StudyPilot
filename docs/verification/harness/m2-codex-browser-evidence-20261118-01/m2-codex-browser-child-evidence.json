@@ -1,0 +1,667 @@
+{
+  "protocol": "m2-http-fixture-v1",
+  "status": "ok",
+  "passed": 25,
+  "total": 25,
+  "checks": [
+    {
+      "name": "locked_harness_and_plugin_pins",
+      "passed": true,
+      "observed": {
+        "harnessCommit": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+        "pluginCommit": "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"
+      }
+    },
+    {
+      "name": "agent_service_started_on_isolated_loopback",
+      "passed": true,
+      "observed": {
+        "port": 61307
+      }
+    },
+    {
+      "name": "b3_java_cors_exact_origin_allowed_and_evil_rejected",
+      "passed": true,
+      "observed": {
+        "allowedStatus": 200,
+        "allowedOriginHeader": "http://127.0.0.1:61306",
+        "evilStatus": 403,
+        "evilOriginHeader": null
+      }
+    },
+    {
+      "name": "b3_agent_legacy_token_401_no_bearer_403_evil_200_control",
+      "passed": true,
+      "observed": {
+        "noBearerStatus": 401,
+        "evilOriginStatus": 403,
+        "withControlBearerStatus": 200,
+        "configured": false
+      }
+    },
+    {
+      "name": "vite_isolated_server_ready",
+      "passed": true,
+      "observed": {
+        "webOrigin": "http://127.0.0.1:61306"
+      }
+    },
+    {
+      "name": "browser_stdin_contract_valid",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b3_unauthenticated_redirected_and_hidden",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b1_alice_auth_me_200",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b3_alice_key_status_401_stays_offline",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b1_alice_session_created_java_real",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b1_alice_assistant_completed_without_error",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b3_alice_stop_demo_completed",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b2_bob_auth_me_200",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b2_bob_session_isolated_from_alice",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_b2_bob_empty_roadmap_no_alice_leak",
+      "passed": true,
+      "observed": true
+    },
+    {
+      "name": "browser_contexts_and_instance_closed",
+      "passed": true,
+      "observed": {
+        "contextsClosed": true,
+        "browserClosed": true
+      }
+    },
+    {
+      "name": "server_binding_owners_match_java_principals",
+      "passed": true,
+      "observed": {
+        "aliceOwnerMatched": true,
+        "bobOwnerMatched": true
+      }
+    },
+    {
+      "name": "model_log_redacts_last_user_text",
+      "passed": true,
+      "observed": {
+        "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+        "aliceCallIdSha256s": [
+          "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+        ],
+        "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+        "aliceTurnEndReasons": [
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "bobTurnEndReasons": [
+          "COMPLETED"
+        ],
+        "aliceMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          },
+          {
+            "callIdSha256": "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+            "toolName": "roadmap.node.get",
+            "argumentsSha256": "5da38874f8a8581cb9a6485ddca950c9cdb372f4222661aa2a637af5540886ee",
+            "resultState": "matched",
+            "resultTextSha256": "09a1ba258e900f68bfeac6232086941ae75a4b85abaabe4261401fdca46f4436",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "dataIsNull": false
+          }
+        ],
+        "bobMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "28fbfcf439610079225dc796eeae42aa1149cab7baa7d7b78b9ca43d67d14f81",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "b1_alice_two_read_tools_succeeded",
+      "passed": true,
+      "observed": {
+        "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+        "aliceCallIdSha256s": [
+          "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+        ],
+        "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+        "aliceTurnEndReasons": [
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "bobTurnEndReasons": [
+          "COMPLETED"
+        ],
+        "aliceMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          },
+          {
+            "callIdSha256": "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+            "toolName": "roadmap.node.get",
+            "argumentsSha256": "5da38874f8a8581cb9a6485ddca950c9cdb372f4222661aa2a637af5540886ee",
+            "resultState": "matched",
+            "resultTextSha256": "09a1ba258e900f68bfeac6232086941ae75a4b85abaabe4261401fdca46f4436",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "dataIsNull": false
+          }
+        ],
+        "bobMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "28fbfcf439610079225dc796eeae42aa1149cab7baa7d7b78b9ca43d67d14f81",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "b1_model_evidence_links_java_node_and_calls",
+      "passed": true,
+      "observed": {
+        "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+        "aliceCallIdSha256s": [
+          "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+        ],
+        "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+        "aliceTurnEndReasons": [
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "bobTurnEndReasons": [
+          "COMPLETED"
+        ],
+        "aliceMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          },
+          {
+            "callIdSha256": "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+            "toolName": "roadmap.node.get",
+            "argumentsSha256": "5da38874f8a8581cb9a6485ddca950c9cdb372f4222661aa2a637af5540886ee",
+            "resultState": "matched",
+            "resultTextSha256": "09a1ba258e900f68bfeac6232086941ae75a4b85abaabe4261401fdca46f4436",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "dataIsNull": false
+          }
+        ],
+        "bobMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "28fbfcf439610079225dc796eeae42aa1149cab7baa7d7b78b9ca43d67d14f81",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "b3_stop_turn_cancelled_in_session_events",
+      "passed": true,
+      "observed": {
+        "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+        "aliceCallIdSha256s": [
+          "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+        ],
+        "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+        "aliceTurnEndReasons": [
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "bobTurnEndReasons": [
+          "COMPLETED"
+        ],
+        "aliceMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          },
+          {
+            "callIdSha256": "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+            "toolName": "roadmap.node.get",
+            "argumentsSha256": "5da38874f8a8581cb9a6485ddca950c9cdb372f4222661aa2a637af5540886ee",
+            "resultState": "matched",
+            "resultTextSha256": "09a1ba258e900f68bfeac6232086941ae75a4b85abaabe4261401fdca46f4436",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "dataIsNull": false
+          }
+        ],
+        "bobMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "28fbfcf439610079225dc796eeae42aa1149cab7baa7d7b78b9ca43d67d14f81",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "b2_bob_single_roadmap_tool_no_node_call",
+      "passed": true,
+      "observed": {
+        "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+        "aliceCallIdSha256s": [
+          "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+        ],
+        "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+        "aliceTurnEndReasons": [
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "bobTurnEndReasons": [
+          "COMPLETED"
+        ],
+        "aliceMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          },
+          {
+            "callIdSha256": "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+            "toolName": "roadmap.node.get",
+            "argumentsSha256": "5da38874f8a8581cb9a6485ddca950c9cdb372f4222661aa2a637af5540886ee",
+            "resultState": "matched",
+            "resultTextSha256": "09a1ba258e900f68bfeac6232086941ae75a4b85abaabe4261401fdca46f4436",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "dataIsNull": false
+          }
+        ],
+        "bobMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "28fbfcf439610079225dc796eeae42aa1149cab7baa7d7b78b9ca43d67d14f81",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "b2_bob_model_evidence_data_is_null",
+      "passed": true,
+      "observed": {
+        "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+        "aliceCallIdSha256s": [
+          "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+        ],
+        "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+        "aliceTurnEndReasons": [
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "bobTurnEndReasons": [
+          "COMPLETED"
+        ],
+        "aliceMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+            "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": false
+          },
+          {
+            "callIdSha256": "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+            "toolName": "roadmap.node.get",
+            "argumentsSha256": "5da38874f8a8581cb9a6485ddca950c9cdb372f4222661aa2a637af5540886ee",
+            "resultState": "matched",
+            "resultTextSha256": "09a1ba258e900f68bfeac6232086941ae75a4b85abaabe4261401fdca46f4436",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+            "dataIsNull": false
+          }
+        ],
+        "bobMatchedToolEvidence": [
+          {
+            "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+            "toolName": "roadmap.current.get",
+            "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "resultState": "matched",
+            "resultTextSha256": "28fbfcf439610079225dc796eeae42aa1149cab7baa7d7b78b9ca43d67d14f81",
+            "selectedNodeIdSha256": null,
+            "nodeIdArgumentSha256": null,
+            "dataIsNull": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "owned_process_groups_reaped_and_absent",
+      "passed": true,
+      "observed": {
+        "helperGroup": {
+          "leader_returncode": 0,
+          "leader_reaped": true,
+          "timed_out": false,
+          "signal_attempted": true,
+          "group_absent": true,
+          "unknown": false,
+          "group_observation": {
+            "status": "unknown",
+            "member_count": null,
+            "live_count": null,
+            "zombie_count": null
+          },
+          "stdout_bytes": 2617,
+          "stderr_bytes": 0
+        },
+        "viteGroup": {
+          "leader_returncode": -9,
+          "leader_reaped": true,
+          "group_absent": true,
+          "unknown": false,
+          "group_observation": {
+            "status": "unknown",
+            "member_count": null,
+            "live_count": null,
+            "zombie_count": null
+          },
+          "stdout_bytes": 73,
+          "stderr_bytes": 0
+        }
+      }
+    },
+    {
+      "name": "zero_secret_leak_in_evidence_and_logs",
+      "passed": true,
+      "observed": {
+        "secretCountChecked": 3
+      }
+    }
+  ],
+  "evidence": {
+    "webOrigin": "http://127.0.0.1:61306",
+    "agentAuthority": "127.0.0.1:61307",
+    "javaBaseUrl": "http://127.0.0.1:61354",
+    "browserHelperReport": {
+      "status": "ok",
+      "passed": 10,
+      "total": 10,
+      "checks": {
+        "stdin_contract_valid": true,
+        "b3_unauthenticated_redirected_and_hidden": true,
+        "b1_alice_auth_me_200": true,
+        "b3_alice_key_status_401_stays_offline": true,
+        "b1_alice_session_created_java_real": true,
+        "b1_alice_assistant_completed_without_error": true,
+        "b3_alice_stop_demo_completed": true,
+        "b2_bob_auth_me_200": true,
+        "b2_bob_session_isolated_from_alice": true,
+        "b2_bob_empty_roadmap_no_alice_leak": true
+      },
+      "observed": {
+        "unauthenticated": {
+          "pathname": "/login",
+          "triggerCount": 0,
+          "panelCount": 0
+        },
+        "alice": {
+          "label": "alice",
+          "finalPath": "/roadmap",
+          "storageHasToken": true,
+          "triggerMounted": true,
+          "panelOpened": true,
+          "assistantText": "系统记录：当前学习路线《StudyPilot Java + AI 学习路线》必修完成 0/123。\n系统记录：节点 java-environment-first-program JDK 环境与第一个程序，目标「用 javac 编译含 main 方法的 HelloStudy.java，再用 java 命令从 classpath 启动；根据 JAVA_HOME 与 PATH 输出定位“javac: command not found”」，估时 45 分钟，前置 未返回。\n建议（模型建议，未修改系统计划）：下一步可尝试推进这个进行中节点；如需更细安排可以再告诉我有多少时间。",
+          "errorLineCount": 0,
+          "networkSummary": {
+            "authMeStatuses": [
+              200
+            ],
+            "keyStatusStatuses": [
+              401
+            ],
+            "sessionsCreated": [
+              {
+                "status": 200,
+                "sessionId": "sess-ec88925019b4cf44",
+                "mode": "offline-mock",
+                "transport": "offline-mock",
+                "businessSource": "java-real",
+                "configVersion": "cfg-m1-z1-offline01"
+              }
+            ],
+            "promptStatuses": [],
+            "stopStatuses": [
+              200
+            ]
+          },
+          "stopDemoResult": {
+            "stopButtonClicked": true,
+            "sendButtonRestored": true,
+            "stopStatuses": [
+              200
+            ],
+            "note": "mock cancellation stream triggered via 取消演示"
+          },
+          "consoleErrors": [
+            "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+          ],
+          "pageErrors": []
+        },
+        "bob": {
+          "label": "bob",
+          "finalPath": "/roadmap",
+          "storageHasToken": true,
+          "triggerMounted": true,
+          "panelOpened": true,
+          "assistantText": "系统记录：当前路线没有可用节点（或尚未加入路线），我不会猜测节点 ID，也不调用 roadmap.node.get。",
+          "errorLineCount": 0,
+          "networkSummary": {
+            "authMeStatuses": [
+              200
+            ],
+            "keyStatusStatuses": [
+              401
+            ],
+            "sessionsCreated": [
+              {
+                "status": 200,
+                "sessionId": "sess-1b217b218e013e5c",
+                "mode": "offline-mock",
+                "transport": "offline-mock",
+                "businessSource": "java-real",
+                "configVersion": "cfg-m1-z1-offline01"
+              }
+            ],
+            "promptStatuses": [],
+            "stopStatuses": []
+          },
+          "stopDemoResult": null,
+          "consoleErrors": [
+            "Failed to load resource: the server responded with a status of 404 ()",
+            "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+          ],
+          "pageErrors": []
+        }
+      },
+      "contextsClosed": true,
+      "browserClosed": true
+    },
+    "correlation": {
+      "expectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+      "aliceCallIdSha256s": [
+        "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+        "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692"
+      ],
+      "bobCallIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+      "aliceTurnEndReasons": [
+        "COMPLETED",
+        "CANCELLED"
+      ],
+      "bobTurnEndReasons": [
+        "COMPLETED"
+      ],
+      "aliceMatchedToolEvidence": [
+        {
+          "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "toolName": "roadmap.current.get",
+          "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "resultState": "matched",
+          "resultTextSha256": "c6e68b2dcb1c18fb041475e7e6c9b86ffa9562d25c8bbdb20bcb7e272c73a5fc",
+          "selectedNodeIdSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+          "nodeIdArgumentSha256": null,
+          "dataIsNull": false
+        },
+        {
+          "callIdSha256": "dc965b1fa772d07820008ead374ff49956b6f604d1128414a0b43b0b3f1f0692",
+          "toolName": "roadmap.node.get",
+          "argumentsSha256": "5da38874f8a8581cb9a6485ddca950c9cdb372f4222661aa2a637af5540886ee",
+          "resultState": "matched",
+          "resultTextSha256": "09a1ba258e900f68bfeac6232086941ae75a4b85abaabe4261401fdca46f4436",
+          "selectedNodeIdSha256": null,
+          "nodeIdArgumentSha256": "f76afbac259fd1859c9ab238b5ac1260f7626a3ca2a6b82f93280cf93359f7bb",
+          "dataIsNull": false
+        }
+      ],
+      "bobMatchedToolEvidence": [
+        {
+          "callIdSha256": "db08b0ac5f2d47485031dee97b644b6c78730c6a6b6da49e43f8550202d1b711",
+          "toolName": "roadmap.current.get",
+          "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "resultState": "matched",
+          "resultTextSha256": "28fbfcf439610079225dc796eeae42aa1149cab7baa7d7b78b9ca43d67d14f81",
+          "selectedNodeIdSha256": null,
+          "nodeIdArgumentSha256": null,
+          "dataIsNull": true
+        }
+      ]
+    },
+    "processCleanup": {
+      "helperGroup": {
+        "leader_returncode": 0,
+        "leader_reaped": true,
+        "timed_out": false,
+        "signal_attempted": true,
+        "group_absent": true,
+        "unknown": false,
+        "group_observation": {
+          "status": "unknown",
+          "member_count": null,
+          "live_count": null,
+          "zombie_count": null
+        },
+        "stdout_bytes": 2617,
+        "stderr_bytes": 0
+      },
+      "viteGroup": {
+        "leader_returncode": -9,
+        "leader_reaped": true,
+        "group_absent": true,
+        "unknown": false,
+        "group_observation": {
+          "status": "unknown",
+          "member_count": null,
+          "live_count": null,
+          "zombie_count": null
+        },
+        "stdout_bytes": 73,
+        "stderr_bytes": 0
+      }
+    }
+  }
+}

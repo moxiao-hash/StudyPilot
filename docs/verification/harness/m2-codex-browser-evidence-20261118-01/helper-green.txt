@@ -1,0 +1,17 @@
+Exit code: 0
+STDOUT:
+✔ importing m2_codex_browser_helper.mjs has zero side effects and exports redaction utilities (1.406375ms)
+✔ redactDeep scrubs multiple secrets across strings, nested objects, arrays, and Error instances (0.261375ms)
+✔ CLI with invalid JSON stdin exits 1 before launching browser and emits valid fail report without echoing input (29.782542ms)
+✔ CLI with missing contract fields or sentinel secrets in error path exits 1 and redacts all secrets (28.116334ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 98.737917
+
+STDERR:
+

@@ -1,0 +1,37 @@
+{
+  "status": "ok",
+  "mavenReturnCode": 0,
+  "elapsedSeconds": 12.086,
+  "runDir": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-codex-browser-integration/.studypilot-runtime/m2-codex-browser-runs/run-1e53917646e8404e85654c697728fc22",
+  "webPort": 61306,
+  "agentPort": 61307,
+  "pins": {
+    "frontend": {
+      "path": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-kimi",
+      "expected": "d32fca5752a2e94e4ff6bf942e35617a557fd51d",
+      "actual": "d32fca5752a2e94e4ff6bf942e35617a557fd51d",
+      "matched": true
+    },
+    "java": {
+      "path": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-java-minimax",
+      "expected": "107fbf94b2b035a9c1fca966a0559fb3505a638c",
+      "actual": "107fbf94b2b035a9c1fca966a0559fb3505a638c",
+      "matched": true
+    },
+    "plugin": {
+      "path": "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek",
+      "expected": "4084f611448450c2ca9dcfb308d1060f5ef9a9a5",
+      "actual": "4084f611448450c2ca9dcfb308d1060f5ef9a9a5",
+      "matched": true
+    },
+    "harness": {
+      "path": "/Users/moxiao/Desktop/Deepseek Harness",
+      "expected": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "actual": "ddefc45fbc7f8e46dd73185e68295696d1297887",
+      "matched": true
+    }
+  },
+  "childStatus": "ok",
+  "childPassed": 25,
+  "childTotal": 25
+}

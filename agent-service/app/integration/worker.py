@@ -27,7 +27,7 @@ from app.runtime.errors import UpstreamFailed
 
 LOCKED_HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
 # M2-D1 已独立验收插件（codex/harness-m2-deepseek @ m2-deepseek，54/54 单测 + 46/46 原 Harness 证据）
-ACCEPTED_PLUGIN_COMMIT = "468f4dccd691629f815c8787606670d633c5b6cc"
+ACCEPTED_PLUGIN_COMMIT = "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"
 DRIVER_RELATIVE = "app/integration/worker_driver.mjs"
 
 

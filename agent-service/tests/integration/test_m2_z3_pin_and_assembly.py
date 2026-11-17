@@ -14,7 +14,7 @@ import pytest
 
 from app.integration import worker
 
-REVIEWED_PLUGIN_COMMIT = "468f4dccd691629f815c8787606670d633c5b6cc"
+REVIEWED_PLUGIN_COMMIT = "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"
 REVIEWED_PLUGIN_WORKTREE = Path("/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek")
 HARNESS_ROOT = Path("/Users/moxiao/Desktop/Deepseek Harness")
 
