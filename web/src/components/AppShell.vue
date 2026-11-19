@@ -69,12 +69,16 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
+// 本机开发悬浮 Agent：本地 DEV + 回环 + 已恢复的有效身份才挂载：
+// 正常 Java 登录须 restored + 服务器恢复 user + 有效 accessToken（null/空串拒绝）；
+// 或离线合成试用（isDevSynthetic，无 Java token，属既有独立路径）。
+// 正式非 DEV 构建下 FloatingAgentHost 为 null 且被构建树彻底排除。
 const isDevOfflineAgentAllowed = computed(() =>
   Boolean(
     import.meta.env.DEV &&
     typeof window !== 'undefined' &&
     /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname) &&
-    auth.isDevSynthetic
+    (auth.isDevSynthetic || (auth.restored && auth.user !== null && !!auth.accessToken))
   )
 )
 

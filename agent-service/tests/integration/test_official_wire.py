@@ -16,7 +16,7 @@ from app.runtime.trial_budget import TrialBudgetManager
 from tests.integration.fake_wire_server import FakeWireServer
 
 HARNESS_ROOT = "/Users/moxiao/Desktop/Deepseek Harness"
-PLUGIN_WORKTREE = os.environ.get("STUDYPILOT_PLUGIN_WORKTREE", "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek")
+PLUGIN_WORKTREE = os.environ.get("STUDYPILOT_PLUGIN_WORKTREE", "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m3-j3-durable-ledger")
 OWNER = "dev-owner"
 TOKEN = "fake-local-control-token-32bytes-plus"
 HEADERS = {"Origin": "http://localhost:5173", "Authorization": f"Bearer {TOKEN}"}
@@ -331,3 +331,42 @@ def test_exhaustion_and_oversize_block_before_actual_http(client, fake_wire):
     else:
         assert response.status_code == 409
     assert len(fake_wire.requests) == 0
+
+
+def test_m3_native_compaction_on_fake_wire_stays_inside_transport_and_budget_bounds(client, fake_wire):
+    import re
+    summaries = []
+
+    def respond(_path, _auth, body):
+        texts = [str(m.get('content') or '') for m in body.get('messages', [])]
+        combined = '\n'.join(texts)
+        marker = re.search(r'MEMORY-CODE-\d+', combined)
+        if texts and 'acting as a compaction engine' in texts[-1]:
+            assert marker, 'native summarizer did not receive the retained user preference'
+            summaries.append(len(body.get('messages', [])))
+            answer = f'Learning preference: 30 minutes daily. Stable marker: {marker.group()}.'
+        else:
+            answer = f'Preference retained: {marker.group() if marker else "missing"}.'
+        chunk = {'id': 'synthetic-m3-compaction', 'object': 'chat.completion.chunk', 'model': 'deepseek-flash',
+                 'choices': [{'index': 0, 'delta': {'content': answer}, 'finish_reason': 'stop'}],
+                 'usage': {'prompt_tokens': 1500, 'completion_tokens': 30}}
+        return 200, {'Content-Type': 'text/event-stream'}, ['data: ' + json.dumps(chunk) + '\n\n', 'data: [DONE]\n\n']
+
+    fake_wire.handler_fn = respond
+    sid = create(client)
+    for i in range(14):
+        content = ('MEMORY-CODE-218: 30 minutes daily. ' if i == 0 else '') + f'Synthetic discussion {i}. ' + 'learning preferences and review history. ' * 90
+        prompt(client, sid, f'm3-wire-long-{i}', content)
+        terminal = wait_turn(client, sid, count=i + 1)
+        assert terminal['payload']['endReason'] == 'COMPLETED', terminal
+    assert summaries, 'no real native summarization request traversed the guarded adapter'
+    projected = events(client, sid)
+    assert any(e['type'] == 'PROGRESS' and e.get('payload', {}).get('stage') == 'compaction' for e in projected)
+    assert any('MEMORY-CODE-218' in e.get('payload', {}).get('content', '') for e in projected if e['type'] == 'ASSISTANT_MESSAGE')
+    for req in fake_wire.requests:
+        assert req['path'] == '/chat/completions'
+        assert len(json.dumps(req['body'], ensure_ascii=False, separators=(',', ':')).encode()) <= 48_000
+        assert 1 <= req['body']['max_tokens'] <= 2048
+        assert 'x-deepseek-harness-compact' not in req['headers']
+    assert client.app.state.budget_manager.get_state().dispatches == len(fake_wire.requests)
+    assert len(fake_wire.requests) == 14 + len(summaries), 'compaction must not fork a second conversation loop'

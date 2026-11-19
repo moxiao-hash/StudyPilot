@@ -357,7 +357,8 @@ public final class AgentToolOutputSchemas {
             "generatedAt", str(), "learning", LEARNING_CONTEXT_INNER,
             "roadmap", nullable(AGENT_ROADMAP_MAP), "wrongQuestions", WRONG_SUMMARY,
             "unreadNotificationCount", integer(), "pendingConfirmationCount", integer(),
-            "workspaces", array(WORKSPACE), "warnings", array(str()));
+            "workspaces", array(object("id", str(), "name", str(), "status", str())),
+            "warnings", array(str()));
 
     private static final Map<String, Spec> CATALOG = new LinkedHashMap<>();
 

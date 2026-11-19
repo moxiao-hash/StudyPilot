@@ -1,3 +1,4 @@
+import type { PageContextPayload } from './pageContext'
 // M1-Z1 R-Z2：悬浮面板 → Python 管理面网络层。
 // 真实 fetch（会话/prompt/Stop/关闭）+ EventSource（事件订阅、断线按游标续传重连）。
 // 离线 M1：identity 为合成断言（服务端不校验 Java 签名），页面显著标注离线演示。
@@ -293,11 +294,43 @@ export async function clearKey(baseUrl: string): Promise<void> {
   await parseEnvelope(resp)
 }
 
+export interface SessionSummary {
+  sessionId: string
+  title: string
+  status: string
+  mode: string
+  businessSource?: BusinessSource
+  configVersion: string
+  createdAt?: number
+  updatedAt?: number
+  lastSequence: number
+  pendingInteraction?: Record<string, unknown> | null
+  clientContext?: PageContextPayload | null
+}
+
+export interface RespondPayload {
+  interactionId: string
+  kind: 'question'
+  questionId: string
+  answer: string | string[]
+}
+
+/** 获取当前 owner 的会话历史列表（M3）。 */
+export async function listSessions(baseUrl: string): Promise<SessionSummary[]> {
+  const body = await parseEnvelope(await fetch(`${baseUrl}/sessions`, {
+    headers: { ...authHeaders(baseUrl), ...businessHeaders(baseUrl) },
+    redirect: 'error',
+    credentials: 'omit',
+  }))
+  return ((body.sessions ?? []) as SessionSummary[])
+}
+
 /** 创建离线演示会话（真实 worker 由服务端启动并被控制插件确认）。 */
 export async function createSession(
   baseUrl: string,
   mode: 'offline-mock' | 'deepseek-official' = 'offline-mock',
   configVersion = mode === 'deepseek-official' ? 'cfg-m1-official-01' : 'cfg-m1-z1-offline01',
+  clientContext?: PageContextPayload,
 ): Promise<CreateSessionResult> {
   // One token snapshot for both the header and the declared data source.
   const { token, businessSource } = resolveBusinessSource(baseUrl)
@@ -316,6 +349,7 @@ export async function createSession(
       configVersion,
       mode,
       businessSource,
+      ...(clientContext && Object.keys(clientContext).length > 0 ? { clientContext } : {}),
     }),
   })
   const body = await parseEnvelope(resp)
@@ -337,10 +371,51 @@ export async function resumeSession(baseUrl: string, sessionId: string): Promise
 }
 
 /** 发送一轮用户输入；messageId 为幂等键（worker 重启后重试返回 NO_OP）。 */
-export async function sendPrompt(baseUrl: string, sessionId: string, messageId: string, content: string): Promise<PromptResult> {
+export async function sendPrompt(
+  baseUrl: string,
+  sessionId: string,
+  messageId: string,
+  content: string,
+  clientContext?: PageContextPayload,
+): Promise<PromptResult> {
   const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/prompt`, {
     protocolVersion: '1.0-draft',
     prompt: { messageId, content },
+    ...(clientContext && Object.keys(clientContext).length > 0 ? { clientContext } : {}),
+    ...(hasTrialAuthorization(baseUrl) ? {} : { identity: offlineIdentity() }),
+  })
+  const body = await parseEnvelope(resp)
+  const turn = body.turn as { turnId?: string } | undefined
+  return { status: (body.status as PromptResult['status']) ?? 'ACCEPTED', turnId: turn?.turnId }
+}
+
+/** 轮次中插话（M3 steer）：不杀死会话，将补充指令合并进活跃轮次。 */
+export async function sendSteer(
+  baseUrl: string,
+  sessionId: string,
+  content: string,
+  clientContext?: PageContextPayload,
+): Promise<PromptResult> {
+  const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/steer`, {
+    protocolVersion: '1.0-draft',
+    steer: { content },
+    ...(clientContext && Object.keys(clientContext).length > 0 ? { clientContext } : {}),
+    ...(hasTrialAuthorization(baseUrl) ? {} : { identity: offlineIdentity() }),
+  })
+  const body = await parseEnvelope(resp)
+  const turn = body.turn as { turnId?: string } | undefined
+  return { status: (body.status as PromptResult['status']) ?? 'ACCEPTED', turnId: turn?.turnId }
+}
+
+/** 响应结构化提问卡片（M3 respond）：恢复被挂起的轮次。 */
+export async function sendRespond(
+  baseUrl: string,
+  sessionId: string,
+  respondTo: RespondPayload,
+): Promise<PromptResult> {
+  const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/respond`, {
+    protocolVersion: '1.0-draft',
+    respondTo,
     ...(hasTrialAuthorization(baseUrl) ? {} : { identity: offlineIdentity() }),
   })
   const body = await parseEnvelope(resp)
@@ -375,6 +450,7 @@ function openAuthorizedEventStream(opts: EventStreamOptions): EventStreamHandle 
   let controller: AbortController | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let retries = 0
+  const maxFrameCharacters = 1_048_576
   const connect = async (from: number): Promise<void> => {
     if (closed) return
     controller = new AbortController()
@@ -391,25 +467,34 @@ function openAuthorizedEventStream(opts: EventStreamOptions): EventStreamHandle 
       }
       const reader = response.body?.getReader()
       if (!reader) throw new Error('event stream unavailable')
-      retries = 0
       opts.onStateChange?.('connected')
       const decoder = new TextDecoder()
       let pending = ''
-      while (!closed) {
-        const chunk = await reader.read()
-        if (chunk.done) break
-        pending += decoder.decode(chunk.value, { stream: true }).replace(/\r\n/g, '\n')
-        let boundary: number
-        while ((boundary = pending.indexOf('\n\n')) >= 0) {
-          const frame = pending.slice(0, boundary)
-          pending = pending.slice(boundary + 2)
-          const data = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
-          if (!data) continue
-          try {
-            const event = JSON.parse(data) as WireEvent
-            if (typeof event.sequence === 'number') opts.onEvent(event)
-          } catch { /* Ignore keepalive frames. */ }
+      try {
+        while (!closed) {
+          const chunk = await reader.read()
+          if (chunk.done) break
+          pending += decoder.decode(chunk.value, { stream: true }).replace(/\r\n/g, '\n')
+          let boundary: number
+          while ((boundary = pending.indexOf('\n\n')) >= 0) {
+            if (boundary > maxFrameCharacters) throw new Error('event frame too large')
+            const frame = pending.slice(0, boundary)
+            pending = pending.slice(boundary + 2)
+            const data = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
+            if (!data) continue
+            try {
+              const event = JSON.parse(data) as WireEvent
+              if (typeof event.sequence === 'number') {
+                if (event.sequence > opts.getCursor()) retries = 0
+                opts.onEvent(event)
+              }
+            } catch { /* Ignore keepalive frames. */ }
+          }
+          if (pending.length > maxFrameCharacters) throw new Error('event frame too large')
         }
+      } finally {
+        await reader.cancel().catch(() => {})
+        reader.releaseLock()
       }
     } catch {
       if (closed) return
@@ -438,13 +523,13 @@ export function openEventStream(opts: EventStreamOptions): EventStreamHandle {
     if (closed) return
     es = factory(`${opts.baseUrl}/sessions/${encodeURIComponent(opts.sessionId)}/events?subscribeFrom=${from}`)
     es.onopen = () => {
-      retries = 0
       opts.onStateChange?.('connected')
     }
     es.onmessage = (ev: MessageEvent<string>) => {
       try {
         const parsed = JSON.parse(ev.data) as WireEvent
         if (parsed && typeof parsed.sequence === 'number') {
+          if (parsed.sequence > opts.getCursor()) retries = 0
           opts.onEvent(parsed)
         }
       } catch {

@@ -39,7 +39,12 @@ class HarnessBusinessControllerTest {
             "roadmap.current.get",
             "roadmap.node.get",
             "learning.tasks.list",
-            "assessment.mastery.list");
+            "assessment.mastery.list",
+            "schedule.today.get",
+            "schedule.unfinished.get",
+            "settings.learning.get",
+            "learning.context.get",
+            "assessment.wrong_questions.summary");
 
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;

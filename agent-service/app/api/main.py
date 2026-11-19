@@ -57,6 +57,76 @@ from app.runtime.business_binding import BusinessBindingManager, BusinessBinding
 PROTOCOL_VERSION = "1.0-draft"
 
 
+_ALLOWED_CLIENT_CONTEXT_KEYS = frozenset({
+    "route",
+    "routeKey",
+    "entityType",
+    "entityId",
+    "selectedEntityId",
+})
+_FORBIDDEN_CLIENT_CONTEXT_KEYS = frozenset({
+    "ownerId",
+    "owner",
+    "userId",
+    "subjectId",
+    "requester",
+    "identity",
+    "token",
+    "accessToken",
+    "refreshToken",
+    "authorization",
+    "apiKey",
+    "api_key",
+    "secret",
+    "password",
+    "url",
+    "effect",
+})
+
+
+def _check_no_forbidden_ctx_keys(val: Any) -> str | None:
+    if isinstance(val, list):
+        for item in val:
+            found = _check_no_forbidden_ctx_keys(item)
+            if found:
+                return found
+        return None
+    if not isinstance(val, dict):
+        return None
+    for k, v in val.items():
+        if k in _FORBIDDEN_CLIENT_CONTEXT_KEYS:
+            return k
+        nested = _check_no_forbidden_ctx_keys(v)
+        if nested:
+            return nested
+    return None
+
+
+def _sanitize_client_context(raw: Any) -> dict[str, str] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("clientContext must be a JSON object")
+    forbidden = _check_no_forbidden_ctx_keys(raw)
+    if forbidden:
+        raise ValueError(f"clientContext must not carry identity, credential, or control field '{forbidden}'")
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        if k not in _ALLOWED_CLIENT_CONTEXT_KEYS:
+            raise ValueError(f"clientContext contains undeclared key '{k}'")
+        if v is None:
+            continue
+        if not isinstance(v, str):
+            raise ValueError(f"clientContext.{k} must be a string")
+        trimmed = v.strip()
+        if not trimmed:
+            continue
+        if len(trimmed) > 128:
+            raise ValueError(f"clientContext.{k} exceeds 128 characters")
+        out[k] = trimmed
+    return out or None
+
+
 def _now_iso() -> str:
     import datetime
 
@@ -117,6 +187,7 @@ def create_app(
     manager = SessionManager(state_dir=sd, worker_limit=4, queue_limit=2000, idle_seconds=3600)
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
+    inflight_prompts: dict[str, int] = {}
 
     # M2-Z2: Java 真实只读业务桥客户端与会话业务身份绑定管理（纯内存）
     if business_client is None:
@@ -212,19 +283,22 @@ def create_app(
         """worker 投影事件 → 先落盘（去重/单调）再发布。"""
         etype = str(event.get("type"))
         payload = event.get("payload") or {}
-        manager.append_event(
-            session_id,
-            event_id=str(event.get("eventId")),
-            type_=etype,
-            payload=payload,
-            turn_id=event.get("turnId"),
-            call_id=event.get("callId"),
-            publish=None,
-        )
-        if etype == "TURN_FINISHED":
-            rec = manager.get(session_id)
-            if rec and rec.status in ("RUNNING", "CANCELLING"):
-                with manager._lock:
+        with manager._lock:
+            appended = manager.append_event(
+                session_id,
+                event_id=str(event.get("eventId")),
+                type_=etype,
+                payload=payload,
+                turn_id=event.get("turnId"),
+                call_id=event.get("callId"),
+                publish=None,
+            )
+            if appended is None:
+                return  # A replay cannot change the current turn's state.
+            if etype == "TURN_FINISHED":
+                rec = manager.get(session_id)
+                if (rec and rec.status in ("RUNNING", "CANCELLING")
+                        and rec.active_turn_id in (None, event.get("turnId"))):
                     rec.status = "READY"
                     rec.stopped = False
                     rec.active_turn_id = None
@@ -693,10 +767,34 @@ def create_app(
             "integration": bool(integration or worker_factory),
         }
 
+    @app.get("/agent/v1/sessions")
+    async def list_sessions(request: Request) -> JSONResponse:
+        business_token = request.headers.get("x-studypilot-business-token", "").strip()
+        if business_token:
+            try:
+                ident = business_client.identity(business_token)
+                biz_owner = str(ident.get("ownerId") or "")
+            except BusinessAuthError as exc:
+                return JSONResponse({"error": {"code": "UNAUTHENTICATED", "message": str(exc)}}, status_code=401)
+            except BusinessAccessError as exc:
+                return JSONResponse({"error": {"code": "FORBIDDEN", "message": str(exc)}}, status_code=403)
+            except Exception as exc:
+                return JSONResponse({"error": {"code": "UPSTREAM_FAILED", "message": str(exc)}}, status_code=502)
+            return JSONResponse({"sessions": manager.list_sessions(business_owner=biz_owner)})
+        if official_only:
+            _assert_official_access(request)
+            return JSONResponse({"sessions": manager.list_sessions(owner=access.owner)})
+        owner_q = request.query_params.get("owner") or request.headers.get("x-studypilot-owner")
+        return JSONResponse({"sessions": manager.list_sessions(owner=owner_q)})
+
     @app.post("/agent/v1/sessions")
     async def create_session(request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
+        try:
+            clean_context = _sanitize_client_context(body.get("clientContext"))
+        except ValueError as exc:
+            return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": str(exc)}), status_code=400)
         mode = str(body.get("mode") or "offline-mock")
         if official_only and mode != "deepseek-official":
             raise HTTPException(403, "this official trial service only accepts deepseek-official sessions")
@@ -765,6 +863,8 @@ def create_app(
 
         with manager._lock:
             rec.extra["businessSource"] = business_source
+            if clean_context is not None:
+                rec.extra["clientContext"] = clean_context
             manager._write_state(rec)
 
         if business_token:
@@ -798,18 +898,25 @@ def create_app(
                     error={"code": "UPSTREAM_FAILED", "message": f"Java 业务身份核验失败: {exc}"}
                 ), status_code=502)
 
+        worker = None
         try:
-            worker = _start_worker(rec)
+            worker = await asyncio.to_thread(_start_worker, rec)
             provider = "deepseek-official" if mode == "deepseek-official" else "mock"
             model = "deepseek-flash" if mode == "deepseek-official" else "mock-m1"
-            result = worker.call("create", {
+            result = await asyncio.to_thread(worker.call, "create", {
                 "sessionId": rec.session_id,
                 "configVersion": config_version,
                 "provider": provider,
                 "model": model,
                 "maxTokens": 2048,
+                **({"clientContext": clean_context} if clean_context is not None else {}),
             })
         except (UpstreamFailed, Conflict) as exc:
+            if worker is not None:
+                try:
+                    await asyncio.to_thread(worker.shutdown)
+                except Exception:
+                    await asyncio.to_thread(worker.kill)
             manager.record_worker_lost(rec.session_id, detail=str(exc))
             return _err_response(rid, exc)
         manager.mark_worker_started(rec.session_id, worker.pid or 0, worker.ready_info)
@@ -883,7 +990,7 @@ def create_app(
             mode = rec.extra.get("mode", "offline-mock")
             provider = "deepseek-official" if mode == "deepseek-official" else "mock"
             model = "deepseek-flash" if mode == "deepseek-official" else "mock-m1"
-            result = worker.call("resume", {
+            result = await asyncio.to_thread(worker.call, "resume", {
                 "sessionId": sid,
                 "configVersion": rec.config_version,
                 "provider": provider,
@@ -924,6 +1031,12 @@ def create_app(
         content = str(prompt_payload.get("content") or "")
         if not message_id or not content:
             return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": "prompt.messageId and prompt.content are required"}), status_code=400)
+        try:
+            clean_context = _sanitize_client_context(
+                body.get("clientContext") if "clientContext" in body else prompt_payload.get("clientContext")
+            )
+        except ValueError as exc:
+            return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": str(exc)}), status_code=400)
         rec = manager.get(sid)
         if rec is None:
             return _err_response(rid, NotFound(f"unknown session {sid}"))
@@ -932,23 +1045,148 @@ def create_app(
         if rec.stopped or rec.status in ("CANCELLING", "CLOSED"):
             return _err_response(rid, CancelBlocked(f"session {sid} is stopped; new prompts rejected (call resume to continue)"))
 
-
+        anchor_sequence = manager.snapshot(sid)["lastSequence"]
+        with workers_lock:
+            inflight_prompts[sid] = inflight_prompts.get(sid, 0) + 1
         try:
             worker = _worker_for(sid)
-            result = worker.call("prompt", {"sessionId": sid, "messageId": message_id, "content": content})
+            result = await asyncio.to_thread(worker.call, "prompt", {
+                "sessionId": sid,
+                "messageId": message_id,
+                "content": content,
+                **({"clientContext": clean_context} if clean_context is not None else {}),
+            })
         except WorkerOpError as exc:
+            if exc.op_code == "INVALID_REQUEST":
+                return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": str(exc)}), status_code=400)
             mapped = _worker_op_error(exc)
             if isinstance(mapped, WorkerOpError):
                 return _err_response(rid, exc)
             return _err_response(rid, mapped)
         except (UpstreamFailed, NotFound) as exc:
             return _err_response(rid, exc)
-        manager.mark_running(sid)
+        finally:
+            with workers_lock:
+                remaining = inflight_prompts.get(sid, 1) - 1
+                if remaining:
+                    inflight_prompts[sid] = remaining
+                else:
+                    inflight_prompts.pop(sid, None)
         status = str(result.get("status") or "ACCEPTED")
         turn = result.get("turn")
         if status == "NO_OP":
             return JSONResponse(_envelope(rid, "NO_OP", session={"sessionId": sid}))
+        turn_id = (turn or {}).get("turnId") if isinstance(turn, dict) else None
+        manager.record_user_message(
+            sid,
+            message_id=message_id,
+            content=content,
+            turn_id=turn_id,
+            kind="prompt",
+            client_context=clean_context,
+            after_sequence=anchor_sequence,
+        )
+        manager.mark_running(sid, turn_id=turn_id)
         return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid}, turn=turn))
+
+    @app.post("/agent/v1/sessions/{sid}/steer")
+    async def steer(sid: str, request: Request) -> JSONResponse:
+        body = await request.json()
+        rid = str(body.get("requestId") or _new_rid())
+        _authorize_session(sid, request, body, require_key=True)
+        steer_payload = body.get("steer") if isinstance(body.get("steer"), dict) else body
+        content = str(steer_payload.get("content") or "").strip()
+        if not content:
+            return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": "steer.content is required"}), status_code=400)
+        try:
+            clean_context = _sanitize_client_context(
+                body.get("clientContext") if "clientContext" in body else steer_payload.get("clientContext")
+            )
+        except ValueError as exc:
+            return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": str(exc)}), status_code=400)
+        rec = manager.get(sid)
+        if rec is None:
+            return _err_response(rid, NotFound(f"unknown session {sid}"))
+        if rec.status == "LOST":
+            return _err_response(rid, UpstreamFailed(f"session {sid} worker is not running; call resume to restart it"))
+        if rec.stopped or rec.status in ("CANCELLING", "CLOSED"):
+            return _err_response(rid, CancelBlocked(f"session {sid} is stopped or closed; steer rejected"))
+        anchor_sequence = manager.snapshot(sid)["lastSequence"]
+        try:
+            worker = _worker_for(sid)
+            result = await asyncio.to_thread(worker.call, "steer", {
+                "sessionId": sid,
+                "content": content,
+                **({"clientContext": clean_context} if clean_context is not None else {}),
+            })
+        except WorkerOpError as exc:
+            if exc.op_code == "INVALID_REQUEST":
+                return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": str(exc)}), status_code=400)
+            mapped = _worker_op_error(exc)
+            if isinstance(mapped, WorkerOpError):
+                return _err_response(rid, exc)
+            return _err_response(rid, mapped)
+        except (UpstreamFailed, NotFound) as exc:
+            return _err_response(rid, exc)
+        turn = result.get("turn")
+        turn_id = (turn or {}).get("turnId") if isinstance(turn, dict) else rec.active_turn_id
+        msg_id = str(steer_payload.get("messageId") or f"steer-{secrets.token_hex(6)}")
+        manager.record_user_message(
+            sid,
+            message_id=msg_id,
+            content=content,
+            turn_id=turn_id,
+            kind="steer",
+            client_context=clean_context,
+            after_sequence=anchor_sequence,
+        )
+        return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid}, turn=turn))
+
+    @app.post("/agent/v1/sessions/{sid}/respond")
+    async def respond(sid: str, request: Request) -> JSONResponse:
+        body = await request.json()
+        rid = str(body.get("requestId") or _new_rid())
+        _authorize_session(sid, request, body, require_key=True)
+        resp_payload = body.get("respondTo") if isinstance(body.get("respondTo"), dict) else body
+        rec = manager.get(sid)
+        if rec is None:
+            return _err_response(rid, NotFound(f"unknown session {sid}"))
+        if rec.status == "LOST":
+            return _err_response(rid, UpstreamFailed(f"session {sid} worker is not running; call resume to restart it"))
+        anchor_sequence = manager.snapshot(sid)["lastSequence"]
+        try:
+            worker = _worker_for(sid)
+            params: dict[str, Any] = {"sessionId": sid}
+            for key in ("interactionId", "kind", "questionId", "answer", "actionId", "expectedVersion", "decision", "confirmed"):
+                if key in resp_payload:
+                    params[key] = resp_payload[key]
+            result = await asyncio.to_thread(worker.call, "respond", params)
+        except WorkerOpError as exc:
+            if exc.op_code == "ALREADY_SETTLED":
+                return JSONResponse(_envelope(rid, "REJECTED", error={"code": "ALREADY_SETTLED", "message": str(exc)}), status_code=409)
+            if exc.op_code == "CAPABILITY_DENIED":
+                return JSONResponse(_envelope(rid, "REJECTED", error={"code": "CAPABILITY_DENIED", "message": str(exc)}), status_code=403)
+            if exc.op_code == "INVALID_REQUEST":
+                return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": str(exc)}), status_code=400)
+            if exc.op_code == "NOT_FOUND":
+                return JSONResponse(_envelope(rid, "REJECTED", error={"code": "NOT_FOUND", "message": str(exc)}), status_code=404)
+            return _err_response(rid, exc)
+        except (UpstreamFailed, NotFound) as exc:
+            return _err_response(rid, exc)
+        if resp_payload.get("kind") == "question":
+            answer = resp_payload.get("answer")
+            content = ", ".join(answer) if isinstance(answer, list) else str(answer or "")
+            manager.record_user_message(
+                sid, message_id=f"answer-{resp_payload['interactionId']}", content=content,
+                turn_id=rec.active_turn_id, kind="answer", after_sequence=anchor_sequence,
+            )
+        with manager._lock:
+            current = manager.get(sid)
+            if current:
+                current.extra["pendingInteraction"] = None
+                current.updated_at = _now_iso()
+                manager._write_state(current)
+        return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid}, turn=result.get("turn")))
 
     @app.post("/agent/v1/sessions/{sid}/stop")
     async def stop(sid: str, request: Request) -> JSONResponse:
@@ -961,9 +1199,12 @@ def create_app(
         if rec.status == "CLOSED":
             return JSONResponse(_envelope(rid, "NO_OP", session={"sessionId": sid}))
         # 真实 Stop：必须验证 worker 存活并由控制插件确认 cancel；若 worker 已死，拒绝假成功
+        with workers_lock:
+            prompt_was_inflight = inflight_prompts.get(sid, 0) > 0
         try:
             worker = _worker_for(sid)
-            worker.call("cancel", {"sessionId": sid})
+            before_sequence = manager.snapshot(sid)["lastSequence"]
+            cancelled = await asyncio.to_thread(worker.call, "cancel", {"sessionId": sid})
         except WorkerOpError as exc:
             mapped = _worker_op_error(exc)
             if isinstance(mapped, WorkerOpError):
@@ -973,7 +1214,14 @@ def create_app(
             return _err_response(rid, exc)
         with manager._lock:
             current = manager.get(sid)
-            if current and current.status == "RUNNING":
+            terminal_observed = any(row["type"] == "TURN_FINISHED"
+                                    for row in manager.read_events(sid, before_sequence + 1))
+            if current and (current.status == "RUNNING" or (
+                    current.status == "READY" and prompt_was_inflight
+                    and cancelled.get("status") != "NO_OP"
+                    and not terminal_observed)):
+                # A prompt RPC can still be awaiting its ACK while state is READY.
+                # Fence that late ACK, but let an observed terminal win the race.
                 manager.stop(sid, reason=str(body.get("reason") or "user"))
         snapshot = manager.snapshot(sid)
         return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid, "status": snapshot["status"]}))
@@ -992,7 +1240,7 @@ def create_app(
             worker = workers.pop(sid, None)
         if worker is not None and worker.is_alive():
             try:
-                result = worker.call("close", {"sessionId": sid})
+                result = await asyncio.to_thread(worker.call, "close", {"sessionId": sid})
                 if str(result.get("status")) == "NO_OP":
                     manager.close(sid)
                     business_binding_manager.unbind(sid)
@@ -1047,7 +1295,7 @@ def create_app(
             if auth_header.startswith("Bearer "):
                 sse_token = auth_header[7:].strip()
         try:
-            initial = manager.read_events(sid, subscribe_from=subscribeFrom, wait_for_future=True)
+            initial = manager.read_events(sid, subscribe_from=subscribeFrom, wait_for_future=True, limit=manager.queue_limit)
         except SequenceExpired as exc:
             resp = JSONResponse({"error": {"code": "SEQUENCE_EXPIRED", "message": str(exc)}}, status_code=410)
             resp.headers["X-Studypilot-Snapshot"] = "required"
@@ -1074,7 +1322,7 @@ def create_app(
                     elif authorization_revoked:
                         return
                 try:
-                    tail = manager.read_events(sid, subscribe_from=last_seq + 1)
+                    tail = manager.read_events(sid, subscribe_from=last_seq + 1, limit=manager.queue_limit)
                 except (SequenceExpired, NotFound):
                     tail = []
                 for e in tail:
@@ -1105,7 +1353,9 @@ def create_app(
         with workers_lock:
             alive = list(workers.values())
             workers.clear()
-        for worker in alive:
-            threading.Thread(target=worker.shutdown, daemon=True).start()
+        # Wait for the workers owned by this app instance; daemon threads can be
+        # abandoned when the management process exits before worker shutdown.
+        await asyncio.gather(*(asyncio.to_thread(worker.shutdown) for worker in alive),
+                             return_exceptions=True)
 
     return app

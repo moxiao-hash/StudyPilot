@@ -70,6 +70,59 @@ public class RoadmapScheduleService {
         this.settingsRepository = settingsRepository;
     }
 
+    @Transactional(readOnly = true)
+    public RoadmapScheduleResponse readOnlyWindow(String ownerId, LocalDate from, LocalDate to) {
+        if (from == null || to == null) {
+            throw new IllegalArgumentException("起止日期不能为空");
+        }
+        if (to.isBefore(from)) {
+            throw new IllegalArgumentException("结束日期不能早于开始日期");
+        }
+        if (from.plusDays(30).isBefore(to)) {
+            throw new IllegalArgumentException("日程查询跨度不能超过 31 天");
+        }
+        Settings settings = settings(ownerId);
+        UserRoadmapEntity enrollment = enrollmentRepository
+                .findByOwnerIdAndActiveSlot(ownerId, CURRENT)
+                .orElse(null);
+        if (enrollment == null) {
+            return emptyScheduleResponse(settings, from, to);
+        }
+        RoadmapScheduleStateEntity schedule = scheduleRepository
+                .findByOwnerIdAndUserRoadmapId(ownerId, enrollment.getId())
+                .orElse(null);
+        if (schedule == null) {
+            return emptyScheduleResponse(settings, from, to);
+        }
+        return read(schedule, enrollment, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> readOnlyUnfinished(String ownerId, LocalDate from, LocalDate to) {
+        RoadmapScheduleResponse schedule = readOnlyWindow(ownerId, from, to);
+        return schedule.days().stream()
+                .flatMap(day -> day.items().stream()
+                        .filter(item -> item.status() != RoadmapScheduleItemStatus.COMPLETED)
+                        .map(item -> Map.<String, Object>of(
+                                "date", day.date(),
+                                "nodeId", item.nodeId(),
+                                "title", item.title(),
+                                "status", item.status())))
+                .toList();
+    }
+
+    private RoadmapScheduleResponse emptyScheduleResponse(
+            Settings settings, LocalDate start, LocalDate end
+    ) {
+        List<RoadmapScheduleResponse.Day> days = new ArrayList<>();
+        for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
+            days.add(new RoadmapScheduleResponse.Day(date, 0, List.of()));
+        }
+        return new RoadmapScheduleResponse(
+                "", settings.timeZone(), settings.capacity(),
+                settings.weekendsEnabled(), List.copyOf(days));
+    }
+
     @Transactional
     public RoadmapScheduleResponse getOrCreate(String ownerId, LocalDate from, LocalDate to) {
         UserRoadmapEntity enrollment = currentEnrollment(ownerId);

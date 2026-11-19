@@ -10,7 +10,10 @@ import {
   closeSession as apiClose,
   createSession as apiCreate,
   getKeyStatus as apiGetKeyStatus,
+  listSessions as apiListSessions,
   resumeSession as apiResume,
+  sendRespond as apiRespond,
+  sendSteer as apiSteer,
   submitKey as apiSubmitKey,
   defaultBaseUrl,
   getSessionData,
@@ -23,8 +26,11 @@ import {
   type EventStreamHandle,
   type KeyStatusResult,
   type RuntimeSource,
+  type SessionSummary,
   type WireEvent,
 } from './floatingAgentClient'
+import type { PendingQuestionView } from './AgentQuestionCard.vue'
+import { extractPageContextFromWindow, type PageContextPayload } from './pageContext'
 
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'disconnected'
 
@@ -157,6 +163,22 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const toolCalls = ref<ToolCallView[]>([])
 
   const activeTurn = ref<TurnView | null>(null)
+  const pendingQuestion = ref<PendingQuestionView | null>(null)
+  const questionSubmitting = ref(false)
+  const sessionHistory = ref<SessionSummary[]>([])
+  const showHistory = ref(false)
+  const lastBoundPageContext = ref<string | null>(null)
+  const compactionNotice = ref<string | null>(null)
+  const currentPageContext = ref<PageContextPayload>({})
+
+  function setPageContext(ctx: PageContextPayload): void {
+    currentPageContext.value = ctx
+  }
+
+  function getEffectivePageContext(): PageContextPayload {
+    if (Object.keys(currentPageContext.value).length > 0) return currentPageContext.value
+    return extractPageContextFromWindow()
+  }
 
   function openPanel() {
     open.value = true
@@ -215,9 +237,47 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         }
         break
       }
+      case 'INTERACTION_REQUIRED': {
+        const p = e.payload ?? {}
+        const native = p.question && typeof p.question === 'object' && !Array.isArray(p.question)
+          ? p.question as Record<string, unknown> : null
+        const text = native?.text ?? p.question
+        const questionId = native?.questionId ?? p.questionId
+        const rawOptions = native?.options ?? p.options
+        if (typeof p.interactionId === 'string' && typeof text === 'string' && typeof questionId === 'string') {
+          pendingQuestion.value = {
+            interactionId: p.interactionId,
+            questionId,
+            ...(typeof p.header === 'string' ? { header: p.header } : {}),
+            text,
+            options: Array.isArray(rawOptions) ? rawOptions.filter(
+              (option): option is { label: string; description?: string } => !!option
+                && typeof option.label === 'string'
+                && (option.description === undefined || typeof option.description === 'string'),
+            ) : [],
+            selectionMode: native?.selectionMode === 'multiple' || p.multiSelect === true ? 'multiple' : 'single',
+          }
+        }
+        break
+      }
+      case 'PROGRESS': {
+        const stage = e.payload?.stage
+        if (stage === 'interaction') {
+          pendingQuestion.value = null
+        } else if (stage === 'page-context' || stage === 'compaction') {
+          const details = e.payload?.details as Record<string, unknown> | undefined
+          const summary = e.payload?.summary ?? details?.summary ?? e.payload?.description
+          if (typeof summary === 'string') {
+            if (stage === 'page-context') lastBoundPageContext.value = summary
+            else compactionNotice.value = summary
+          }
+        }
+        break
+      }
       case 'TURN_FINISHED': {
         working.value = false
         stopRequested.value = false
+        pendingQuestion.value = null
         const reason = (e.payload?.endReason as string) ?? 'FAILED'
         endReason.value = reason
         void refreshRuntimeSource(activeBaseUrl)
@@ -262,6 +322,44 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     working.value = false
     endReason.value = null
     stopRequested.value = false
+    pendingQuestion.value = null
+    compactionNotice.value = null
+  }
+
+  function replayHistoryWithUserMessages(
+    snap: Record<string, unknown>,
+    events: WireEvent[],
+  ): void {
+    newTurn()
+    messages.value = []
+    const rawUserMsgs = Array.isArray(snap.userMessages)
+      ? snap.userMessages as Array<{ messageId?: string; content?: string; afterSequence?: number }> : []
+    const seenIds = new Set<string>()
+    const legacy: string[] = []
+    const anchored: Array<{ content: string; after: number }> = []
+    for (const item of rawUserMsgs) {
+      if (!item || typeof item.content !== 'string') continue
+      const key = item.messageId || `legacy:${legacy.length}:${item.content}`
+      if (seenIds.has(key)) continue
+      seenIds.add(key)
+      if (Number.isSafeInteger(item.afterSequence) && item.afterSequence! >= 0) {
+        anchored.push({ content: item.content, after: item.afterSequence! })
+      } else legacy.push(item.content)
+    }
+    anchored.sort((a, b) => a.after - b.after)
+    let userIdx = 0
+    let anchorIdx = 0
+    for (const event of events) {
+      while (anchorIdx < anchored.length && anchored[anchorIdx]!.after < event.sequence) {
+        messages.value.push({ role: 'user', content: anchored[anchorIdx++]!.content })
+      }
+      if (event.type === 'TURN_STARTED' && userIdx < legacy.length) {
+        messages.value.push({ role: 'user', content: legacy[userIdx++]! })
+      }
+      applyEvent(event)
+    }
+    while (userIdx < legacy.length) messages.value.push({ role: 'user', content: legacy[userIdx++]! })
+    while (anchorIdx < anchored.length) messages.value.push({ role: 'user', content: anchored[anchorIdx++]!.content })
   }
 
   // ---------------- 网络状态（R-Z2：真实 API / SSE） ----------------
@@ -424,9 +522,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           }
           const history = await getSessionData(baseUrl, saved, 'events/range?frm=1')
           if (!stillCurrent()) return
-          newTurn()
-          messages.value = []
-          for (const event of (history.events ?? []) as WireEvent[]) applyEvent(event)
+          replayHistoryWithUserMessages(snap, (history.events ?? []) as WireEvent[])
           working.value = snap.status === 'RUNNING' || snap.status === 'CANCELLING'
           sessionId.value = saved
           runtimeSource.value = (snap.runtimeSource as RuntimeSource | undefined) ?? null
@@ -466,8 +562,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       messages.value.push({ role: 'user', content })
       working.value = true
       endReason.value = null
+      const pageCtx = getEffectivePageContext()
+      const ctxArg = Object.keys(pageCtx).length > 0 ? pageCtx : undefined
       try {
-        const out = await apiPrompt(baseUrl, sessionId.value, messageId, content)
+        const out = await apiPrompt(baseUrl, sessionId.value, messageId, content, ctxArg)
         lastError.value = null
         if (out.status === 'NO_OP') {
           messages.value.push({ role: 'assistant', content: '（该消息已处理过：worker 重启后同 messageId 重试被幂等拒绝）' })
@@ -483,7 +581,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
             runtimeSource.value = resumed.runtimeSource ?? null
             lastError.value = null
             ensureStream(baseUrl)
-            const out = await apiPrompt(baseUrl, sessionId.value, messageId, content)
+            const out = await apiPrompt(baseUrl, sessionId.value, messageId, content, ctxArg)
             if (out.status === 'NO_OP') {
               messages.value.push({ role: 'assistant', content: '（该消息已处理过：worker 重启后同 messageId 重试被幂等拒绝）' })
               working.value = false
@@ -717,6 +815,126 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     showSettings.value = !showSettings.value
   }
 
+  /** M3：响应结构化提问卡片并恢复挂起轮次。 */
+  async function respondToQuestion(answer: string | string[], baseUrl = defaultBaseUrl()): Promise<void> {
+    const q = pendingQuestion.value
+    if (!q || !sessionId.value) return
+    if (questionSubmitting.value) return
+    questionSubmitting.value = true
+    try {
+      await apiRespond(baseUrl, sessionId.value, {
+        interactionId: q.interactionId,
+        kind: 'question',
+        questionId: q.questionId,
+        answer,
+      })
+      if (pendingQuestion.value?.interactionId === q.interactionId) pendingQuestion.value = null
+      messages.value.push({ role: 'user', content: Array.isArray(answer) ? answer.join(', ') : answer })
+      lastError.value = null
+    } catch (e) {
+      // Keep a still-pending question retryable; never claim a failed delivery was answered.
+      lastError.value = e instanceof Error ? e.message : String(e)
+    } finally {
+      questionSubmitting.value = false
+    }
+  }
+
+  /** M3：轮次中插话（steer），不中断当前会话。 */
+  async function steerUserMessage(text: string, baseUrl = defaultBaseUrl()): Promise<void> {
+    const content = text.trim()
+    if (!content || !sessionId.value || !working.value) return
+    messages.value.push({ role: 'user', content })
+    const pageCtx = getEffectivePageContext()
+    const ctxArg = Object.keys(pageCtx).length > 0 ? pageCtx : undefined
+    try {
+      await apiSteer(baseUrl, sessionId.value, content, ctxArg)
+      lastError.value = null
+    } catch (e) {
+      lastError.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  /** M3：加载当前 owner 的会话历史列表。 */
+  async function loadHistory(baseUrl = defaultBaseUrl()): Promise<void> {
+    try {
+      sessionHistory.value = await apiListSessions(baseUrl)
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  /** M3：切换会话历史抽屉。 */
+  async function toggleHistory(baseUrl = defaultBaseUrl()): Promise<void> {
+    showHistory.value = !showHistory.value
+    if (showHistory.value) {
+      await loadHistory(baseUrl)
+    }
+  }
+
+  /** M3：切换到历史会话并按序恢复对话（不重复渲染气泡）。 */
+  async function switchSession(targetSessionId: string, baseUrl = defaultBaseUrl()): Promise<void> {
+    if (!targetSessionId) return
+    if (targetSessionId === sessionId.value && !restorePending.value) {
+      showHistory.value = false
+      return
+    }
+    const myGen = ++sessionGen
+    eventStream?.close()
+    eventStream = null
+    connState.value = 'connecting'
+    try {
+      const snap = await getSessionData(baseUrl, targetSessionId, 'snapshot')
+      if (myGen !== sessionGen) return
+      if (snap.status === 'LOST') {
+        await apiResume(baseUrl, targetSessionId)
+      }
+      const history = await getSessionData(baseUrl, targetSessionId, 'events/range?frm=1')
+      if (myGen !== sessionGen) return
+      replayHistoryWithUserMessages(snap, (history.events ?? []) as WireEvent[])
+      working.value = snap.status === 'RUNNING' || snap.status === 'CANCELLING'
+      sessionId.value = targetSessionId
+      configVersion.value = typeof snap.configVersion === 'string' ? snap.configVersion : configVersion.value
+      runtimeSource.value = (snap.runtimeSource as RuntimeSource | undefined) ?? null
+      restorePending.value = false
+      lastError.value = null
+      showHistory.value = false
+      retain(baseUrl)
+      ensureStream(baseUrl)
+    } catch (e) {
+      markDisconnected()
+      lastError.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  /** M3：新建会话但保留旧会话在历史列表中可切换。 */
+  async function startNewSession(baseUrl = defaultBaseUrl()): Promise<void> {
+    const myGen = ++sessionGen
+    eventStream?.close()
+    eventStream = null
+    sessionId.value = null
+    newTurn()
+    messages.value = []
+    streamFatal.value = false
+    showHistory.value = false
+    connState.value = 'connecting'
+    try {
+      const pageCtx = getEffectivePageContext()
+      const ctxArg = Object.keys(pageCtx).length > 0 ? pageCtx : undefined
+      const out = await apiCreate(baseUrl, runtimeMode.value, undefined, ctxArg)
+      if (myGen !== sessionGen) return
+      sessionId.value = out.sessionId
+      configVersion.value = out.configVersion
+      runtimeSource.value = out.runtimeSource ?? null
+      retain(baseUrl)
+      lastError.value = null
+      ensureStream(baseUrl)
+      await loadHistory(baseUrl)
+    } catch (e) {
+      markDisconnected()
+      lastError.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
   /** 组件卸载时释放事件流。 */
   function dispose(): void {
     eventStream?.close()
@@ -765,6 +983,20 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     activeTurn,
     activeTurnId,
     toolCalls,
+    pendingQuestion,
+    sessionHistory,
+    showHistory,
+    lastBoundPageContext,
+    compactionNotice,
+    currentPageContext,
+    setPageContext,
+    respondToQuestion,
+    questionSubmitting,
+    steerUserMessage,
+    loadHistory,
+    toggleHistory,
+    switchSession,
+    startNewSession,
     applyEvent,
     // 网络（R-Z2 & R-Z5 & R-Z8）
     sessionId,

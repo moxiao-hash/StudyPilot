@@ -3,12 +3,18 @@ import { randomUUID } from 'node:crypto'
 const pending = new Map()
 const MAX_BODY_BYTES = 48_000
 const MAX_RESPONSE_BYTES = 2_000_000
-// 内部 4 个点号能力 ID 与官方合法名称（^[a-zA-Z0-9_-]+$）的固定/可逆映射，互不相碰。
+// Nine reviewed read tools plus native questions; fixed reversible wire names, no writes.
 const TOOL_INTERN_TO_EXTERN = Object.freeze({
   'roadmap.current.get': 'roadmap_current_get',
   'roadmap.node.get': 'roadmap_node_get',
   'learning.tasks.list': 'learning_tasks_list',
   'assessment.mastery.list': 'assessment_mastery_list',
+  'schedule.today.get': 'schedule_today_get',
+  'schedule.unfinished.get': 'schedule_unfinished_get',
+  'settings.learning.get': 'settings_learning_get',
+  'learning.context.get': 'learning_context_get',
+  'assessment.wrong_questions.summary': 'assessment_wrong_questions_summary',
+  'ask_user_question': 'ask_user_question',
 })
 const TOOL_EXTERN_TO_INTERN = Object.freeze(Object.fromEntries(Object.entries(TOOL_INTERN_TO_EXTERN).map(([k, v]) => [v, k])))
 const tools = new Set(Object.keys(TOOL_INTERN_TO_EXTERN))
@@ -133,11 +139,14 @@ function keys(value, allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) throw Error('unsupported official request shape')
 }
 
-function validate(input, init, endpoint, sessionId) {
+function validate(input, init, endpoint, sessionId, allowCompaction) {
   if (typeof input !== 'string' || input !== endpoint || init?.method !== 'POST') throw Error('official target blocked')
   const headers = new Headers(init.headers)
-  if (headers.has('x-deepseek-harness-compact')) throw Error('auxiliary compaction blocked')
   const sid = headers.get('x-deepseek-harness-session-id')
+  if (headers.has('x-deepseek-harness-compact') && (allowCompaction !== true
+    || headers.get('x-deepseek-harness-compact') !== '1' || sid !== sessionId)) {
+    throw Error('auxiliary compaction blocked')
+  }
   if (sid && sid !== sessionId) throw Error('official session mismatch')
   if (typeof init.body !== 'string' || Buffer.byteLength(init.body, 'utf8') > MAX_BODY_BYTES) throw Error('official full request exceeds byte bound')
   const body = JSON.parse(init.body)
@@ -165,7 +174,7 @@ function validate(input, init, endpoint, sessionId) {
     if (message.tool_call_id !== undefined && typeof message.tool_call_id !== 'string') throw Error('invalid tool result')
   }
   if (body.tools !== undefined) {
-    if (!Array.isArray(body.tools) || body.tools.length > 4) throw Error('official tool count bound')
+    if (!Array.isArray(body.tools) || body.tools.length > tools.size) throw Error('official tool count bound')
     for (const tool of body.tools) {
       keys(tool, ['type', 'function'])
       keys(tool.function, ['name', 'description', 'parameters'])
@@ -176,9 +185,9 @@ function validate(input, init, endpoint, sessionId) {
   if (body.stop !== undefined && !(typeof body.stop === 'string' || Array.isArray(body.stop) && body.stop.length <= 16 && body.stop.every(s => typeof s === 'string'))) throw Error('invalid stop')
 }
 
-export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl, timeoutMs = 30_000 }) {
+export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl, timeoutMs = 30_000, allowCompaction = false }) {
   return async (input, init) => {
-    validate(input, init, endpoint, sessionId)
+    validate(input, init, endpoint, sessionId, allowCompaction)
     if (!apiKey) throw Error('official key missing')
     init.signal?.throwIfAborted()
     const { reservationId } = await rpc('reserve', {})
@@ -313,5 +322,5 @@ if (process.env.STUDYPILOT_OFFICIAL_TRANSPORT === '1') {
   const target = process.env.STUDYPILOT_OFFICIAL_TEST_TARGET || 'https://api.deepseek.com/chat/completions'
   const url = new URL(target)
   if (target !== 'https://api.deepseek.com/chat/completions' && !(url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname) && url.pathname === '/chat/completions' && !url.search && !url.username && !url.password)) throw Error('invalid offline wire target')
-  globalThis.fetch = createGuardedFetch({ endpoint: target, sessionId: process.env.STUDYPILOT_OFFICIAL_SESSION, apiKey: process.env.STUDYPILOT_DEEPSEEK_KEY, rpc: budgetRpc, fetchImpl: globalThis.fetch.bind(globalThis) })
+  globalThis.fetch = createGuardedFetch({ endpoint: target, sessionId: process.env.STUDYPILOT_OFFICIAL_SESSION, apiKey: process.env.STUDYPILOT_DEEPSEEK_KEY, rpc: budgetRpc, fetchImpl: globalThis.fetch.bind(globalThis), allowCompaction: true })
 }

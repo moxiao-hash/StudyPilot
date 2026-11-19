@@ -164,6 +164,11 @@ def test_business_client_tools_whitelist_is_exact_four_read_tools():
         "roadmap.node.get",
         "learning.tasks.list",
         "assessment.mastery.list",
+        "schedule.today.get",
+        "schedule.unfinished.get",
+        "settings.learning.get",
+        "learning.context.get",
+        "assessment.wrong_questions.summary",
     }
     assert set(ALLOWED_BUSINESS_TOOLS) == expected
 

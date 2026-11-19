@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from .errors import CancelBlocked, Conflict, NotFound, QueueFull, SequenceExpired, UpstreamFailed
+from .errors import CancelBlocked, Conflict, NotFound, SequenceExpired, UpstreamFailed
 
 STATE_VERSION = 1
 
@@ -60,7 +60,9 @@ class SessionManager:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.worker_limit = worker_limit
-        self.queue_limit = queue_limit
+        if queue_limit < 1:
+            raise ValueError("queue_limit must be positive")
+        self.queue_limit = queue_limit  # per-client delivery batch; durable history has no queue cap
         self.idle_seconds = idle_seconds
         self._lock = threading.RLock()
         self._workers_in_use = 0  # �(public worker counter; per-session workers)
@@ -104,39 +106,40 @@ class SessionManager:
 
     def _reclaim_oldest_ready(self, grace_seconds: float = 10.0, now: float | None = None) -> str | None:
         """当达到 worker 实例上限时，有界回收最老的一个 READY 会话（关闭释放槽位）。"""
-        t = now if now is not None else time.time()
-        import datetime
-        candidates = []
-        if not self.state_dir.is_dir():
-            return None
-        for child in self.state_dir.iterdir():
-            st_path = child / "state.json"
-            if not st_path.exists():
-                continue
-            try:
-                raw = json.loads(st_path.read_text())
-            except Exception:
-                continue
-            if raw.get("status") == "READY":
-                updated_str = raw.get("updatedAt", raw.get("createdAt"))
+        with self._lock:
+            t = now if now is not None else time.time()
+            import datetime
+            candidates = []
+            if not self.state_dir.is_dir():
+                return None
+            for child in self.state_dir.iterdir():
+                st_path = child / "state.json"
+                if not st_path.exists():
+                    continue
                 try:
-                    updated = datetime.datetime.fromisoformat(updated_str.replace("Z", "+00:00")).timestamp()
+                    raw = json.loads(st_path.read_text())
                 except Exception:
                     continue
-                if t - updated >= grace_seconds:
-                    candidates.append((updated, raw["sessionId"], st_path, raw))
-        if not candidates:
-            return None
-        candidates.sort(key=lambda x: x[0])
-        _, sid, st_path, raw = candidates[0]
-        with self._lock:
-            raw["status"] = "CLOSED"
-            raw["updatedAt"] = _now_iso()
-            raw["extra"] = {**(raw.get("extra") or {}), "evicted": "worker limit reclaim"}
-            tmp = st_path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-            os.replace(tmp, st_path)
-        return sid
+                if raw.get("status") == "READY":
+                    updated_str = raw.get("updatedAt", raw.get("createdAt"))
+                    try:
+                        updated = datetime.datetime.fromisoformat(updated_str.replace("Z", "+00:00")).timestamp()
+                    except Exception:
+                        continue
+                    if t - updated >= grace_seconds:
+                        candidates.append((updated, raw["sessionId"], st_path, raw))
+            if not candidates:
+                return None
+            candidates.sort(key=lambda x: x[0])
+            _, sid, st_path, raw = candidates[0]
+            with self._lock:
+                raw["status"] = "CLOSED"
+                raw["updatedAt"] = _now_iso()
+                raw["extra"] = {**(raw.get("extra") or {}), "evicted": "worker limit reclaim"}
+                tmp = st_path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
+                os.replace(tmp, st_path)
+            return sid
 
     def _count_active_workers(self) -> int:
         n = 0
@@ -166,9 +169,8 @@ class SessionManager:
             "updatedAt": rec.updated_at,
             "extra": rec.extra,
         }
-        tmp = self._state_path(rec.session_id).with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1))
-        os.replace(tmp, self._state_path(rec.session_id))
+        self._atomic_write(self._state_path(rec.session_id),
+                           json.dumps(payload, ensure_ascii=False, indent=1))
 
     # --------------------------------------------------------------------- get
     def get(self, sid: str) -> SessionRecord | None:
@@ -206,10 +208,10 @@ class SessionManager:
         若会话本来处于活跃态（READY/RUNNING），复用原有槽位与 worker_pid；
         仅当会话此前不处于活跃态（LOST/需要重新准入）时才申请额外槽位与有界准入。
         """
-        rec = self._require(sid)
-        if rec.owner != owner:
-            raise NotFound(f"unknown session {sid}")
         with self._lock:
+            rec = self._require(sid)
+            if rec.owner != owner:
+                raise NotFound(f"unknown session {sid}")
             if rec.status == "CLOSED":
                 raise Conflict(f"session {sid} ended with a durable SESSION_CLOSED; resume is forbidden after the terminal state")
             is_already_active = rec.status in ("READY", "RUNNING", "CANCELLING")
@@ -228,8 +230,8 @@ class SessionManager:
 
     # ------------------------------------------------------------------ prompt
     def prompt(self, sid: str, message_id: str, content: str) -> None:
-        rec = self._require(sid)
         with self._lock:
+            rec = self._require(sid)
             if rec.status == "LOST":
                 raise UpstreamFailed(f"session {sid} worker is not running; call resume to restart it")
             if rec.status in ("CANCELLING", "CLOSED"):
@@ -242,8 +244,8 @@ class SessionManager:
 
     # ---------------------------------------------------------------- stop
     def stop(self, sid: str, reason: str = "user") -> None:
-        rec = self._require(sid)
         with self._lock:
+            rec = self._require(sid)
             rec.stopped = True
             if rec.status == "RUNNING":
                 rec.status = "CANCELLING"  # 在飞结果如实保留：不伪称回滚，不伪称已完成
@@ -252,8 +254,16 @@ class SessionManager:
             self._write_state(rec)
 
     def mark_running(self, sid: str, turn_id: str | None = None) -> None:
-        rec = self._require(sid)
         with self._lock:
+            rec = self._require(sid)
+            # The worker can emit completion or receive Stop before its prompt RPC ACK.
+            # Neither a terminal event nor a newer Stop may be undone by that late ACK.
+            if rec.stopped or rec.status in ("CANCELLING", "CLOSED", "LOST"):
+                return
+            if turn_id and any(row["type"] == "TURN_FINISHED"
+                               and row.get("turnId") == turn_id
+                               for row in self._event_rows(sid)):
+                return
             rec.status = "RUNNING"
             if turn_id:
                 rec.active_turn_id = turn_id
@@ -266,8 +276,8 @@ class SessionManager:
 
         标记后返回；下一次 prompt 会因 LOST 状态失败关闭（UPSTREAM_FAILED/INTERRUPTED），
         不会伪成功。"""
-        rec = self._require(sid)
         with self._lock:
+            rec = self._require(sid)
             rec.status = "LOST"
             rec.extra["lostDetail"] = detail
             rec.updated_at = _now_iso()
@@ -285,20 +295,14 @@ class SessionManager:
         publish: Callable[[dict], None] | None = None,
     ) -> dict | None:
         """事件投影：先 atomic 落盘（同 eventId 去重）再发布。returns 事件或 None（重复）"""
-        rec = self._require(sid)
         with self._lock:
-            self._check_queue(rec)
+            rec = self._require(sid)
             events_file = self._sess_dir(sid) / "events.jsonl"
-            existing_ids = set()
-            if events_file.exists():
-                for line in events_file.read_text().splitlines():
-                    if line.strip():
-                        e = json.loads(line)
-                        existing_ids.add(e["eventId"])
-            if event_id in existing_ids:
+            committed = list(self._event_rows(sid))
+            if any(e["eventId"] == event_id for e in committed):
                 return None
-
-            prev_seq = rec.last_sequence
+            # The durable log may be one write ahead of state.json after a crash.
+            prev_seq = committed[-1]["sequence"] if committed else 0
             event = {
                 "protocolVersion": "1.0-draft",
                 "kind": "event",
@@ -312,69 +316,166 @@ class SessionManager:
             }
             if payload:
                 event["payload"] = payload
-            # 先落盘再发布：一次性写入全量历史（append + fsync），保证崩溃不丢事件
-            prior = events_file.read_text() if events_file.exists() else ""
-            tmp = events_file.with_suffix(".jsonl.tmp")
-            tmp.write_text(prior + json.dumps(event, ensure_ascii=False) + "\n")
-            os.replace(tmp, events_file)
+            # Replace and fsync before publishing; discard only an uncommitted torn tail.
+            history = "".join(json.dumps(row, ensure_ascii=False) + "\n"
+                              for row in [*committed, event])
+            self._atomic_write(events_file, history)
             rec.last_sequence = prev_seq + 1
+            if type_ == "INTERACTION_REQUIRED":
+                rec.extra["pendingInteraction"] = payload
+            elif type_ == "TURN_FINISHED" or (type_ == "PROGRESS" and (payload or {}).get("stage") == "interaction"):
+                rec.extra["pendingInteraction"] = None
             rec.updated_at = _now_iso()
             self._write_state(rec)
         if publish:
             publish(event)
         return event
 
-    def _check_queue(self, rec: SessionRecord) -> None:
-        events_file = self._sess_dir(rec.session_id) / "events.jsonl"
-        if events_file.exists():
-            count = sum(1 for line in events_file.read_text().splitlines() if line.strip())
-        else:
-            count = 0
-        if count + 1 > self.queue_limit:
-            from .errors import QueueFull
+    @staticmethod
+    def _atomic_write(path: Path, content: str) -> None:
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        with tmp.open("w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
-            raise QueueFull(f"session {rec.session_id} event queue full")
+    def _event_rows(self, sid: str):
+        """Yield committed projection rows; only a non-terminated invalid tail is recoverable.
+
+        Never skip a malformed committed row or replay a model/tool action here.
+        Native Harness remains responsible for recovering its own execution history.
+        """
+        path = self._sess_dir(sid) / "events.jsonl"
+        if not path.exists():
+            return
+        previous = 0
+        with path.open("rb") as stream:
+            for raw in stream:
+                if not raw.strip():
+                    continue
+                try:
+                    row = json.loads(raw)
+                except (ValueError, UnicodeDecodeError) as exc:
+                    if not raw.endswith(b"\n"):
+                        break
+                    raise UpstreamFailed("corrupt committed event log") from exc
+                if (not isinstance(row, dict) or row.get("sessionId") != sid
+                        or not isinstance(row.get("eventId"), str)
+                        or type(row.get("sequence")) is not int
+                        or row["sequence"] != previous + 1):
+                    raise UpstreamFailed("invalid committed event identity or sequence")
+                previous = row["sequence"]
+                yield row
 
     # ------------------------------------------------------------ subscribe
-    def read_events(self, sid: str, subscribe_from: int, wait_for_future: bool = False) -> list[dict]:
-        """从游标订阅；游标超出保留窗口给 SEQUENCE_EXPIRED 并触发快照恢复指引。
-
-        wait_for_future=True 用于 SSE 长连接：游标恰好等于 last_sequence+1 表示
-        “等待未来事件”，是合法订阅，返回空初始列表而不是过期。
-        """
-        rec = self._require(sid)
-        events_file = self._sess_dir(sid) / "events.jsonl"
+    def read_events(self, sid: str, subscribe_from: int, wait_for_future: bool = False,
+                    limit: int | None = None) -> list[dict]:
+        """Replay durable history, optionally in bounded delivery batches per client."""
         if subscribe_from < 0:
             raise SequenceExpired(f"invalid subscribeFrom {subscribe_from}")
-        if subscribe_from == 0:
-            if not events_file.exists():
-                return []
-            return [json.loads(l) for l in events_file.read_text().splitlines() if l.strip()]
-        if subscribe_from > rec.last_sequence + 1:
-            raise SequenceExpired(
-                f"cursor {subscribe_from} beyond retained queue last={rec.last_sequence}"
-            )
-        if wait_for_future and subscribe_from == rec.last_sequence + 1:
-            return []
-        if not events_file.exists():
-            if rec.last_sequence == 0 or subscribe_from <= rec.last_sequence:
-                return []
-            raise SequenceExpired(
-                f"cursor {subscribe_from} beyond retained queue last={rec.last_sequence}"
-            )
-        events = [json.loads(l) for l in events_file.read_text().splitlines() if l.strip()]
-        kept = [e for e in events if e["sequence"] >= subscribe_from]
-        # 过期窗口：请求起点落在保留窗口前
-        if kept and kept[0]["sequence"] > subscribe_from:
-            raise SequenceExpired(
-                f"cursor {subscribe_from} expired; earliest retained={kept[0]['sequence']}"
-            )
-        return kept
+        if limit is not None and limit < 1:
+            raise ValueError("event batch limit must be positive")
+        with self._lock:
+            self._require(sid)
+            kept = []
+            last = 0
+            for row in self._event_rows(sid):
+                last = row["sequence"]
+                if last >= max(subscribe_from, 1) and (limit is None or len(kept) < limit):
+                    kept.append(row)
+            if subscribe_from > last + 1:
+                raise SequenceExpired(f"cursor {subscribe_from} beyond durable log last={last}")
+            return kept
 
     # ------------------------------------------------------------------ snapshot
+    def record_user_message(
+        self,
+        sid: str,
+        *,
+        message_id: str,
+        content: str,
+        turn_id: str | None = None,
+        kind: str = "prompt",
+        client_context: dict | None = None,
+        after_sequence: int | None = None,
+    ) -> None:
+        with self._lock:
+            rec = self._require(sid)
+            if client_context is not None:
+                rec.extra["clientContext"] = client_context
+            if not rec.extra.get("title") and content.strip():
+                rec.extra["title"] = content.strip()[:40]
+            msgs: list[dict] = list(rec.extra.get("userMessages") or [])
+            if not any(m.get("messageId") == message_id for m in msgs):
+                msgs.append({
+                    "messageId": message_id,
+                    "content": content,
+                    "turnId": turn_id,
+                    "kind": kind,
+                    "afterSequence": rec.last_sequence if after_sequence is None else after_sequence,
+                    "clientContext": client_context if client_context is not None else rec.extra.get("clientContext"),
+                    "at": _now_iso(),
+                })
+                rec.extra["userMessages"] = msgs
+            rec.updated_at = _now_iso()
+            self._write_state(rec)
+
+    def list_sessions(
+        self,
+        *,
+        owner: str | None = None,
+        business_owner: str | None = None,
+    ) -> list[dict]:
+        items: list[dict] = []
+        if not self.state_dir.is_dir():
+            return items
+        with _shared_lock(self._lock):
+            for child in self.state_dir.iterdir():
+                st_path = child / "state.json"
+                if not st_path.exists():
+                    continue
+                try:
+                    raw = json.loads(st_path.read_text())
+                except Exception:
+                    continue
+                extra = raw.get("extra") or {}
+                rec_biz_owner = extra.get("businessOwner")
+                if business_owner is not None:
+                    if rec_biz_owner != business_owner:
+                        continue
+                else:
+                    if rec_biz_owner is not None:
+                        continue
+                    if owner is not None and raw.get("owner") != owner:
+                        continue
+                items.append({
+                    "sessionId": raw["sessionId"],
+                    "status": raw["status"],
+                    "configVersion": raw["configVersion"],
+                    "createdAt": raw["createdAt"],
+                    "updatedAt": raw["updatedAt"],
+                    "lastSequence": raw.get("lastSequence", 0),
+                    "activeTurnId": raw.get("activeTurnId"),
+                    "stopped": raw.get("stopped", False),
+                    "title": extra.get("title") or "新对话",
+                    "clientContext": extra.get("clientContext"),
+                    "pendingInteraction": extra.get("pendingInteraction"),
+                    "businessSource": extra.get("businessSource", "synthetic-fixture"),
+                })
+        items.sort(key=lambda x: str(x.get("updatedAt") or ""), reverse=True)
+        return items
+
     def snapshot(self, sid: str) -> dict:
         """客户端 REST 快照重建（过期 XOR 恢复场景 + 冷启动）。"""
-        rec = self._require(sid)
+        with self._lock:
+            rec = self._require(sid)
+            rec.last_sequence = max((row["sequence"] for row in self._event_rows(sid)), default=0)
         return {
             "sessionId": sid,
             "status": rec.status,
@@ -383,13 +484,17 @@ class SessionManager:
             "activeTurnId": rec.active_turn_id,
             "stopped": rec.stopped,
             "workerPid": rec.worker_pid,
+            "title": rec.extra.get("title") or "新对话",
+            "clientContext": rec.extra.get("clientContext"),
+            "pendingInteraction": rec.extra.get("pendingInteraction"),
+            "userMessages": list(rec.extra.get("userMessages") or []),
         }
 
     # ------------------------------------------------------------------ worker
     def mark_worker_started(self, sid: str, pid: int, worker_meta: dict | None = None) -> None:
         """真实 worker 进程已启动并被控制插件确认（R-Z1：可观察）。"""
-        rec = self._require(sid)
         with self._lock:
+            rec = self._require(sid)
             rec.worker_pid = pid
             if worker_meta:
                 rec.extra["worker"] = worker_meta
@@ -398,8 +503,8 @@ class SessionManager:
 
     def sync_worker_state(self, sid: str, worker_alive: bool) -> SessionRecord:
         """把 worker 存活事实同步进状态：进程死亡 → LOST（不伪称仍在运行）。"""
-        rec = self._require(sid)
         with self._lock:
+            rec = self._require(sid)
             if not worker_alive and rec.worker_pid is not None and rec.status in ("READY", "RUNNING", "CANCELLING"):
                 rec.status = "LOST"
                 rec.extra["lostDetail"] = "worker process exited unexpectedly"
@@ -409,8 +514,8 @@ class SessionManager:
 
     # ------------------------------------------------------------------ close
     def close(self, sid: str) -> None:
-        rec = self._require(sid)
         with self._lock:
+            rec = self._require(sid)
             rec.status = "CLOSED"
             rec.updated_at = _now_iso()
             self._write_state(rec)
@@ -421,41 +526,43 @@ class SessionManager:
         RUNNING/CANCELLING 但 worker 进程已死的 session 标记 LOST。"""
         import datetime
 
-        t = now if now is not None else time.time()
-        closed: list[str] = []
-        if not self.state_dir.is_dir():
-            return closed
-        for child in self.state_dir.iterdir():
-            st_path = child / "state.json"
-            if not st_path.exists():
-                continue
-            raw = json.loads(st_path.read_text())
-            status = raw.get("status")
-            if status in ("CLOSED", "LOST"):
-                continue
-            pid = raw.get("workerPid")
-            if status in ("RUNNING", "CANCELLING") and isinstance(pid, int) and pid > 0:
-                try:
-                    os.kill(pid, 0)
-                except OSError:
-                    raw["status"] = "LOST"
-                    raw["extra"] = {**(raw.get("extra") or {}), "lostDetail": "sweep: worker pid not alive"}
-                    raw["updatedAt"] = _now_iso()
-                    tmp = st_path.with_suffix(".json.tmp")
-                    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-                    os.replace(tmp, st_path)
-                    closed.append(raw["sessionId"])
+        with self._lock:
+            t = now if now is not None else time.time()
+            closed: list[str] = []
+            if not self.state_dir.is_dir():
+                return closed
+            for child in self.state_dir.iterdir():
+                st_path = child / "state.json"
+                if not st_path.exists():
                     continue
-            if status == "READY":
-                born = datetime.datetime.fromisoformat(raw["createdAt"].replace("Z", "+00:00")).timestamp()
-                if t - born > self.idle_seconds:
-                    raw["status"] = "CLOSED"
-                    raw["updatedAt"] = _now_iso()
-                    tmp = st_path.with_suffix(".json.tmp")
-                    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-                    os.replace(tmp, st_path)
-                    closed.append(raw["sessionId"])
-        return closed
+                raw = json.loads(st_path.read_text())
+                status = raw.get("status")
+                if status in ("CLOSED", "LOST"):
+                    continue
+                pid = raw.get("workerPid")
+                if status in ("RUNNING", "CANCELLING") and isinstance(pid, int) and pid > 0:
+                    try:
+                        os.kill(pid, 0)
+                    except OSError:
+                        raw["status"] = "LOST"
+                        raw["extra"] = {**(raw.get("extra") or {}), "lostDetail": "sweep: worker pid not alive"}
+                        raw["updatedAt"] = _now_iso()
+                        tmp = st_path.with_suffix(".json.tmp")
+                        tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
+                        os.replace(tmp, st_path)
+                        closed.append(raw["sessionId"])
+                        continue
+                if status == "READY":
+                    born = datetime.datetime.fromisoformat(raw.get("updatedAt", raw["createdAt"]).replace("Z", "+00:00")).timestamp()
+                    if t - born > self.idle_seconds:
+                        raw["status"] = "CLOSED"
+                        raw["updatedAt"] = _now_iso()
+                        tmp = st_path.with_suffix(".json.tmp")
+                        tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
+                        os.replace(tmp, st_path)
+                        closed.append(raw["sessionId"])
+            return closed
+
 
 
 class _shared_lock:

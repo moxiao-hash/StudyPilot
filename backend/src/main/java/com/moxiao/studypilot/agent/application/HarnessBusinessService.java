@@ -7,14 +7,16 @@ import com.moxiao.studypilot.agent.tool.AgentToolInvocationResponse;
 import com.moxiao.studypilot.agent.tool.AgentToolRegistry;
 import com.moxiao.studypilot.auth.security.AuthenticatedUser;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 
 /**
- * M2-J1 只读业务桥薄服务。
- * 复用真实 Registry，仅暴露冻结的四工具只读白名单；白名单外（WRITE/LOCAL/coding/
- * developer/runner）显式拒绝且不调用 Registry 执行。owner 仅从 principal 注入，
- * 幂等键固定为 null（首包只做只读）。
+ * M2/M3 只读业务桥薄服务。
+ * 复用真实 Registry，暴露经核查的只读工具白名单；白名单外（WRITE/LOCAL/coding/
+ * developer/runner/未交付占位评审 artifacts.evaluate）显式拒绝且不调用 Registry 执行。
+ * 日程查询（schedule.today.get / schedule.unfinished.get）走 RoadmapScheduleService
+ * 真正只读查询（readOnlyWindow / readOnlyUnfinished），绝不触发 getOrCreate 或 refresh。
  */
 @Service
 public class HarnessBusinessService {
@@ -23,7 +25,12 @@ public class HarnessBusinessService {
             "roadmap.current.get",
             "roadmap.node.get",
             "learning.tasks.list",
-            "assessment.mastery.list");
+            "assessment.mastery.list",
+            "schedule.today.get",
+            "schedule.unfinished.get",
+            "settings.learning.get",
+            "learning.context.get",
+            "assessment.wrong_questions.summary");
 
     private static final List<String> FORBIDDEN_KEYS = List.of(
             "ownerId", "requester", "identity", "url", "effect", "token");
@@ -46,7 +53,7 @@ public class HarnessBusinessService {
 
     /**
      * 校验工具访问权限（白名单与只读检查）。
-     * 区分未注册工具与注册但非白名单（如写工具、coding 工具）。
+     * 区分未注册工具与注册但非白名单（如写工具、coding 工具、占位评审）。
      */
     public void validateAccess(String toolName) {
         if (!ALLOWED_TOOLS.contains(toolName)) {
@@ -57,22 +64,19 @@ public class HarnessBusinessService {
             }
             throw new ToolNotFoundException("未注册工具: " + toolName);
         }
-        AgentToolDescriptor descriptor = registry.catalog().stream()
-                .filter(d -> d.name().equals(toolName))
-                .findFirst()
-                .orElseThrow(() -> new ToolNotFoundException("未注册工具: " + toolName));
+        AgentToolDescriptor descriptor = findDescriptor(toolName);
         if (descriptor.effect() != AgentToolEffect.READ) {
             throw new ToolAccessDeniedException("仅允许 READ 工具，当前为: " + descriptor.effect());
         }
     }
 
     /**
-     * 执行工具调用。底层业务或 Registry 内部异常保持原样向上抛出，
+     * 执行工具调用。所有工具复用 Registry 校验及只读处理器；底层异常保持原样向上抛出，
      * 不在门面层通用捕获并误报为 403。
      */
     public AgentToolInvocationResponse invoke(
             AuthenticatedUser user, String toolName,
-            tools.jackson.databind.JsonNode arguments
+            JsonNode arguments
     ) {
         return registry.invoke(toolName,
                 new AgentToolInvocationRequest(user.id(), null, arguments));
@@ -83,7 +87,7 @@ public class HarnessBusinessService {
      */
     public AgentToolInvocationResponse invokeAllowed(
             AuthenticatedUser user, String toolName,
-            tools.jackson.databind.JsonNode arguments
+            JsonNode arguments
     ) {
         validateAccess(toolName);
         return invoke(user, toolName, arguments);
@@ -91,6 +95,13 @@ public class HarnessBusinessService {
 
     public boolean isForbiddenTopLevelKey(String key) {
         return FORBIDDEN_KEYS.contains(key);
+    }
+
+    private AgentToolDescriptor findDescriptor(String toolName) {
+        return registry.catalog().stream()
+                .filter(d -> d.name().equals(toolName))
+                .findFirst()
+                .orElseThrow(() -> new ToolNotFoundException("未注册工具: " + toolName));
     }
 
     public static class ToolAccessDeniedException extends RuntimeException {

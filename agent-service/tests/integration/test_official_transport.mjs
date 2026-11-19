@@ -86,3 +86,26 @@ test('raw wire usage is associated with its reservation after DONE, missing/erro
     assert.equal(x.rpcCalls.some(c => c.action === 'complete'), false)
   }
 })
+
+test('M3 advertises only the nine reviewed reads and native question tool with reversible wire names', async () => {
+  const mapping = {
+    'roadmap.current.get': 'roadmap_current_get', 'roadmap.node.get': 'roadmap_node_get',
+    'learning.tasks.list': 'learning_tasks_list', 'assessment.mastery.list': 'assessment_mastery_list',
+    'schedule.today.get': 'schedule_today_get', 'schedule.unfinished.get': 'schedule_unfinished_get',
+    'settings.learning.get': 'settings_learning_get', 'learning.context.get': 'learning_context_get',
+    'assessment.wrong_questions.summary': 'assessment_wrong_questions_summary', 'ask_user_question': 'ask_user_question',
+  }
+  for (const [internal, external] of Object.entries(mapping)) {
+    const s = setup(() => new Response(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call-m3', type: 'function', function: { name: external, arguments: '{}' } }] }, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } }))
+    const declarations = Object.keys(mapping).map(name => ({ type: 'function', function: { name, description: 'read or question', parameters: { type: 'object' } } }))
+    const output = await (await s.fetch(endpoint, { ...options(), body: JSON.stringify({ ...JSON.parse(body()), tools: declarations }) })).text()
+    assert.equal(s.calls.length, 1)
+    assert.deepEqual(JSON.parse(s.calls[0][1].body).tools.map(t => t.function.name), Object.values(mapping))
+    assert.ok(output.includes(`"name":"${internal}"`))
+  }
+  for (const forbidden of ['schedule.refresh', 'artifacts.evaluate', 'shell', 'subagent']) {
+    const s = setup()
+    await assert.rejects(s.fetch(endpoint, { ...options(), body: JSON.stringify({ ...JSON.parse(body()), tools: [{ type: 'function', function: { name: forbidden, parameters: {} } }] }) }))
+    assert.equal(s.rpcCalls.length, 0)
+  }
+})

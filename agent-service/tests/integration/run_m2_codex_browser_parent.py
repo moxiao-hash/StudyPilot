@@ -33,7 +33,7 @@ CHILD_DRIVER = Path(__file__).resolve().parent / "run_m2_codex_browser_child.py"
 EXPECTED_COMMITS = {
     "frontend": (FRONTEND_WORKTREE, "d32fca5752a2e94e4ff6bf942e35617a557fd51d"),
     "java": (JAVA_WORKTREE, "107fbf94b2b035a9c1fca966a0559fb3505a638c"),
-    "plugin": (PLUGIN_WORKTREE, "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"),
+    "plugin": (PLUGIN_WORKTREE, "edc94ffa3f1d6a4b3357d25f764320a956dfe11f"),
     "harness": (HARNESS_ROOT, "ddefc45fbc7f8e46dd73185e68295696d1297887"),
 }
 
@@ -81,6 +81,7 @@ def run_parent_orchestration(
     *,
     evidence_copy_dir: Path | None = None,
     timeout_seconds: float = 160.0,
+    extra_maven_args: tuple[str, ...] = (),
 ) -> dict:
     DEFAULT_RUNS_ROOT.mkdir(parents=True, exist_ok=True)
     run_dir = DEFAULT_RUNS_ROOT / f"run-{uuid.uuid4().hex}"
@@ -109,6 +110,7 @@ def run_parent_orchestration(
         f"-Dstudypilot.cors.allowed-origins={web_origin}",
         f"-Dstudypilot.harness.pythonDriver={CHILD_DRIVER}",
         f"-Dstudypilot.harness.pythonExecutable={PYTHON_EXECUTABLE}",
+        *extra_maven_args,
         "test",
     ]
 

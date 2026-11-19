@@ -16,6 +16,11 @@ ALLOWED_BUSINESS_TOOLS = (
     "roadmap.node.get",
     "learning.tasks.list",
     "assessment.mastery.list",
+    "schedule.today.get",
+    "schedule.unfinished.get",
+    "settings.learning.get",
+    "learning.context.get",
+    "assessment.wrong_questions.summary",
 )
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # 2MB
 DEFAULT_TIMEOUT_SECONDS = 15.0

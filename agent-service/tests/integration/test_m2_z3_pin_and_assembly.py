@@ -14,8 +14,8 @@ import pytest
 
 from app.integration import worker
 
-REVIEWED_PLUGIN_COMMIT = "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"
-REVIEWED_PLUGIN_WORKTREE = Path("/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek")
+REVIEWED_PLUGIN_COMMIT = "edc94ffa3f1d6a4b3357d25f764320a956dfe11f"
+REVIEWED_PLUGIN_WORKTREE = Path("/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m3-j3-durable-ledger")
 HARNESS_ROOT = Path("/Users/moxiao/Desktop/Deepseek Harness")
 
 

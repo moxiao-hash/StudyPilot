@@ -18,7 +18,7 @@
       <span class="trigger-icon" aria-hidden="true">✦</span>
     </button>
 
-    <!-- 纯聊天窗口：仅对话 + 输入发送 -->
+    <!-- 纯聊天窗口：仅对话 + 输入发送 + M3 会话历史/提问卡片/插话 -->
     <section
       v-if="store.open"
       data-testid="floating-agent-panel"
@@ -33,18 +33,66 @@
     >
       <header class="panel-header">
         <h2 id="panel-title" class="panel-title">StudyPilot Agent</h2>
-        <button
-          class="icon-btn close-btn"
-          title="关闭窗口"
-          aria-label="关闭窗口"
-          @click="store.closePanel"
-        >
-          ✕
-        </button>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="icon-btn"
+            data-testid="floating-history-btn"
+            title="历史会话"
+            aria-label="历史会话"
+            @click="store.toggleHistory()"
+          >
+            历史
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            data-testid="floating-new-session-btn"
+            title="新建会话"
+            aria-label="新建会话"
+            @click="store.startNewSession()"
+          >
+            新建
+          </button>
+          <button
+            type="button"
+            class="icon-btn close-btn"
+            title="关闭窗口"
+            aria-label="关闭窗口"
+            @click="store.closePanel"
+          >
+            ✕
+          </button>
+        </div>
       </header>
 
+      <div
+        v-if="store.showHistory"
+        class="history-drawer"
+        data-testid="floating-history-list"
+        role="region"
+        aria-label="历史会话列表"
+      >
+        <p v-if="store.sessionHistory.length === 0" class="history-empty">
+          暂无历史会话
+        </p>
+        <button
+          v-for="item in store.sessionHistory"
+          :key="item.sessionId"
+          type="button"
+          class="history-item"
+          :class="{ 'is-current': item.sessionId === store.sessionId }"
+          data-testid="floating-history-item"
+          :data-session-id="item.sessionId"
+          @click="store.switchSession(item.sessionId)"
+        >
+          <span class="history-title">{{ item.title || '新对话' }}</span>
+          <span v-if="item.sessionId === store.sessionId" class="history-tag">当前</span>
+        </button>
+      </div>
+
       <div ref="scrollRegion" class="panel-scroll" data-testid="panel-scroll" role="region" aria-label="对话内容" tabindex="0" @scroll="onContentScroll">
-        <p v-if="store.messages.length === 0 && !store.activeTurn" class="empty-hint">
+        <p v-if="store.messages.length === 0 && !store.activeTurn && !store.pendingQuestion" class="empty-hint">
           有什么想聊的？直接输入即可。
         </p>
 
@@ -55,6 +103,13 @@
         <div v-if="store.activeTurn" class="message-bubble msg-assistant streaming">
           <AiMarkdownMessage :content="store.activeTurn.textContent" />
         </div>
+
+        <AgentQuestionCard
+          v-if="store.pendingQuestion"
+          :question="store.pendingQuestion"
+          :submitting="store.questionSubmitting"
+          @respond="onQuestionRespond"
+        />
 
         <p v-if="store.lastError" class="chat-error-line" data-testid="chat-error-line">
           {{ failureHint }}
@@ -93,16 +148,27 @@
           >
             发送
           </button>
-          <button
-            v-else
-            class="btn-stop"
-            type="button"
-            data-testid="chat-stop-btn"
-            aria-label="停止生成"
-            @click="store.requestStop()"
-          >
-            停止
-          </button>
+          <template v-else>
+            <button
+              v-if="inputQuery.trim()"
+              class="btn-steer"
+              type="button"
+              data-testid="chat-steer-btn"
+              aria-label="插话补充"
+              @click="onSteer"
+            >
+              插话
+            </button>
+            <button
+              class="btn-stop"
+              type="button"
+              data-testid="chat-stop-btn"
+              aria-label="停止生成"
+              @click="store.requestStop()"
+            >
+              停止
+            </button>
+          </template>
         </form>
       </footer>
     </section>
@@ -111,8 +177,11 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AiMarkdownMessage from '@/components/AiMarkdownMessage.vue'
+import AgentQuestionCard from './AgentQuestionCard.vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
+import { extractPageContextFromRoute } from './pageContext'
 
 const store = useFloatingAgentStore()
 const inputQuery = ref('')
@@ -121,6 +190,28 @@ const composerRef = ref<HTMLTextAreaElement | null>(null)
 let followLatest = true
 let touchY = 0
 let lastSent = ''
+
+try {
+  const route = useRoute()
+  if (route) {
+    watch(
+      () => [route.path, route.name, route.params, route.query],
+      () => {
+        store.setPageContext(
+          extractPageContextFromRoute({
+            path: route.path,
+            name: route.name,
+            params: route.params as Record<string, unknown>,
+            query: route.query as Record<string, unknown>,
+          }),
+        )
+      },
+      { immediate: true, deep: true },
+    )
+  }
+} catch {
+  // Router not installed in minimal unit mounts
+}
 
 const canRetry = ref(true)
 const failureHint = ref('')
@@ -159,42 +250,58 @@ function scrollContent(delta: number) {
   scrollRegion.value?.scrollBy({ top: delta, behavior: 'instant' })
 }
 
-function onPanelWheel(event: WheelEvent) {
-  const region = scrollRegion.value
-  if (!region || event.ctrlKey) return
-  event.stopPropagation()
-  const inside = region.contains(event.target as Node)
-  const atBoundary = event.deltaY < 0
-    ? region.scrollTop <= 0
-    : region.scrollTop + region.clientHeight >= region.scrollHeight - 1
-  if (!inside || atBoundary) {
-    event.preventDefault()
-    if (!inside) scrollContent(event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? region.clientHeight : 1))
-  }
+function isScrollable(el: HTMLElement | null): boolean {
+  return !!el && el.scrollHeight > el.clientHeight
 }
 
-function onTouchStart(event: TouchEvent) { touchY = event.touches[0]?.clientY ?? 0 }
-function onPanelTouchMove(event: TouchEvent) {
+function atBoundary(el: HTMLElement, deltaY: number): boolean {
+  if (deltaY < 0) return el.scrollTop <= 0
+  if (deltaY > 0) return el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+  return false
+}
+
+function findScrollableAncestor(target: EventTarget | null, boundaryRoot: HTMLElement | null): HTMLElement | null {
+  let node = target instanceof HTMLElement ? target : null
+  while (node && node !== boundaryRoot) {
+    if (isScrollable(node)) return node
+    node = node.parentElement
+  }
+  return isScrollable(boundaryRoot) ? boundaryRoot : null
+}
+
+function onPanelWheel(event: WheelEvent) {
   const region = scrollRegion.value
-  const y = event.touches[0]?.clientY ?? touchY
-  const delta = touchY - y
-  touchY = y
-  if (!region || event.touches.length !== 1) return
+  const scroller = findScrollableAncestor(event.target, region)
+  if (!scroller || atBoundary(scroller, event.deltaY)) event.preventDefault()
   event.stopPropagation()
-  const inside = region.contains(event.target as Node)
-  const atBoundary = delta < 0 ? region.scrollTop <= 0 : region.scrollTop + region.clientHeight >= region.scrollHeight - 1
-  if (!inside || atBoundary) { event.preventDefault(); if (!inside) scrollContent(delta) }
+}
+
+function onTouchStart(event: TouchEvent) {
+  touchY = event.touches[0]?.clientY ?? 0
+}
+
+function onPanelTouchMove(event: TouchEvent) {
+  const currentY = event.touches[0]?.clientY ?? touchY
+  const deltaY = touchY - currentY
+  touchY = currentY
+  const region = scrollRegion.value
+  const scroller = findScrollableAncestor(event.target, region)
+  if (!scroller || atBoundary(scroller, deltaY)) event.preventDefault()
+  event.stopPropagation()
 }
 
 function onPanelKeydown(event: KeyboardEvent) {
-  const target = event.target as HTMLElement
-  if (target.closest('input,textarea,select,button,[contenteditable="true"]')) return
+  const target = event.target as HTMLElement | null
+  if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return
   const region = scrollRegion.value
   if (!region) return
   const deltas: Record<string, number> = {
-    ArrowDown: 40, ArrowUp: -40,
-    PageDown: region.clientHeight * .85, PageUp: -region.clientHeight * .85,
-    Home: -region.scrollHeight, End: region.scrollHeight,
+    ArrowDown: 40,
+    ArrowUp: -40,
+    PageDown: region.clientHeight * .85,
+    PageUp: -region.clientHeight * .85,
+    Home: -region.scrollHeight,
+    End: region.scrollHeight,
     ' ': region.clientHeight * (event.shiftKey ? -.85 : .85),
   }
   if (event.key in deltas) { event.preventDefault(); event.stopPropagation(); scrollContent(deltas[event.key]!) }
@@ -223,7 +330,11 @@ function onComposerEnter(event: KeyboardEvent) {
     return
   }
   event.preventDefault()
-  onSubmit()
+  if (store.working) {
+    onSteer()
+  } else {
+    onSubmit()
+  }
 }
 
 function onSubmit() {
@@ -235,13 +346,25 @@ function onSubmit() {
   void store.sendUserMessage(text)
 }
 
+function onSteer() {
+  const text = inputQuery.value.trim()
+  if (!text || !store.working) return
+  inputQuery.value = ''
+  nextTick(() => resizeComposer(composerRef.value))
+  void store.steerUserMessage(text)
+}
+
+function onQuestionRespond(answer: string | string[]) {
+  void store.respondToQuestion(answer)
+}
+
 function onRetry() {
   store.lastError = null
   if (lastSent) void store.sendUserMessage(lastSent)
   else void store.initSession()
 }
 
-watch(() => [store.messages.length, store.activeTurn?.textContent], async () => {
+watch(() => [store.messages.length, store.activeTurn?.textContent, store.pendingQuestion], async () => {
   if (!followLatest) return
   await nextTick()
   const region = scrollRegion.value
@@ -306,6 +429,12 @@ onBeforeUnmount(() => {
   background: #f8fafc;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .panel-title {
   margin: 0;
   font-size: 15px;
@@ -316,7 +445,7 @@ onBeforeUnmount(() => {
 .icon-btn {
   background: transparent;
   border: none;
-  font-size: 14px;
+  font-size: 12px;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 6px;
@@ -324,6 +453,65 @@ onBeforeUnmount(() => {
 }
 
 .icon-btn:hover { background: #e2e8f0; color: #0f172a; }
+
+.history-drawer {
+  flex: 0 0 auto;
+  max-height: 180px;
+  overflow-y: auto;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-empty {
+  margin: 4px 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.history-item:hover {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+.history-item.is-current {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
+
+.history-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+
+.history-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: #4f46e5;
+  padding: 1px 6px;
+  background: #e0e7ff;
+  border-radius: 999px;
+}
 
 .panel-scroll {
   flex: 1 1 0;
@@ -426,6 +614,7 @@ onBeforeUnmount(() => {
 .chat-composer:focus { border-color: #6366f1; }
 
 .btn-send,
+.btn-steer,
 .btn-stop {
   flex: 0 0 auto;
   padding: 8px 14px;
@@ -438,5 +627,6 @@ onBeforeUnmount(() => {
 
 .btn-send { background: #4f46e5; color: #fff; }
 .btn-send:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-steer { background: #0ea5e9; color: #fff; }
 .btn-stop { background: #ef4444; color: #fff; }
 </style>

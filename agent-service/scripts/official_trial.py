@@ -22,7 +22,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
-PLUGIN_COMMIT = "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"
+PLUGIN_COMMIT = "edc94ffa3f1d6a4b3357d25f764320a956dfe11f"
 SAFE_ENV = frozenset({"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR"})
 BUNDLES = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-sdk-app", "@studypilot/m1-control"]
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
@@ -163,6 +163,8 @@ def inspect_assembly(config):
             "    reasoningEffort: off\n    maxTokens: 2048\n"
             "    retryPolicy:\n      mode: normal\n      maxRetries: 0\n\n"
             "- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: deepseek-flash\n\n"
+            "- id: compaction-basic\n  config:\n"
+            "    maxTokens: 2048\n    compactionRetries: 0\n    maxOverflowRetries: 1\n"
             "- id: studypilot-control\n  config:\n"
             "    provider: deepseek-official\n    model: deepseek-flash\n"
             "    maxTokens: 4096\n    businessSource: synthetic-fixture\n"

@@ -154,7 +154,7 @@ function validateContract(rawObj) {
   }
 }
 
-async function runAuthenticatedChatTurn(context, { webUrl, token, label, runStopDemo, redact }) {
+async function runAuthenticatedChatTurn(context, { webUrl, token, label, runStopDemo, redact, scenarioProbe }) {
   const webOrigin = new URL(webUrl).origin
   const expiresAt = new Date(Date.now() + 3600_000).toISOString()
 
@@ -288,9 +288,11 @@ async function runAuthenticatedChatTurn(context, { webUrl, token, label, runStop
     }
   }
 
+  const extraProbe = scenarioProbe ? await scenarioProbe({ page, redact }) : undefined
   const errorLineCount = await page.locator('[data-testid="chat-error-line"]').count()
 
   return {
+    ...(extraProbe ? { extraProbe } : {}),
     label,
     finalPath: new URL(page.url()).pathname,
     storageHasToken,
@@ -307,7 +309,7 @@ async function runAuthenticatedChatTurn(context, { webUrl, token, label, runStop
   }
 }
 
-export async function main() {
+export async function main({ scenarioProbe } = {}) {
   let rawStdin = ''
   try {
     rawStdin = await readStdinText()
@@ -364,6 +366,7 @@ export async function main() {
     browser = await chromium.launch({
       executablePath: contract.chromeExecutablePath,
       headless: true,
+      ignoreDefaultArgs: ['--no-sandbox', '--disable-web-security'],
     })
 
     // 1. B3: Unauthenticated context -> redirected to /login, floating trigger absent
@@ -398,8 +401,14 @@ export async function main() {
         label: 'alice',
         runStopDemo: true,
         redact,
+        scenarioProbe,
       })
       observed.alice = aliceRun
+      if (aliceRun.extraProbe) {
+        for (const [key, passed] of Object.entries(aliceRun.extraProbe.checks ?? {})) {
+          checks[`m3_${key}`] = passed === true
+        }
+      }
       const firstSession = aliceRun.networkSummary.sessionsCreated[0] ?? null
       checks.b1_alice_auth_me_200 = aliceRun.networkSummary.authMeStatuses.includes(200)
       checks.b3_alice_key_status_401_stays_offline =

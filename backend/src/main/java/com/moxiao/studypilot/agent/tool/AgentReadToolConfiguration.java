@@ -124,7 +124,7 @@ public class AgentReadToolConfiguration {
                 Map.of("date", "string"), Set.of("date"),
                 (context, arguments) -> {
                     LocalDate date = LocalDate.parse(text(arguments, "date"));
-                    return service.getOrCreate(context.ownerId(), date, date);
+                    return service.readOnlyWindow(context.ownerId(), date, date);
                 });
     }
 
@@ -132,22 +132,9 @@ public class AgentReadToolConfiguration {
     AgentToolHandler unfinishedScheduleTool(ObjectMapper mapper, RoadmapScheduleService service) {
         return read(mapper, "schedule.unfinished.get", "SCHEDULE",
                 Map.of("from", "string", "to", "string"), Set.of("from", "to"),
-                (context, arguments) -> {
-                    var schedule = service.getOrCreate(
-                            context.ownerId(), LocalDate.parse(text(arguments, "from")),
-                            LocalDate.parse(text(arguments, "to")));
-                    return schedule.days().stream()
-                            .flatMap(day -> day.items().stream()
-                                    .filter(item -> item.status()
-                                            != com.moxiao.studypilot.roadmap.domain
-                                            .RoadmapScheduleItemStatus.COMPLETED)
-                                    .map(item -> Map.of(
-                                            "date", day.date(),
-                                            "nodeId", item.nodeId(),
-                                            "title", item.title(),
-                                            "status", item.status())))
-                            .toList();
-                });
+                (context, arguments) -> service.readOnlyUnfinished(
+                        context.ownerId(), LocalDate.parse(text(arguments, "from")),
+                        LocalDate.parse(text(arguments, "to"))));
     }
 
     @Bean

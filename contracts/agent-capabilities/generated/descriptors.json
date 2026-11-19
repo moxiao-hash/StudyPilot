@@ -2697,23 +2697,17 @@
         "items" : {
           "additionalProperties" : false,
           "properties" : {
-            "createdAt" : {
-              "type" : "string"
-            },
             "id" : {
               "type" : "string"
             },
             "name" : {
               "type" : "string"
             },
-            "rootPath" : {
-              "type" : "string"
-            },
             "status" : {
               "type" : "string"
             }
           },
-          "required" : [ "createdAt", "id", "name", "rootPath", "status" ],
+          "required" : [ "id", "name", "status" ],
           "type" : "object"
         },
         "type" : "array"
@@ -4780,7 +4774,7 @@
     "type" : "object"
   },
   "timeoutMillis" : 15000,
-  "handler" : "RoadmapScheduleService.getOrCreate"
+  "handler" : "RoadmapScheduleService.readOnlyWindow"
 }, {
   "name" : "schedule.unfinished.get",
   "version" : 1,
@@ -4825,7 +4819,7 @@
     "type" : "array"
   },
   "timeoutMillis" : 15000,
-  "handler" : "RoadmapScheduleService.getOrCreate"
+  "handler" : "RoadmapScheduleService.readOnlyUnfinished"
 }, {
   "name" : "settings.ai_status.get",
   "version" : 1,

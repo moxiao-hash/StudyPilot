@@ -26,8 +26,8 @@ from typing import Callable
 from app.runtime.errors import UpstreamFailed
 
 LOCKED_HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
-# M2-D1 已独立验收插件（codex/harness-m2-deepseek @ m2-deepseek，54/54 单测 + 46/46 原 Harness 证据）
-ACCEPTED_PLUGIN_COMMIT = "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"
+# M3 candidate assembly: exact plugin pin; acceptance evidence must be collected for this version.
+ACCEPTED_PLUGIN_COMMIT = "edc94ffa3f1d6a4b3357d25f764320a956dfe11f"
 DRIVER_RELATIVE = "app/integration/worker_driver.mjs"
 
 
@@ -186,7 +186,11 @@ def build_worker_command(
                 "- id: agent-default-model\n  config:\n"
                 "    provider: deepseek-official\n    model: deepseek-flash\n\n"
             )
-        return header + llm_overlay + control + "".join(rows)
+        compaction_overlay = (
+            "- id: compaction-basic\n  config:\n"
+            "    maxTokens: 2048\n    compactionRetries: 0\n    maxOverflowRetries: 1\n"
+        ) if mode == "deepseek-official" else ""
+        return header + llm_overlay + compaction_overlay + control + "".join(rows)
 
     (profile_dir / "cordis.patch.yml").write_text(_trusted_profile_patch())
 

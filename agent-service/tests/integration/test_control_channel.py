@@ -19,9 +19,9 @@ HARNESS_ROOT = os.environ.get("STUDYPILOT_HARNESS_ROOT", "/Users/moxiao/Desktop/
 HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
 PLUGIN_WORKTREE = os.environ.get(
     "STUDYPILOT_PLUGIN_WORKTREE",
-    "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek",
+    "/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m3-j3-durable-ledger",
 )
-PLUGIN_COMMIT = "4084f611448450c2ca9dcfb308d1060f5ef9a9a5"
+PLUGIN_COMMIT = "edc94ffa3f1d6a4b3357d25f764320a956dfe11f"
 
 
 def identity(subject: str = "subject-11111111") -> dict:
@@ -287,3 +287,88 @@ def test_worker_start_failure_is_observable(chain_env):
         )
     assert r.status_code == 502
     assert r.json()["error"]["code"] == "UPSTREAM_FAILED"
+
+
+def test_m3_page_context_reaches_the_real_worker_plugin(client):
+    sid = _create(client)['session']['sessionId']
+    r = client.post(f'/agent/v1/sessions/{sid}/prompt', json={
+        'identity': identity(),
+        'prompt': {'messageId': 'msg-m3-page-0001', 'content': '你好'},
+        'clientContext': {'route': '/roadmap/nodes/native-node', 'entityType': 'roadmap_node', 'entityId': 'native-node'},
+    })
+    assert r.status_code == 200
+    assert _wait_for_terminal(client, sid) is not None
+    page_events = [e for e in _events(client, sid) if e['type'] == 'PROGRESS' and e.get('payload', {}).get('stage') == 'page-context']
+    assert page_events, 'clientContext was dropped between Python RPC and the real plugin'
+    assert 'native-node' in json.dumps(page_events, ensure_ascii=False)
+
+
+def test_m3_question_answer_continues_the_real_native_loop(client):
+    sid = _create(client)['session']['sessionId']
+    assert _prompt(client, sid, 'msg-m3-question-0001', '请结构化提问').status_code == 200
+    question = None
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        question = next((e['payload'] for e in _events(client, sid) if e['type'] == 'INTERACTION_REQUIRED'), None)
+        if question:
+            break
+        time.sleep(0.03)
+    assert question is not None
+    answer = {
+        'interactionId': question['interactionId'], 'kind': 'question',
+        'questionId': question['question']['questionId'], 'answer': '复盘活跃错题',
+    }
+    reply = client.post(f'/agent/v1/sessions/{sid}/respond', json={'identity': identity(), 'respondTo': answer})
+    assert reply.status_code == 200, reply.text
+    terminal = _wait_for_terminal(client, sid)
+    assert terminal['payload']['endReason'] == 'COMPLETED'
+    assert any('复盘活跃错题' in e.get('payload', {}).get('content', '') for e in _events(client, sid) if e['type'] == 'ASSISTANT_MESSAGE')
+    duplicate = client.post(f'/agent/v1/sessions/{sid}/respond', json={'identity': identity(), 'respondTo': answer})
+    assert duplicate.status_code == 409
+
+
+def test_replayed_old_terminal_cannot_finish_a_new_active_turn(client):
+    sid = _create(client)['session']['sessionId']
+    assert _prompt(client, sid, 'msg-old-terminal-1', '你好').status_code == 200
+    old = _wait_for_terminal(client, sid)
+    assert old is not None
+    active = _prompt(client, sid, 'msg-new-terminal-2', '请开始取消演示')
+    assert active.status_code == 200
+    worker = client.app.state.workers[sid]
+    worker.on_event(sid, old)  # duplicate replay while another turn is live
+    snap = client.get(f'/agent/v1/sessions/{sid}/snapshot').json()
+    try:
+        assert snap['status'] == 'RUNNING'
+        assert snap['activeTurnId'] == active.json()['turn']['turnId']
+    finally:
+        client.post(f'/agent/v1/sessions/{sid}/stop', json={'identity': identity()})
+
+
+def test_worker_crash_while_question_is_pending_resumes_as_interrupted_without_reask(client, chain_env):
+    sid = _create(client)['session']['sessionId']
+    assert _prompt(client, sid, 'msg-crash-question-1', '请结构化提问').status_code == 200
+    deadline = time.monotonic() + 8
+    pending = None
+    while time.monotonic() < deadline:
+        pending = next((e['payload'] for e in _events(client, sid) if e['type'] == 'INTERACTION_REQUIRED'), None)
+        if pending:
+            break
+        time.sleep(0.03)
+    assert pending
+    before_calls = _mock_request_count(chain_env)
+    old_worker = client.app.state.workers[sid]
+    old_worker.kill()  # exact worker handle created by this fixture; never kill by name/port
+    assert not old_worker.is_alive()
+    assert client.get(f'/agent/v1/sessions/{sid}/snapshot').json()['status'] == 'LOST'
+    resumed = client.post(f'/agent/v1/sessions/{sid}/resume', json={'identity': identity(), 'requester': {'owner': 'u1'}})
+    assert resumed.status_code == 200, resumed.text
+    snap = client.get(f'/agent/v1/sessions/{sid}/snapshot').json()
+    assert snap['pendingInteraction'] is None, 'a dead worker promise cannot become a live question after resume'
+    assert _mock_request_count(chain_env) == before_calls, 'resume must not invoke a model or re-ask the old question'
+    stale = client.post(f'/agent/v1/sessions/{sid}/respond', json={'identity': identity(), 'respondTo': {
+        'interactionId': pending['interactionId'], 'kind': 'question',
+        'questionId': pending['question']['questionId'], 'answer': '复盘活跃错题',
+    }})
+    assert stale.status_code == 409
+    assert stale.json()['error']['code'] == 'ALREADY_SETTLED'
+    assert _mock_request_count(chain_env) == before_calls

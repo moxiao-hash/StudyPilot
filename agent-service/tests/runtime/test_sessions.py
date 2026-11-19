@@ -129,13 +129,12 @@ def test_worker_crash_reports_unknown_not_success(state_dir):
 def test_queue_limit_slow_client(state_dir):
     mgr = make_manager(state_dir)
     rec = mgr.create(owner="u1", config_version="cfg-m1-offline")
-    for i in range(mgr.queue_limit):
-        mgr.append_event(rec.session_id, f"evt-{i:08d}", "PROGRESS", {"description": "s"}, publish=lambda e: None)
-    from app.runtime.errors import QueueFull
-
-    with pytest.raises(QueueFull):
-        for i in range(mgr.queue_limit + 1, mgr.queue_limit + 12):
-            mgr.append_event(rec.session_id, f"evt-{i:08d}", "PROGRESS", {"description": "s"}, publish=lambda e: None)
+    for i in range(mgr.queue_limit + 12):
+        mgr.append_event(rec.session_id, f"evt-{i:08d}", "PROGRESS", {"description": "s"})
+    assert len(mgr.read_events(rec.session_id, 0)) == mgr.queue_limit + 12
+    batch = mgr.read_events(rec.session_id, 1, limit=mgr.queue_limit)
+    assert len(batch) == mgr.queue_limit
+    assert batch[-1]["sequence"] == mgr.queue_limit
 
 
 def test_concurrent_append_keeps_strict_monotonic():

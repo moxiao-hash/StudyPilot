@@ -27,6 +27,32 @@ const DRIVER_NAME = 'studypilot-m1z1-worker-driver'
 export const name = DRIVER_NAME
 export const inject = ['studyPilotControl', 'systemPrompt']
 
+// Conservative headroom below the unchanged 48KB transport cap. Native message
+// JSON includes source/identity framing, so this deliberately overestimates the
+// wire history. The extra 16KB accommodates summary instructions and tool framing.
+const COMPACTION_TRIGGER_BYTES = 32_000
+
+export function registerCompactionBudgetPolicy(ctx) {
+  ctx.on('agent/pre-step', async ({ agent, messages, signal }, next) => {
+    signal.throwIfAborted()
+    const header = agent.session.requestHeader()
+    if (header !== undefined) {
+      const bytes = Buffer.byteLength(JSON.stringify({
+        header, messages: [...agent.session.deriveMessages(), ...messages],
+      }), 'utf8')
+      if (bytes >= COMPACTION_TRIGGER_BYTES) {
+        const compaction = ctx.get('compaction')
+        if (compaction === undefined) throw Error('native compaction unavailable at transport pressure')
+        // This is local transport pressure, not a claimed provider rejection.
+        // Reuse the native balanced overflow range and its durable transaction.
+        await compaction.compactIfNeeded(agent, 'context-overflow', signal)
+        signal.throwIfAborted()
+      }
+    }
+    return next()
+  })
+}
+
 export function registerRuntimeContext(ctx, config) {
   const { transport, provider, model } = config
   if (!((transport === 'official' || transport === 'fake-wire') && provider === 'deepseek-official' && model === 'deepseek-flash')
@@ -141,6 +167,7 @@ async function runOp(control, op, params) {
         provider: params.provider,
         model: params.model,
         maxTokens: params.maxTokens,
+        ...(params.clientContext === undefined ? {} : { clientContext: params.clientContext }),
       })
     case 'resume':
       return control.resume({
@@ -149,17 +176,21 @@ async function runOp(control, op, params) {
         provider: params.provider,
         model: params.model,
         maxTokens: params.maxTokens,
+        ...(params.clientContext === undefined ? {} : { clientContext: params.clientContext }),
       })
     case 'prompt':
       return control.prompt({
         sessionId: params.sessionId,
         messageId: params.messageId,
         content: params.content,
+        ...(params.clientContext === undefined ? {} : { clientContext: params.clientContext }),
       })
     case 'cancel':
       return control.cancel({ sessionId: params.sessionId })
     case 'steer':
-      return control.steer({ sessionId: params.sessionId, content: params.content })
+      return control.steer({ sessionId: params.sessionId, content: params.content,
+        ...(params.clientContext === undefined ? {} : { clientContext: params.clientContext }),
+      })
     case 'respond':
       return control.respond(params)
     case 'close':
@@ -318,6 +349,9 @@ async function main(ctx, config = {}) {
 
 export function apply(ctx, config) {
   registerRuntimeContext(ctx, config)
+  if (config.transport === 'official' || config.transport === 'fake-wire') {
+    registerCompactionBudgetPolicy(ctx)
+  }
   const ready = ctx.get('appReady')
   const start = () => {
     void main(ctx, config)

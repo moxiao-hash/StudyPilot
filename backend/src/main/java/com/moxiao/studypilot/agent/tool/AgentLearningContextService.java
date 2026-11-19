@@ -7,7 +7,7 @@ import com.moxiao.studypilot.assessment.application.WrongQuestionService;
 import com.moxiao.studypilot.learning.api.InternalLearningContextResponse;
 import com.moxiao.studypilot.learning.application.InternalLearningContextService;
 import com.moxiao.studypilot.notification.application.NotificationService;
-import com.moxiao.studypilot.roadmap.api.ProjectWorkspaceResponse;
+import com.moxiao.studypilot.roadmap.domain.WorkspaceStatus;
 import com.moxiao.studypilot.roadmap.application.RoadmapArtifactService;
 import com.moxiao.studypilot.roadmap.application.RoadmapQueryService;
 import org.springframework.stereotype.Service;
@@ -59,10 +59,16 @@ public class AgentLearningContextService {
                 .filter(execution -> execution.getStatus() == ExecutionStatus.WAITING_CONFIRMATION
                         || execution.getStatus() == ExecutionStatus.WAITING_AUTHORIZATION)
                 .count();
-        List<ProjectWorkspaceResponse> workspaces = artifactService.workspaces(ownerId);
+        List<WorkspaceSummary> workspaces = artifactService.workspaces(ownerId).stream()
+                .map(workspace -> new WorkspaceSummary(workspace.id(), workspace.name(), workspace.status()))
+                .toList();
         return new AgentLearningContext(
                 Instant.now(), learning, roadmap, wrongQuestions, unreadNotifications,
                 pendingConfirmations, workspaces, List.copyOf(warnings));
+    }
+
+    // A read-only learning summary needs workspace identity, not local filesystem paths.
+    public record WorkspaceSummary(String id, String name, WorkspaceStatus status) {
     }
 
     public record AgentLearningContext(
@@ -73,7 +79,7 @@ public class AgentLearningContextService {
             WrongQuestionSummaryResponse wrongQuestions,
             long unreadNotificationCount,
             long pendingConfirmationCount,
-            List<ProjectWorkspaceResponse> workspaces,
+            List<WorkspaceSummary> workspaces,
             List<String> warnings
     ) {
     }
