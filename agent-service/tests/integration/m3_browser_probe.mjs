@@ -517,18 +517,15 @@ async function runStep5(ctx) {
     checks.step5_history_drawer_opened = drawerVisible
     step.drawerVisible = drawerVisible
 
-    const itemCount = await ctx.page.locator(SELECTORS.historyItem).count()
-    const currentCount = await ctx.page.locator(SELECTORS.currentHistoryItem).count()
-    checks.step5_history_has_current_record = itemCount >= 1 && currentCount >= 1
-    step.historyItemCount = itemCount
-    step.currentItemCount = currentCount
-
-    let oldSessionId = null
-    try {
-      oldSessionId = await ctx.page.locator(SELECTORS.currentHistoryItem).first().getAttribute('data-session-id', actionOptions(ctx))
-    } catch {
-      oldSessionId = null
-    }
+    const oldSessionId = await pollUntil(async () => {
+      const current = ctx.page.locator(SELECTORS.currentHistoryItem)
+      if (await current.count() !== 1) return null
+      return current.first().getAttribute('data-session-id', actionOptions(ctx))
+    }, { timeoutMs: timeout, deadline: ctx.deadline })
+    checks.step5_history_has_current_record = Boolean(oldSessionId)
+    step.historyItemCount = await ctx.page.locator(SELECTORS.historyItem).count()
+    step.currentItemCount = await ctx.page.locator(SELECTORS.currentHistoryItem).count()
+    if (!oldSessionId) throw Error('Current session did not appear in history')
 
     const bubblesBefore = await readBubbleSequence(ctx.page)
     const userBefore = await readAllText(ctx.page, SELECTORS.userBubble)
