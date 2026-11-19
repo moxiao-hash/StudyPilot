@@ -293,7 +293,7 @@ async function ensurePanelOpen(ctx) {
   try {
     const panelVisible = await ctx.page.locator(SELECTORS.panel).first().isVisible()
     if (panelVisible) return true
-    const triggerVisible = await ctx.page.locator(SELECTORS.trigger).first().isVisible()
+    const triggerVisible = await waitForVisible(ctx.page, SELECTORS.trigger, 5_000, ctx.deadline)
     if (!triggerVisible) return false
     await ctx.page.locator(SELECTORS.trigger).first().click(actionOptions(ctx))
     return waitForVisible(ctx.page, SELECTORS.panel, 3_000, ctx.deadline)
