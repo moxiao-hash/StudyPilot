@@ -22,14 +22,21 @@ def assemble():
         result = correlate_m2(expected_node_id=expected_node_id, alice_events=base_events,
                               bob_events=bob_events, mock_requests=mock_requests)
         extra = [e for e in alice_events if first_question is not None and e['sequence'] >= first_question]
-        names = {e.get('payload', {}).get('toolName') for e in extra if e.get('type') == 'CALL_STARTED'}
+        started = [e for e in extra if e.get('type') == 'CALL_STARTED']
+        finished = [e for e in extra if e.get('type') == 'CALL_FINISHED']
+        names_by_id = {e.get('callId'): e.get('payload', {}).get('toolName') for e in started}
+        names = set(names_by_id.values())
+        finished_ids = {e.get('callId') for e in finished}
         required = {'ask_user_question', 'schedule.today.get', 'schedule.unfinished.get',
                     'assessment.wrong_questions.summary', 'learning.context.get'}
-        finished = [e for e in extra if e.get('type') == 'CALL_FINISHED']
-        result['checks']['m3_new_native_tool_loop_succeeded'] = required <= names and all(
-            e.get('payload', {}).get('status') == 'SUCCEEDED' for e in finished)
+        result['checks']['m3_new_native_tool_loop_succeeded'] = (
+            required <= names and None not in names_by_id
+            and len(started) == len(finished) == len(names_by_id) == len(finished_ids)
+            and finished_ids == names_by_id.keys()
+            and all(e.get('payload', {}).get('status') == 'SUCCEEDED' for e in finished)
+        )
         result['summary']['m3ToolNames'] = sorted(name for name in names if isinstance(name, str))
-        result['summary']['m3CallResults'] = [{'toolName': e.get('payload', {}).get('toolName'),
+        result['summary']['m3CallResults'] = [{'toolName': names_by_id.get(e.get('callId')),
                                              'status': e.get('payload', {}).get('status')} for e in finished]
         result['all_passed'] = all(result['checks'].values())
         return result
