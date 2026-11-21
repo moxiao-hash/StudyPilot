@@ -75,6 +75,13 @@ public class AgentToolActionService {
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    @Transactional(readOnly = true)
+    public AgentToolActionResponse getOwnedAction(String ownerId, String actionId, String toolName) {
+        return repository.findByIdAndOwnerIdAndToolName(actionId, ownerId, toolName)
+                .map(this::response)
+                .orElseThrow(() -> new ResourceNotFoundException("Agent 工具操作不存在"));
+    }
+
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AgentToolActionResponse prepare(
             GovernedAgentToolHandler handler,

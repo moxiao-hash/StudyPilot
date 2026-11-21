@@ -16,6 +16,9 @@ public interface AgentToolActionJpaRepository extends JpaRepository<AgentToolAct
     Optional<AgentToolActionEntity> findByOwnerIdAndIdempotencyKey(
             String ownerId, String idempotencyKey);
 
+    Optional<AgentToolActionEntity> findByIdAndOwnerIdAndToolName(
+            String id, String ownerId, String toolName);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select action from AgentToolActionEntity action "
             + "where action.id = :id and action.ownerId = :ownerId")
