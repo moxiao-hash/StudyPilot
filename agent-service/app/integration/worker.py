@@ -159,12 +159,15 @@ def build_worker_command(
                         "        model: deepseek-flash\n"
                         f"        businessSource: {business_source}\n")
         else:
+            base_mock = plugin_dir / "tests/fixtures/mock-provider.ts"
+            fixture_mock = driver.parents[2] / "tests/integration/m4_fixture_provider.mjs"
             rows.append("    - id: studypilot-mock-provider\n"
-                        f"      name: '{plugin_dir / 'tests' / 'fixtures' / 'mock-provider.ts'}'\n"
+                        f"      name: '{fixture_mock if task_action_fixture else base_mock}'\n"
                         "      config:\n"
                         "        provider: mock\n"
                         "        model: mock-m1\n"
-                        f"        requestLog: '{mock_requests}'\n")
+                        f"        requestLog: '{mock_requests}'\n"
+                        + (f"        baseMock: '{base_mock}'\n" if task_action_fixture else ""))
             rows.append("    - id: studypilot-worker-driver\n"
                         f"      name: '{driver}'\n"
                         "      config:\n"

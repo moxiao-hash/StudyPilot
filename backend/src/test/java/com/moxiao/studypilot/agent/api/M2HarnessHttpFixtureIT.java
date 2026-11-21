@@ -186,6 +186,12 @@ class M2HarnessHttpFixtureIT {
                 requireConfig("studypilot.harness.pythonExecutable", "STUDYPILOT_HARNESS_PYTHON_EXECUTABLE"),
                 "python executable");
         runProbe(driver, executable, objectMapper.writeValueAsString(payload), aliceToken, bobToken);
+        if (Boolean.getBoolean("studypilot.harness.task-actions-enabled")) {
+            JsonNode after = invokeJson(http, baseUrl, "learning.tasks.list", aliceToken, "{}").get("data").get(0);
+            assertThat(after.get("status").asText()).isEqualTo("COMPLETED");
+            assertThat(after.get("version").asInt()).isEqualTo(aliceTasks.get("data").get(0).get("version").asInt() + 1);
+        }
+
     }
 
     /**
@@ -354,7 +360,8 @@ class M2HarnessHttpFixtureIT {
         }
         Path normalized = path.normalize();
         Path root = projectRoot();
-        if (!normalized.startsWith(root)) {
+        Path checkout = Path.of("").toAbsolutePath().normalize().getParent();
+        if (!normalized.startsWith(root) && !normalized.startsWith(checkout)) {
             throw new AssertionError(label + " 必须位于 StudyPilot 项目内");
         }
         return normalized;
@@ -368,6 +375,21 @@ class M2HarnessHttpFixtureIT {
                 return current;
             }
             current = current.getParent();
+        }
+        Path checkout = Path.of("").toAbsolutePath().normalize().getParent();
+        Path marker = checkout.resolve(".git");
+        try {
+            if (Files.isRegularFile(marker)) {
+                String pointer = Files.readString(marker).strip();
+                if (pointer.startsWith("gitdir: ")) {
+                    Path metadata = checkout.resolve(pointer.substring(8)).normalize();
+                    Path common = metadata.resolve(Files.readString(metadata.resolve("commondir")).strip()).normalize();
+                    Path root = common.getParent();
+                    if (Files.isDirectory(root.resolve(".worktrees"))) return root;
+                }
+            }
+        } catch (IOException error) {
+            throw new AssertionError("无法验证 StudyPilot 工作树", error);
         }
         throw new AssertionError("无法确定 StudyPilot 项目根目录（缺少 .worktrees 标记）");
     }

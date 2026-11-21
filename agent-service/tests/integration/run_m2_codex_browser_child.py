@@ -38,6 +38,7 @@ FORBIDDEN_PORTS = frozenset({8080, 8081, 8116, 5186})
 HARNESS_ROOT = Path("/Users/moxiao/Desktop/Deepseek Harness")
 PLUGIN_WORKTREE = Path("/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-deepseek")
 FRONTEND_WORKTREE = Path("/Users/moxiao/IdeaProjects/StudyPilot/.worktrees/m2-kimi")
+TASK_ACTION_FIXTURE = False
 HELPER_PATH = Path(__file__).resolve().parent / "m2_codex_browser_helper.mjs"
 DEFAULT_RUNS_ROOT = SERVICE_ROOT.parent / ".studypilot-runtime" / "m2-codex-browser-runs"
 
@@ -585,6 +586,7 @@ def main(stdin=sys.stdin) -> None:
         local_direct_enabled=False,
         business_client=business_client,
         business_binding_manager=binding_manager,
+        task_action_fixture=TASK_ACTION_FIXTURE,
     )
 
     uv_config = uvicorn.Config(app, host="127.0.0.1", port=agent_port, log_level="warning")

@@ -105,6 +105,7 @@ def run_parent_orchestration(
     mvn_cmd = [
         "./mvnw",
         "-q",
+        "-o",
         "-Dtest=M2HarnessHttpFixtureIT",
         "-Dsurefire.failIfNoSpecifiedTests=true",
         f"-Dstudypilot.cors.allowed-origins={web_origin}",
