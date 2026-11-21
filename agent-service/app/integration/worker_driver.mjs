@@ -25,7 +25,7 @@ import { acceptBudgetResponse } from './official_transport.mjs'
 const DRIVER_NAME = 'studypilot-m1z1-worker-driver'
 
 export const name = DRIVER_NAME
-export const inject = ['studyPilotControl', 'systemPrompt']
+export const inject = ['studyPilotControl', 'systemPrompt', 'tools', 'agents']
 
 // Conservative headroom below the unchanged 48KB transport cap. Native message
 // JSON includes source/identity framing, so this deliberately overestimates the
