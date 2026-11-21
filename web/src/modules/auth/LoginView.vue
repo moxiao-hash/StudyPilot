@@ -68,13 +68,10 @@ const password = ref('')
 const loading = ref(false)
 const error = ref('')
 
-const isDevTrialAllowed =
-  import.meta.env.DEV &&
-  typeof window !== 'undefined' &&
-  /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)
-
-const DevTrialBox: Component | null = isDevTrialAllowed
-  ? defineAsyncComponent(() => import('./DevTrialBox.vue'))
+const isLoopback = typeof window !== 'undefined'
+  && /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)
+const DevTrialBox: Component | null = import.meta.env.DEV
+  ? (isLoopback ? defineAsyncComponent(() => import('./DevTrialBox.vue')) : null)
   : null
 
 async function onSubmit() {
