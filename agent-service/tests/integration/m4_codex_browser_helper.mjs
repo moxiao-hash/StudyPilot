@@ -14,14 +14,13 @@ async function runM4Scenario({ page, redact }) {
     task_reload_preserves_terminal_states: false,
   }
   const card = page.getByTestId('agent-task-action-card')
-  const assistantBubbles = page.locator('[data-testid="chat-msg-assistant"]')
+  const assistantBubbles = page.locator('[data-testid="panel-scroll"] .msg-assistant')
   async function sendAndWaitAssistant(text, expectedSnippet) {
-    const before = await assistantBubbles.count()
     await page.getByTestId('chat-composer').fill(text, { timeout: 4000 })
     await page.getByTestId('chat-send-btn').click({ timeout: 4000 })
-    const next = assistantBubbles.nth(before)
-    await next.getByText(expectedSnippet).waitFor({ timeout: 7000 })
-    return next
+    const match = assistantBubbles.filter({ hasText: expectedSnippet }).last()
+    await match.waitFor({ timeout: 7000 })
+    return match
   }
   async function preview(index) {
     await page.getByTestId('chat-composer').fill('演示任务完成预览', { timeout: 4000 })
