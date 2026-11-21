@@ -104,6 +104,16 @@
           <AiMarkdownMessage :content="store.activeTurn.textContent" />
         </div>
 
+        <AgentTaskActionCard
+          v-for="action in store.taskActions"
+          :key="action.actionId"
+          :action="action"
+          :busy="store.taskActionBusy[action.actionId]"
+          @confirm="store.updateTaskAction(action.actionId, 'confirm')"
+          @reject="store.updateTaskAction(action.actionId, 'reject')"
+          @refresh="store.updateTaskAction(action.actionId, 'refresh')"
+        />
+
         <AgentQuestionCard
           v-if="store.pendingQuestion"
           :question="store.pendingQuestion"
@@ -180,6 +190,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AiMarkdownMessage from '@/components/AiMarkdownMessage.vue'
 import AgentQuestionCard from './AgentQuestionCard.vue'
+import AgentTaskActionCard from './AgentTaskActionCard.vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
 import { extractPageContextFromRoute } from './pageContext'
 

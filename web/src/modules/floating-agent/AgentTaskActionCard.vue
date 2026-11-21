@@ -36,7 +36,7 @@
       </button>
       <button v-if="isExpired" type="button" class="task-action-btn is-primary"
         data-testid="task-action-refresh" :disabled="busy" @click="refresh">
-        重新预览
+        查询最新状态
       </button>
       <button v-if="canQuery" type="button" class="task-action-btn"
         data-testid="task-action-refresh" :disabled="busy" @click="refresh">

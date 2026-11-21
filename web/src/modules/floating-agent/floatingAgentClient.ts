@@ -218,6 +218,13 @@ export async function getSessionData(baseUrl: string, sessionId: string, resourc
   }))
 }
 
+export async function decideTaskAction(
+  baseUrl: string, sessionId: string, actionId: string, decision: 'confirm' | 'reject',
+): Promise<Record<string, unknown>> {
+  const path = `/sessions/${encodeURIComponent(sessionId)}/task-actions/${encodeURIComponent(actionId)}/${decision}`
+  return parseEnvelope(await postJson(baseUrl + path, {}))
+}
+
 export async function logoutLocalTrial(baseUrl: string): Promise<void> {
   try {
     await parseEnvelope(await postJson(`${baseUrl}/settings/logout`, {}))

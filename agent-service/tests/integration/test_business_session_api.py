@@ -179,3 +179,72 @@ def test_close_session_unbinds_token(test_app_and_client):
     )
     assert close_resp.status_code == 200
     assert app.state.business_binding.get(sid) is None
+
+
+def test_m4_decision_requires_a_preview_in_the_same_session_and_reads_after_lost_reply(tmp_path, mock_business_client):
+    from app.integration.business_client import BusinessNetworkError
+
+    action_id = 'a51aa714-4d74-4fc2-8c03-d387796c3123'
+    preview = {
+        'actionId': action_id, 'executionId': '04abc760-236d-4040-b04a-35892cec404d',
+        'toolName': 'learning.task.update', 'status': 'WAITING_CONFIRMATION',
+        'summary': 'Mark a fixture task complete', 'expiresAt': '2099-11-21T00:00:00Z',
+        'arguments': {'taskId': 'fixture-task', 'expectedVersion': 1, 'status': 'COMPLETED'},
+    }
+    calls = []
+    committed = False
+
+    def java(method, path, token, body=None):
+        nonlocal committed
+        calls.append((method, path, token))
+        if method == 'POST':
+            assert token == 'tok-alice' and path.endswith('/confirm')
+            committed = True
+            raise BusinessNetworkError('Disconnected after Java committed')
+        assert method == 'GET'
+        return {**preview, 'status': 'SUCCEEDED' if committed else 'WAITING_CONFIRMATION'}
+
+    mock_business_client.base_url = 'http://127.0.0.1:32481'
+    mock_business_client._request.side_effect = java
+    worker = MagicMock()
+    worker.pid = 1234
+    worker.ready_info = {'driver': 'mock', 'plugin': 'mock'}
+    worker.call.return_value = {'status': 'ACCEPTED', 'turn': None}
+    worker.is_alive.return_value = True
+    app = create_app(state_dir=tmp_path / 'state', worker_factory=lambda _: worker,
+                     business_client=mock_business_client, task_action_fixture=True)
+    client = TestClient(app)
+    alice = {'X-StudyPilot-Business-Token': 'tok-alice'}
+    bob = {'X-StudyPilot-Business-Token': 'tok-bob'}
+
+    def create_session():
+        response = client.post('/agent/v1/sessions', headers=alice, json={
+            'mode': 'offline-mock', 'identity': {'issuer': 'studypilot-java', 'subjectRef': 'dev-user'},
+        })
+        assert response.status_code == 200
+        return response.json()['session']['sessionId']
+
+    sid = create_session()
+    other_sid = create_session()
+    path = f'/agent/v1/sessions/{sid}/task-actions/{action_id}'
+    assert client.post(path + '/confirm', headers=alice).status_code == 404
+    app.state.manager.append_event(sid, 'm4-preview:' + action_id, 'PROGRESS',
+                                   {'stage': 'task-action', 'action': preview})
+    assert client.post(path + '/confirm', headers=bob).status_code == 403
+    assert client.post(path.replace(sid, other_sid) + '/confirm', headers=alice).status_code == 404
+    assert calls == []
+    assert client.post(path + '/confirm', headers=alice).status_code == 502
+    recovered = client.get(path, headers=alice)
+    assert recovered.status_code == 200
+    assert recovered.json()['status'] == 'SUCCEEDED'
+    assert [call[0] for call in calls] == ['POST', 'GET']
+
+
+def test_m4_fixture_rejects_protected_ports_and_untrusted_urls():
+    from app.integration.task_actions import FixtureTaskActions
+
+    for url in ['http://127.0.0.1:8081', 'http://127.0.0.1:8080', 'http://server.invalid:32000']:
+        client = MagicMock(spec=JavaBusinessClient)
+        client.base_url = url
+        with pytest.raises(ValueError, match='dedicated loopback'):
+            FixtureTaskActions(client)

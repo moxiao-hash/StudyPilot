@@ -243,6 +243,30 @@ export function createLineBuffer(onLine, { maxBytes = 1024 * 1024, onLog } = {})
   }
 }
 
+function registerTaskActionPreview(ctx, business) {
+  ctx.tools.register({
+    name: 'learning.task.update',
+    description: '预览学习任务状态变更。用户必须在页面确认卡作出决定。预览结果不能当作任务已更新。',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        taskId: { type: 'string' }, expectedVersion: { type: 'integer' }, status: { type: 'string' },
+      },
+      required: ['taskId', 'expectedVersion', 'status'],
+    },
+    output: {
+      schema: {},
+      render: (_args, result) => [{ type: 'text', text: JSON.stringify(result) }],
+    },
+    async execute(args, exec) {
+      if (!exec.agent || !ctx.agents.roots().includes(exec.agent)) {
+        throw Error('任务操作只允许主会话预览')
+      }
+      return business.invoke('learning.task.update', args)
+    },
+  })
+}
+
 async function main(ctx, config = {}) {
   const control = ctx.studyPilotControl
   if (control === undefined) {
@@ -259,6 +283,10 @@ async function main(ctx, config = {}) {
     ctx.reflect.provide('studyPilotBusiness', businessRpc.service)
   } else {
     ctx.studyPilotBusiness = businessRpc.service
+  }
+
+  if (config.taskActionFixture === true && config.transport === 'offline-mock' && isReal) {
+    registerTaskActionPreview(ctx, businessRpc.service)
   }
 
   const listening = new Set()

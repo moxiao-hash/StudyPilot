@@ -17,6 +17,7 @@ import {
   submitKey as apiSubmitKey,
   defaultBaseUrl,
   getSessionData,
+  decideTaskAction,
   hasTrialAuthorization,
   logoutLocalTrial,
   openEventStream,
@@ -29,6 +30,7 @@ import {
   type SessionSummary,
   type WireEvent,
 } from './floatingAgentClient'
+import type { TaskActionView } from './AgentTaskActionCard.vue'
 import type { PendingQuestionView } from './AgentQuestionCard.vue'
 import { extractPageContextFromWindow, type PageContextPayload } from './pageContext'
 
@@ -165,11 +167,52 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const activeTurn = ref<TurnView | null>(null)
   const pendingQuestion = ref<PendingQuestionView | null>(null)
   const questionSubmitting = ref(false)
+  const taskActions = ref<Record<string, TaskActionView>>({})
+  const taskActionBusy = ref<Record<string, boolean>>({})
+
+  function readTaskAction(value: unknown): TaskActionView | null {
+    if (!value || typeof value !== 'object') return null
+    const entry = value as TaskActionView
+    if (typeof entry.actionId !== 'string' || !/^[0-9a-f-]{36}$/.test(entry.actionId)
+      || typeof entry.summary !== 'string' || typeof entry.status !== 'string') return null
+    if (entry.status === 'WAITING_CONFIRMATION' && entry.expiresAt
+      && Date.parse(entry.expiresAt) <= Date.now()) return { ...entry, status: 'EXPIRED' }
+    return entry
+  }
+
+  async function updateTaskAction(actionId: string, decision: 'confirm' | 'reject' | 'refresh') {
+    const sid = sessionId.value
+    const generation = sessionGen
+    const entry = taskActions.value[actionId]
+    if (!sid || !entry || taskActionBusy.value[actionId]) return
+    if (decision !== 'refresh' && entry.status !== 'WAITING_CONFIRMATION') return
+    taskActionBusy.value[actionId] = true
+    try {
+      const data = decision === 'refresh'
+        ? await getSessionData(activeBaseUrl, sid, `task-actions/${encodeURIComponent(actionId)}`)
+        : await decideTaskAction(activeBaseUrl, sid, actionId, decision)
+      const action = readTaskAction(data)
+      if (!action || action.actionId !== actionId) throw Error('Invalid task action')
+      if (generation === sessionGen) taskActions.value[actionId] = action
+    } catch {
+      if (generation === sessionGen) taskActions.value[actionId] = { ...entry, status: 'UNKNOWN' }
+    } finally {
+      if (generation === sessionGen) taskActionBusy.value[actionId] = false
+    }
+  }
   const sessionHistory = ref<SessionSummary[]>([])
   const showHistory = ref(false)
   const lastBoundPageContext = ref<string | null>(null)
   const compactionNotice = ref<string | null>(null)
   const currentPageContext = ref<PageContextPayload>({})
+
+  function recoverTaskActions() {
+    for (const action of Object.values(taskActions.value)) {
+      if (['SUCCEEDED', 'FAILED', 'REJECTED', 'EXPIRED'].includes(action.status)) continue
+      taskActions.value[action.actionId] = { ...action, status: 'UNKNOWN' }
+      void updateTaskAction(action.actionId, 'refresh')
+    }
+  }
 
   function setPageContext(ctx: PageContextPayload): void {
     currentPageContext.value = ctx
@@ -262,6 +305,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       }
       case 'PROGRESS': {
         const stage = e.payload?.stage
+        if (stage === 'task-action') {
+          const action = readTaskAction(e.payload?.action)
+          if (action) taskActions.value[action.actionId] = action
+        }
         if (stage === 'interaction') {
           pendingQuestion.value = null
         } else if (stage === 'page-context' || stage === 'compaction') {
@@ -324,6 +371,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     stopRequested.value = false
     pendingQuestion.value = null
     compactionNotice.value = null
+    taskActions.value = {}
+    taskActionBusy.value = {}
   }
 
   function replayHistoryWithUserMessages(
@@ -525,6 +574,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
           replayHistoryWithUserMessages(snap, (history.events ?? []) as WireEvent[])
           working.value = snap.status === 'RUNNING' || snap.status === 'CANCELLING'
           sessionId.value = saved
+          recoverTaskActions()
           runtimeSource.value = (snap.runtimeSource as RuntimeSource | undefined) ?? null
           restorePending.value = false
           lastError.value = null
@@ -893,6 +943,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       replayHistoryWithUserMessages(snap, (history.events ?? []) as WireEvent[])
       working.value = snap.status === 'RUNNING' || snap.status === 'CANCELLING'
       sessionId.value = targetSessionId
+      recoverTaskActions()
       configVersion.value = typeof snap.configVersion === 'string' ? snap.configVersion : configVersion.value
       runtimeSource.value = (snap.runtimeSource as RuntimeSource | undefined) ?? null
       restorePending.value = false
@@ -984,6 +1035,9 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     activeTurnId,
     toolCalls,
     pendingQuestion,
+    taskActions,
+    taskActionBusy,
+    updateTaskAction,
     sessionHistory,
     showHistory,
     lastBoundPageContext,

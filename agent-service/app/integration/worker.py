@@ -69,6 +69,7 @@ def build_worker_command(
     mode: str = "offline-mock",
     base_url: str | None = None,
     business_source: str = "synthetic-fixture",
+    task_action_fixture: bool = False,
 ) -> tuple[list[str], dict[str, str]]:
     """组装真实 dsh CLI 启动命令与环境（环境白名单清洗，杜绝宿主机密钥泄漏）。"""
     import os
@@ -170,7 +171,8 @@ def build_worker_command(
                         "        transport: offline-mock\n"
                         "        provider: mock\n"
                         "        model: mock-m1\n"
-                        f"        businessSource: {business_source}\n")
+                        f"        businessSource: {business_source}\n"
+                        + ("        taskActionFixture: true\n" if task_action_fixture else ""))
         llm_overlay = ""
         if mode == "deepseek-official":
             # Plugin bundle disables llm-deepseek for its offline evidence profile;
@@ -250,6 +252,7 @@ class ControlWorker:
         on_request: Callable[[str, dict], None] | None = None,
         business_client=None,
         business_binding_manager=None,
+        task_actions=None,
     ) -> None:
         self.session_id = session_id
         self.command = command
@@ -262,6 +265,8 @@ class ControlWorker:
         self.on_request = on_request
         self.business_client = business_client
         self.business_binding_manager = business_binding_manager
+        self.task_actions = task_actions
+        self._task_action_turn = None
         self._request_evidence: dict[str, dict] = {}
         self._budget_reservations: set[str] = set()
         self._stdin_lock = threading.Lock()
@@ -327,6 +332,11 @@ class ControlWorker:
                 self.ready_info = msg
                 self._ready.set()
             elif kind == "event":
+                projected = msg.get("event") or {}
+                if projected.get("type") == "TURN_STARTED":
+                    self._task_action_turn = projected.get("turnId")
+                elif projected.get("type") == "TURN_FINISHED" and projected.get("turnId") == self._task_action_turn:
+                    self._task_action_turn = None
                 if self.on_event is not None:
                     try:
                         self.on_event(msg.get("sessionId", ""), msg.get("event") or {})
@@ -356,6 +366,7 @@ class ControlWorker:
             return
         tool_name = msg.get("toolName")
         arguments = msg.get("arguments", {})
+        action_turn = self._task_action_turn
 
         # 首先核验当前会话绑定！若已解绑，严禁返回任何旧缓存或发起调用
         current_binding = (
@@ -418,11 +429,13 @@ class ControlWorker:
                 if not self.business_client:
                     raise BusinessClientError("Java 业务客户端未配置", code="UNAVAILABLE")
 
-                res = self.business_client.invoke(
-                    token=token,
-                    tool_name=tool_name,
-                    arguments=arguments,
-                )
+                if self.task_actions is not None and tool_name == "learning.task.update":
+                    if not isinstance(arguments, dict) or not action_turn:
+                        raise BusinessClientError("任务参数无效", code="INVALID_ARGUMENT")
+                    action = self.task_actions.preview(token, self.session_id, action_turn, arguments)
+                    res = {"action": action}
+                else:
+                    res = self.business_client.invoke(token=token, tool_name=tool_name, arguments=arguments)
 
                 # 发布前再次核验绑定与 generation！如果在执行期间会话被 unbind 或重绑轮换，拒绝以 ok=true 发布旧结果
                 active_binding = (
@@ -437,6 +450,12 @@ class ControlWorker:
                 ):
                     raise BusinessClientError("会话在执行期间已被解除绑定或生命周期已轮换", code="UNAUTHORIZED")
 
+                if self.task_actions is not None and tool_name == "learning.task.update":
+                    # Persist provenance before acknowledging a preview to the model.
+                    self.on_event(self.session_id, {
+                        "eventId": "m4-preview:" + action["actionId"], "type": "PROGRESS",
+                        "payload": {"stage": "task-action", "action": action},
+                    })
                 response = (True, res, None)
             except BusinessClientError as exc:
                 clean = self._sanitize_error(str(exc), token)

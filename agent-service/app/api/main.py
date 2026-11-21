@@ -52,6 +52,7 @@ from app.integration.business_client import (
     BusinessServerError,
     BusinessNetworkError,
 )
+from app.integration.task_actions import ACTION_ID, FixtureTaskActions
 from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
 
 PROTOCOL_VERSION = "1.0-draft"
@@ -173,6 +174,7 @@ def create_app(
     local_direct_enabled: bool = False,
     business_client: JavaBusinessClient | None = None,
     business_binding_manager: BusinessBindingManager | None = None,
+    task_action_fixture: bool = False,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -194,6 +196,10 @@ def create_app(
         business_client = JavaBusinessClient()
     if business_binding_manager is None:
         business_binding_manager = BusinessBindingManager(client=business_client)
+
+    task_actions = FixtureTaskActions(business_client) if task_action_fixture else None
+    if task_actions and official_only:
+        raise ValueError("M4 fixture cannot run in official mode")
 
     access = OfficialTrialAccess.load(
         official_trial,
@@ -439,6 +445,7 @@ def create_app(
             mode=mode,
             base_url=base_url,
             business_source=business_source,
+            task_action_fixture=bool(task_actions and mode == "offline-mock" and business_source == "java-real"),
         )
         worker = ControlWorker(
             session_id=rec.session_id,
@@ -450,6 +457,7 @@ def create_app(
             on_request=_on_request,
             business_client=business_client,
             business_binding_manager=business_binding_manager,
+            task_actions=task_actions if mode == "offline-mock" and business_source == "java-real" else None,
         )
         worker.start()
         return worker
@@ -1254,6 +1262,44 @@ def create_app(
         manager.close(sid)
         business_binding_manager.unbind(sid)
         return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid}))
+
+    def _action_binding(sid: str, action_id: str, request: Request):
+        rec = manager.get(sid)
+        if (task_actions is None or rec is None or rec.extra.get("mode") != "offline-mock"
+                or not rec.extra.get("businessOwner") or not ACTION_ID.fullmatch(action_id)):
+            raise HTTPException(404, "任务操作不存在")
+        _authorize_session(sid, request)
+        if not any(row.get("type") == "PROGRESS" and row.get("payload", {}).get("stage") == "task-action"
+                   and row.get("eventId") == "m4-preview:" + action_id
+                   for row in manager.read_events(sid, 1)):
+            raise HTTPException(404, "任务操作不存在")
+        binding = business_binding_manager.get(sid)
+        if binding is None or binding.owner_id != rec.extra["businessOwner"]:
+            raise HTTPException(401, "缺少有效业务身份")
+        return binding
+
+    @app.get("/agent/v1/sessions/{sid}/task-actions/{action_id}")
+    async def task_action_status(sid: str, action_id: str, request: Request):
+        binding = await asyncio.to_thread(_action_binding, sid, action_id, request)
+        try:
+            return await asyncio.to_thread(task_actions.read, binding.token, action_id)
+        except BusinessClientError as exc:
+            raise HTTPException(502, "暂时无法查询操作结果") from exc
+
+    @app.post("/agent/v1/sessions/{sid}/task-actions/{action_id}/{decision}")
+    async def task_action_decision(sid: str, action_id: str, decision: str, request: Request):
+        if decision not in ("confirm", "reject"):
+            raise HTTPException(404, "操作不存在")
+        binding = await asyncio.to_thread(_action_binding, sid, action_id, request)
+        try:
+            action = await asyncio.to_thread(task_actions.decide, binding.token, action_id, decision)
+            _on_worker_event(sid, {
+                "eventId": f"m4-status:{action_id}:{action['status']}", "type": "PROGRESS",
+                "payload": {"stage": "task-action", "action": action},
+            })
+            return action
+        except BusinessClientError as exc:
+            raise HTTPException(502, "决定结果待核对，请查询操作状态") from exc
 
     @app.get("/agent/v1/sessions/{sid}/snapshot")
     async def snapshot(sid: str, request: Request) -> JSONResponse:
