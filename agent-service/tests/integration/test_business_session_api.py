@@ -248,3 +248,109 @@ def test_m4_fixture_rejects_protected_ports_and_untrusted_urls():
         client.base_url = url
         with pytest.raises(ValueError, match='dedicated loopback'):
             FixtureTaskActions(client)
+
+
+def test_m4_recovery_matrix_preserves_result_error_expiry_and_heals_event_log(tmp_path, mock_business_client):
+    from app.integration.task_actions import FixtureTaskActions
+
+    mock_business_client.base_url = 'http://127.0.0.1:32481'
+    worker = MagicMock()
+    worker.pid = 1234
+    worker.ready_info = {'driver': 'mock', 'plugin': 'mock'}
+    worker.call.return_value = {'status': 'ACCEPTED', 'turn': None}
+    worker.is_alive.return_value = True
+    app = create_app(
+        state_dir=tmp_path / 'state',
+        worker_factory=lambda _: worker,
+        business_client=mock_business_client,
+        task_action_fixture=True,
+    )
+    client = TestClient(app)
+    alice = {'X-StudyPilot-Business-Token': 'tok-alice'}
+    sid = client.post('/agent/v1/sessions', headers=alice, json={
+        'mode': 'offline-mock',
+        'identity': {'issuer': 'studypilot-java', 'subjectRef': 'dev-user'},
+    }).json()['session']['sessionId']
+
+    # 1. Deterministic idempotency key on same preview retry + optional argument preservation
+    captured_keys = []
+
+    def preview_stub(method, path, token, body=None):
+        captured_keys.append(body['idempotencyKey'])
+        return {
+            'actionId': '11111111-1111-4111-8111-111111111111',
+            'executionId': '22222222-2222-4222-8222-222222222222',
+            'toolName': 'learning.task.update',
+            'status': 'WAITING_CONFIRMATION',
+            'summary': '更新学习任务状态为 COMPLETED',
+            'expiresAt': '2099-11-21T00:00:00Z',
+            'arguments': {
+                'taskId': 'task-1', 'expectedVersion': 1, 'status': 'COMPLETED',
+                'actualMinutes': 25, 'reason': '完成实验',
+            },
+        }
+
+    mock_business_client._request.side_effect = preview_stub
+    helper = FixtureTaskActions(mock_business_client)
+    first_preview = helper.preview('tok-alice', sid, 'turn-0001', {
+        'taskId': 'task-1', 'expectedVersion': 1, 'status': 'COMPLETED',
+        'actualMinutes': 25, 'reason': '完成实验',
+    })
+    second_preview = helper.preview('tok-alice', sid, 'turn-0001', {
+        'taskId': 'task-1', 'expectedVersion': 1, 'status': 'COMPLETED',
+        'actualMinutes': 25, 'reason': '完成实验',
+    })
+    assert first_preview['operationId'] == second_preview['operationId']
+    assert captured_keys[0] == captured_keys[1]
+    assert first_preview['arguments']['actualMinutes'] == 25
+    assert first_preview['arguments']['reason'] == '完成实验'
+
+    # 2. Full recovery matrix: WAITING_CONFIRMATION, SUCCEEDED (+result), FAILED (+error), REJECTED, EXPIRED
+    scenarios = [
+        ('11111111-1111-4111-8111-111111111111', {
+            'status': 'WAITING_CONFIRMATION', 'expiresAt': '2099-11-21T00:00:00Z',
+        }, 'WAITING_CONFIRMATION', False),
+        ('22222222-2222-4222-8222-222222222222', {
+            'status': 'SUCCEEDED', 'expiresAt': '2099-11-21T00:00:00Z',
+            'result': {'id': 'task-1', 'status': 'COMPLETED', 'version': 2, 'title': 'M4 Task'},
+        }, 'SUCCEEDED', True),
+        ('33333333-3333-4333-8333-333333333333', {
+            'status': 'FAILED', 'expiresAt': '2099-11-21T00:00:00Z',
+            'error': '学习任务版本冲突：预期版本 1，当前版本 2',
+        }, 'FAILED', True),
+        ('44444444-4444-4444-8444-444444444444', {
+            'status': 'REJECTED', 'expiresAt': '2099-11-21T00:00:00Z',
+        }, 'REJECTED', True),
+        ('55555555-5555-4555-8555-555555555555', {
+            'status': 'WAITING_CONFIRMATION', 'expiresAt': '2020-01-01T00:00:00Z',
+        }, 'EXPIRED', True),
+    ]
+    for aid, patch, expected_status, should_heal in scenarios:
+        base_action = {
+            'actionId': aid,
+            'executionId': '99999999-9999-4999-8999-999999999999',
+            'toolName': 'learning.task.update',
+            'status': 'WAITING_CONFIRMATION',
+            'summary': f'Action {aid[:4]}',
+            'expiresAt': '2099-11-21T00:00:00Z',
+            'arguments': {'taskId': 'task-1', 'expectedVersion': 1, 'status': 'COMPLETED'},
+        }
+        app.state.manager.append_event(sid, 'm4-preview:' + aid, 'PROGRESS', {
+            'stage': 'task-action', 'action': base_action,
+        })
+        mock_business_client._request.side_effect = None
+        mock_business_client._request.return_value = {**base_action, **patch}
+        resp = client.get(f'/agent/v1/sessions/{sid}/task-actions/{aid}', headers=alice)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body['status'] == expected_status
+        if expected_status == 'SUCCEEDED':
+            assert body['result']['version'] == 2
+            assert body['result']['status'] == 'COMPLETED'
+        if expected_status == 'FAILED':
+            assert '版本冲突' in body['error']
+        healed = [
+            row for row in app.state.manager.read_events(sid, 1)
+            if row.get('eventId') == f'm4-status:{aid}:{expected_status}'
+        ]
+        assert bool(healed) is should_heal

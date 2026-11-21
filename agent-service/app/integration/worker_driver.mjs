@@ -246,11 +246,16 @@ export function createLineBuffer(onLine, { maxBytes = 1024 * 1024, onLog } = {})
 function registerTaskActionPreview(ctx, business) {
   ctx.tools.register({
     name: 'learning.task.update',
-    description: '预览学习任务状态变更。用户必须在页面确认卡作出决定。预览结果不能当作任务已更新。',
+    description: '预览学习任务状态变更。用户必须在页面确认卡作出决定，聊天回复“好的”不会确认变更。预览结果不能当作任务已更新。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        taskId: { type: 'string' }, expectedVersion: { type: 'integer' }, status: { type: 'string' },
+        taskId: { type: 'string' },
+        expectedVersion: { type: 'integer' },
+        status: { type: 'string' },
+        scheduledDate: { type: 'string' },
+        reason: { type: 'string' },
+        actualMinutes: { type: 'integer' },
       },
       required: ['taskId', 'expectedVersion', 'status'],
     },
@@ -262,7 +267,15 @@ function registerTaskActionPreview(ctx, business) {
       if (!exec.agent || !ctx.agents.roots().includes(exec.agent)) {
         throw Error('任务操作只允许主会话预览')
       }
-      return business.invoke('learning.task.update', args)
+      const clean = {
+        taskId: args.taskId,
+        expectedVersion: args.expectedVersion,
+        status: args.status,
+      }
+      if (typeof args.scheduledDate === 'string' && args.scheduledDate.length > 0) clean.scheduledDate = args.scheduledDate
+      if (typeof args.reason === 'string' && args.reason.length > 0) clean.reason = args.reason
+      if (Number.isInteger(args.actualMinutes)) clean.actualMinutes = args.actualMinutes
+      return business.invoke('learning.task.update', clean)
     },
   })
 }
@@ -285,7 +298,9 @@ async function main(ctx, config = {}) {
     ctx.studyPilotBusiness = businessRpc.service
   }
 
-  if (config.taskActionFixture === true && config.transport === 'offline-mock' && isReal) {
+  const fixturePreview = config.taskActionFixture === true && config.transport === 'offline-mock'
+  const officialPreview = config.officialTaskPreview === true && ['official', 'fake-wire'].includes(config.transport)
+  if (isReal && (fixturePreview || officialPreview)) {
     registerTaskActionPreview(ctx, businessRpc.service)
   }
 

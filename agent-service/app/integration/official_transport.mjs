@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto'
 const pending = new Map()
 const MAX_BODY_BYTES = 48_000
 const MAX_RESPONSE_BYTES = 2_000_000
-// Nine reviewed read tools plus native questions; fixed reversible wire names, no writes.
+// Nine reviewed read tools plus native questions and an opt-in governed preview.
 const TOOL_INTERN_TO_EXTERN = Object.freeze({
   'roadmap.current.get': 'roadmap_current_get',
   'roadmap.node.get': 'roadmap_node_get',
   'learning.tasks.list': 'learning_tasks_list',
+  'learning.task.update': 'learning_task_update',
   'assessment.mastery.list': 'assessment_mastery_list',
   'schedule.today.get': 'schedule_today_get',
   'schedule.unfinished.get': 'schedule_unfinished_get',
@@ -58,7 +59,7 @@ function isPrefixOfValidTool(str) {
 }
 
 // 入站流式：外部下划线工具名 → 内部点号名；名称可能跨 chunk 分片，按 index 累积到完整外部名后还原为单个内部名。
-function createInboundToolNameMapper() {
+function createInboundToolNameMapper(allowedTools) {
   const states = new Map() // index -> { accum: string, resolved: string | null, emitted: boolean }
   return {
     // 原地还原事件中的 tool_calls 名称（外部合法名 → 内部点号名）；未知名称立即抛出阻断。
@@ -81,6 +82,7 @@ function createInboundToolNameMapper() {
             }
             const target = TOOL_EXTERN_TO_INTERN[state.accum] ?? (tools.has(state.accum) ? state.accum : undefined)
             if (target !== undefined) {
+              if (!allowedTools.has(target)) throw Error('official inbound tool is disabled')
               state.resolved = target
               if (!state.emitted) {
                 call.function.name = target
@@ -139,7 +141,7 @@ function keys(value, allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) throw Error('unsupported official request shape')
 }
 
-function validate(input, init, endpoint, sessionId, allowCompaction) {
+function validate(input, init, endpoint, sessionId, allowCompaction, allowedTools) {
   if (typeof input !== 'string' || input !== endpoint || init?.method !== 'POST') throw Error('official target blocked')
   const headers = new Headers(init.headers)
   const sid = headers.get('x-deepseek-harness-session-id')
@@ -168,26 +170,28 @@ function validate(input, init, endpoint, sessionId, allowCompaction) {
       for (const call of message.tool_calls) {
         keys(call, ['id', 'type', 'function'])
         keys(call.function, ['name', 'arguments'])
-        if (call.type !== 'function' || typeof call.id !== 'string' || !tools.has(call.function.name) || typeof call.function.arguments !== 'string') throw Error('official tool call rejected')
+        if (call.type !== 'function' || typeof call.id !== 'string' || !allowedTools.has(call.function.name) || typeof call.function.arguments !== 'string') throw Error('official tool call rejected')
       }
     }
     if (message.tool_call_id !== undefined && typeof message.tool_call_id !== 'string') throw Error('invalid tool result')
   }
   if (body.tools !== undefined) {
-    if (!Array.isArray(body.tools) || body.tools.length > tools.size) throw Error('official tool count bound')
+    if (!Array.isArray(body.tools) || body.tools.length > allowedTools.size) throw Error('official tool count bound')
     for (const tool of body.tools) {
       keys(tool, ['type', 'function'])
       keys(tool.function, ['name', 'description', 'parameters'])
-      if (tool.type !== 'function' || !tools.has(tool.function.name)) throw Error('official tool rejected')
+      if (tool.type !== 'function' || !allowedTools.has(tool.function.name)) throw Error('official tool rejected')
     }
   }
   if (body.temperature !== undefined && (typeof body.temperature !== 'number' || !Number.isFinite(body.temperature) || body.temperature < 0 || body.temperature > 2)) throw Error('invalid temperature')
   if (body.stop !== undefined && !(typeof body.stop === 'string' || Array.isArray(body.stop) && body.stop.length <= 16 && body.stop.every(s => typeof s === 'string'))) throw Error('invalid stop')
 }
 
-export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl, timeoutMs = 30_000, allowCompaction = false }) {
+export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl, timeoutMs = 30_000, allowCompaction = false, allowTaskPreview = false }) {
+  const allowedTools = new Set(tools)
+  if (!allowTaskPreview) allowedTools.delete('learning.task.update')
   return async (input, init) => {
-    validate(input, init, endpoint, sessionId, allowCompaction)
+    validate(input, init, endpoint, sessionId, allowCompaction, allowedTools)
     if (!apiKey) throw Error('official key missing')
     init.signal?.throwIfAborted()
     const { reservationId } = await rpc('reserve', {})
@@ -223,7 +227,7 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
     }
     let bytes = 0, line = '', usage, usages = 0, done = false, invalid = false, terminal = false
     const decoder = new TextDecoder()
-    const toolNameMapper = createInboundToolNameMapper()
+    const toolNameMapper = createInboundToolNameMapper(allowedTools)
     const mappedLines = []
     const consume = text => {
       line += text
@@ -322,5 +326,5 @@ if (process.env.STUDYPILOT_OFFICIAL_TRANSPORT === '1') {
   const target = process.env.STUDYPILOT_OFFICIAL_TEST_TARGET || 'https://api.deepseek.com/chat/completions'
   const url = new URL(target)
   if (target !== 'https://api.deepseek.com/chat/completions' && !(url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname) && url.pathname === '/chat/completions' && !url.search && !url.username && !url.password)) throw Error('invalid offline wire target')
-  globalThis.fetch = createGuardedFetch({ endpoint: target, sessionId: process.env.STUDYPILOT_OFFICIAL_SESSION, apiKey: process.env.STUDYPILOT_DEEPSEEK_KEY, rpc: budgetRpc, fetchImpl: globalThis.fetch.bind(globalThis), allowCompaction: true })
+  globalThis.fetch = createGuardedFetch({ endpoint: target, sessionId: process.env.STUDYPILOT_OFFICIAL_SESSION, apiKey: process.env.STUDYPILOT_DEEPSEEK_KEY, rpc: budgetRpc, fetchImpl: globalThis.fetch.bind(globalThis), allowCompaction: true, allowTaskPreview: process.env.STUDYPILOT_OFFICIAL_TASK_PREVIEW === '1' })
 }

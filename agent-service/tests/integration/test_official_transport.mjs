@@ -6,9 +6,9 @@ import { createGuardedFetch } from '../../app/integration/official_transport.mjs
 const endpoint = 'http://127.0.0.1:12345/chat/completions'
 const body = () => JSON.stringify({ model: 'deepseek-flash', messages: [{ role: 'user', content: '合成测试' }], stream: true, stream_options: { include_usage: true }, thinking: { type: 'disabled' }, max_tokens: 2048 })
 const options = () => ({ method: 'POST', body: body(), headers: { authorization: 'Bearer fake', 'x-deepseek-harness-session-id': 's1' } })
-function setup(response) {
+function setup(response, config = {}) {
   const calls = [], rpcCalls = []
-  const fetch = createGuardedFetch({ endpoint, sessionId: 's1', apiKey: 'sk-fake-only', rpc: async (action, payload) => { rpcCalls.push({ action, ...payload }); return action === 'reserve' ? { reservationId: `r${rpcCalls.length}` } : {} }, fetchImpl: async (...args) => { calls.push(args); return response?.() ?? new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }) } })
+  const fetch = createGuardedFetch({ endpoint, sessionId: 's1', apiKey: 'sk-fake-only', rpc: async (action, payload) => { rpcCalls.push({ action, ...payload }); return action === 'reserve' ? { reservationId: `r${rpcCalls.length}` } : {} }, fetchImpl: async (...args) => { calls.push(args); return response?.() ?? new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }) }, ...config })
   return { fetch, calls, rpcCalls }
 }
 
@@ -108,4 +108,15 @@ test('M3 advertises only the nine reviewed reads and native question tool with r
     await assert.rejects(s.fetch(endpoint, { ...options(), body: JSON.stringify({ ...JSON.parse(body()), tools: [{ type: 'function', function: { name: forbidden, parameters: {} } }] }) }))
     assert.equal(s.rpcCalls.length, 0)
   }
+})
+
+test('only configured sessions can advertise the governed task preview', async () => {
+  const action = { type: 'function', function: { name: 'learning.task.update', parameters: { type: 'object' } } }
+  const init = { ...options(), body: JSON.stringify({ ...JSON.parse(body()), tools: [action] }) }
+  const disabled = setup()
+  await assert.rejects(disabled.fetch(endpoint, init), /official tool rejected/)
+  assert.equal(disabled.rpcCalls.length, 0)
+  const enabled = setup(undefined, { allowTaskPreview: true })
+  await (await enabled.fetch(endpoint, init)).text()
+  assert.equal(JSON.parse(enabled.calls[0][1].body).tools[0].function.name, 'learning_task_update')
 })

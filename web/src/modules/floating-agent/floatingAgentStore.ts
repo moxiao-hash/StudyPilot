@@ -175,8 +175,10 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     const entry = value as TaskActionView
     if (typeof entry.actionId !== 'string' || !/^[0-9a-f-]{36}$/.test(entry.actionId)
       || typeof entry.summary !== 'string' || typeof entry.status !== 'string') return null
-    if (entry.status === 'WAITING_CONFIRMATION' && entry.expiresAt
-      && Date.parse(entry.expiresAt) <= Date.now()) return { ...entry, status: 'EXPIRED' }
+    if ((entry.status === 'WAITING_CONFIRMATION' || entry.status === 'WAITING_AUTHORIZATION')
+      && entry.expiresAt && Date.parse(entry.expiresAt) <= Date.now()) {
+      return { ...entry, status: 'EXPIRED' }
+    }
     return entry
   }
 

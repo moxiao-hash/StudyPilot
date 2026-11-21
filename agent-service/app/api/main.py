@@ -175,6 +175,7 @@ def create_app(
     business_client: JavaBusinessClient | None = None,
     business_binding_manager: BusinessBindingManager | None = None,
     task_action_fixture: bool = False,
+    official_task_preview: bool = False,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -197,9 +198,12 @@ def create_app(
     if business_binding_manager is None:
         business_binding_manager = BusinessBindingManager(client=business_client)
 
-    task_actions = FixtureTaskActions(business_client) if task_action_fixture else None
-    if task_actions and official_only:
+    if task_action_fixture and official_only:
         raise ValueError("M4 fixture cannot run in official mode")
+    if official_task_preview and not official_only:
+        raise ValueError("official task preview requires an official-only service")
+    task_actions = FixtureTaskActions(business_client) if task_action_fixture or official_task_preview else None
+    action_mode = "deepseek-official" if official_task_preview else "offline-mock"
 
     access = OfficialTrialAccess.load(
         official_trial,
@@ -445,7 +449,8 @@ def create_app(
             mode=mode,
             base_url=base_url,
             business_source=business_source,
-            task_action_fixture=bool(task_actions and mode == "offline-mock" and business_source == "java-real"),
+            task_action_fixture=task_action_fixture and mode == "offline-mock" and business_source == "java-real",
+            official_task_preview=official_task_preview and mode == "deepseek-official" and business_source == "java-real",
         )
         worker = ControlWorker(
             session_id=rec.session_id,
@@ -457,7 +462,7 @@ def create_app(
             on_request=_on_request,
             business_client=business_client,
             business_binding_manager=business_binding_manager,
-            task_actions=task_actions if mode == "offline-mock" and business_source == "java-real" else None,
+            task_actions=task_actions if mode == action_mode and business_source == "java-real" else None,
         )
         worker.start()
         return worker
@@ -1265,7 +1270,8 @@ def create_app(
 
     def _action_binding(sid: str, action_id: str, request: Request):
         rec = manager.get(sid)
-        if (task_actions is None or rec is None or rec.extra.get("mode") != "offline-mock"
+        if (task_actions is None or rec is None or rec.extra.get("mode") != action_mode
+                or rec.extra.get("businessSource") != "java-real"
                 or not rec.extra.get("businessOwner") or not ACTION_ID.fullmatch(action_id)):
             raise HTTPException(404, "任务操作不存在")
         _authorize_session(sid, request)
@@ -1278,11 +1284,21 @@ def create_app(
             raise HTTPException(401, "缺少有效业务身份")
         return binding
 
+    def _persist_task_action_status(sid: str, action_id: str, action: dict) -> None:
+        _on_worker_event(sid, {
+            "eventId": f"m4-status:{action_id}:{action['status']}",
+            "type": "PROGRESS",
+            "payload": {"stage": "task-action", "action": action},
+        })
+
     @app.get("/agent/v1/sessions/{sid}/task-actions/{action_id}")
     async def task_action_status(sid: str, action_id: str, request: Request):
         binding = await asyncio.to_thread(_action_binding, sid, action_id, request)
         try:
-            return await asyncio.to_thread(task_actions.read, binding.token, action_id)
+            action = await asyncio.to_thread(task_actions.read, binding.token, action_id)
+            if action["status"] != "WAITING_CONFIRMATION":
+                _persist_task_action_status(sid, action_id, action)
+            return action
         except BusinessClientError as exc:
             raise HTTPException(502, "暂时无法查询操作结果") from exc
 
@@ -1293,10 +1309,7 @@ def create_app(
         binding = await asyncio.to_thread(_action_binding, sid, action_id, request)
         try:
             action = await asyncio.to_thread(task_actions.decide, binding.token, action_id, decision)
-            _on_worker_event(sid, {
-                "eventId": f"m4-status:{action_id}:{action['status']}", "type": "PROGRESS",
-                "payload": {"stage": "task-action", "action": action},
-            })
+            _persist_task_action_status(sid, action_id, action)
             return action
         except BusinessClientError as exc:
             raise HTTPException(502, "决定结果待核对，请查询操作状态") from exc

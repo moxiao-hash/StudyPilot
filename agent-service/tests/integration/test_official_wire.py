@@ -370,3 +370,59 @@ def test_m3_native_compaction_on_fake_wire_stays_inside_transport_and_budget_bou
         assert 'x-deepseek-harness-compact' not in req['headers']
     assert client.app.state.budget_manager.get_state().dispatches == len(fake_wire.requests)
     assert len(fake_wire.requests) == 14 + len(summaries), 'compaction must not fork a second conversation loop'
+
+
+def test_governed_online_preview_uses_harness_tool_and_requires_java_decision(tmp_path, fake_wire):
+    from app.api.main import create_app
+    from app.integration.business_client import ALLOWED_BUSINESS_TOOLS, JavaBusinessClient
+
+    action = {
+        'actionId': '11111111-1111-1111-1111-111111111111',
+        'executionId': '22222222-2222-2222-2222-222222222222',
+        'toolName': 'learning.task.update', 'status': 'WAITING_CONFIRMATION',
+        'summary': 'Test task', 'expiresAt': '2099-11-21T00:00:00Z',
+        'arguments': {'taskId': 'test-task', 'expectedVersion': 1, 'status': 'COMPLETED'},
+    }
+    business = Mock(spec=JavaBusinessClient)
+    business.base_url = 'http://127.0.0.1:32481'
+    business.identity.return_value = {'ownerId': 'fixture-owner', 'allowedTools': list(ALLOWED_BUSINESS_TOOLS)}
+    business._request.side_effect = [action, {**action, 'status': 'REJECTED'}]
+    app = create_app(
+        state_dir=tmp_path / 'state',
+        integration={'runtime_root': str(tmp_path / 'runtime'), 'harness_root': HARNESS_ROOT,
+                     'plugin_worktree': PLUGIN_WORKTREE, 'mock_requests': '', 'base_url': fake_wire.base_url},
+        official_trial={'enabled': True, 'owner': OWNER, 'access_token': TOKEN,
+                        'allowed_origins': ['http://localhost:5173'], 'allowed_hosts': ['testserver']},
+        official_test_client_hosts=('testclient',),
+        trial_budget_manager=TrialBudgetManager(tmp_path / 'budget.json', bootstrap=True),
+        business_client=business, official_only=True, official_task_preview=True,
+    )
+
+    def respond(_path, _auth, body):
+        if any(m['role'] == 'tool' for m in body['messages']):
+            delta = {'content': '等待用户确认'}
+            finish = 'stop'
+        else:
+            delta = {'tool_calls': [{'index': 0, 'id': 'call_preview', 'type': 'function', 'function': {
+                'name': 'learning_task_update', 'arguments': json.dumps(action['arguments']),
+            }}]}
+            finish = 'tool_calls'
+        base = {'id': 'cmpl-preview', 'model': 'deepseek-flash', 'object': 'chat.completion.chunk'}
+        first = {**base, 'choices': [{'index': 0, 'delta': {'role': 'assistant', **delta}, 'finish_reason': None}]}
+        end = {**base, 'choices': [{'index': 0, 'delta': {}, 'finish_reason': finish}],
+               'usage': {'prompt_tokens': 80, 'completion_tokens': 25, 'total_tokens': 105}}
+        return 200, {'Content-Type': 'text/event-stream'}, [f'data: {json.dumps(frame)}\n\n' for frame in (first, end)] + ['data: [DONE]\n\n']
+
+    fake_wire.handler_fn = respond
+    with TestClient(app, headers={**HEADERS, 'X-StudyPilot-Business-Token': 'test-business'}) as client:
+        sid = create(client)
+        prompt(client, sid, 'preview-turn', '预览任务变更并等待确认')
+        assert wait_turn(client, sid)['payload']['endReason'] == 'COMPLETED'
+        assert any(item['function']['name'] == 'learning_task_update' for item in fake_wire.requests[0]['body']['tools'])
+        assert any(event.get('payload', {}).get('action', {}).get('status') == 'WAITING_CONFIRMATION'
+                   for event in events(client, sid))
+        path = f"/agent/v1/sessions/{sid}/task-actions/{action['actionId']}/reject"
+        assert [call.args[1].rsplit('/', 1)[1] for call in business._request.call_args_list] == ['preview']
+        assert client.post(path, headers={'Authorization': 'Bearer invalid'}).status_code == 401
+        assert client.post(path).json()['status'] == 'REJECTED'
+        assert [call.args[1].rsplit('/', 1)[1] for call in business._request.call_args_list] == ['preview', 'reject']

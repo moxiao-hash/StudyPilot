@@ -61,8 +61,29 @@ class FixtureTaskActions:
         status = action['status']
         if status in ('WAITING_CONFIRMATION', 'WAITING_AUTHORIZATION') and expired:
             status = 'EXPIRED'
-        args = {key: action['arguments'][key] for key in ('taskId', 'expectedVersion', 'status')
-                if key in action['arguments']}
-        return {'actionId': action['actionId'], 'executionId': action['executionId'],
-                'summary': action['summary'], 'status': status, 'arguments': args,
-                'expiresAt': action['expiresAt']}
+        args = {
+            key: action['arguments'][key]
+            for key in ('taskId', 'expectedVersion', 'status', 'scheduledDate', 'reason', 'actualMinutes')
+            if key in action['arguments'] and action['arguments'][key] is not None
+        }
+        view = {
+            'actionId': action['actionId'],
+            'executionId': action['executionId'],
+            'summary': action['summary'],
+            'status': status,
+            'arguments': args,
+            'expiresAt': action['expiresAt'],
+        }
+        raw_result = action.get('result')
+        if isinstance(raw_result, dict):
+            result_view = {
+                key: raw_result[key]
+                for key in ('id', 'title', 'status', 'version', 'scheduledDate', 'completedAt', 'actualMinutes')
+                if key in raw_result
+            }
+            if result_view:
+                view['result'] = result_view
+        raw_error = action.get('error')
+        if isinstance(raw_error, str) and raw_error.strip():
+            view['error'] = raw_error.strip()[:500]
+        return view

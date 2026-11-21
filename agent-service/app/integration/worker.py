@@ -70,10 +70,13 @@ def build_worker_command(
     base_url: str | None = None,
     business_source: str = "synthetic-fixture",
     task_action_fixture: bool = False,
+    official_task_preview: bool = False,
 ) -> tuple[list[str], dict[str, str]]:
     """组装真实 dsh CLI 启动命令与环境（环境白名单清洗，杜绝宿主机密钥泄漏）。"""
     import os
 
+    if official_task_preview and (mode != "deepseek-official" or business_source != "java-real"):
+        raise UpstreamFailed("official task preview requires an official Java-bound session")
     verify_upstream(harness_root, plugin_worktree)
     if business_source not in ("java-real", "synthetic-fixture"):
         raise UpstreamFailed(f"untrusted businessSource: {business_source}")
@@ -157,7 +160,8 @@ def build_worker_command(
                         f"        transport: {'fake-wire' if base_url is not None else 'official'}\n"
                         "        provider: deepseek-official\n"
                         "        model: deepseek-flash\n"
-                        f"        businessSource: {business_source}\n")
+                        f"        businessSource: {business_source}\n"
+                        + ("        officialTaskPreview: true\n" if official_task_preview else ""))
         else:
             base_mock = plugin_dir / "tests/fixtures/mock-provider.ts"
             fixture_mock = driver.parents[2] / "tests/integration/m4_fixture_provider.mjs"
@@ -223,6 +227,7 @@ def build_worker_command(
         env.update({
             "STUDYPILOT_OFFICIAL_TRANSPORT": "1",
             "STUDYPILOT_OFFICIAL_SESSION": session_id,
+            "STUDYPILOT_OFFICIAL_TASK_PREVIEW": "1" if official_task_preview else "0",
         })
         if (base_url is not None and mode == "deepseek-official"):
             env["STUDYPILOT_OFFICIAL_TEST_TARGET"] = endpoint + "/chat/completions"

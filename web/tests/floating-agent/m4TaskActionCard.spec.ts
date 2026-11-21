@@ -98,4 +98,27 @@ describe('M4 task action card', () => {
     expect(wrapper.text()).toContain(action.summary)
     expect(wrapper.find('[data-testid="task-action-expiry"]').exists()).toBe(false)
   })
+
+  it('displays authoritative committed result on SUCCEEDED', () => {
+    const wrapper = card({
+      status: 'SUCCEEDED',
+      result: { id: 'task-42', status: 'COMPLETED', version: 4 },
+    })
+    expect(wrapper.get('[data-testid="task-action-status"]').text()).toBe('已完成')
+    const note = wrapper.get('[data-testid="task-action-result-note"]').text()
+    expect(note).toContain('COMPLETED')
+    expect(note).toContain('v4')
+  })
+
+  it('displays authoritative failure reason and re-preview guidance on FAILED', () => {
+    const wrapper = card({
+      status: 'FAILED',
+      error: '学习任务版本已过期，请刷新后重试',
+    })
+    expect(wrapper.get('[data-testid="task-action-status"]').text()).toBe('执行失败')
+    const note = wrapper.get('[data-testid="task-action-error-note"]').text()
+    expect(note).toContain('学习任务版本已过期')
+    expect(note).toContain('重新生成预览')
+    expect(wrapper.find('[data-testid="task-action-confirm"]').exists()).toBe(false)
+  })
 })

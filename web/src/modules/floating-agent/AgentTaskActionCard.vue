@@ -21,6 +21,12 @@
     <p v-else-if="isWaitingAuthorization" class="task-action-note" data-testid="task-action-authorization-note">
       该操作需要先完成授权，暂不能确认。
     </p>
+    <p v-else-if="isFailed" class="task-action-note is-error" data-testid="task-action-error-note">
+      {{ failureNotice }}
+    </p>
+    <p v-else-if="committedResultSummary" class="task-action-note is-success" data-testid="task-action-result-note">
+      {{ committedResultSummary }}
+    </p>
     <p v-if="action.expiresAt && !isExpired && !isTerminal" class="task-action-note" data-testid="task-action-expiry">
       有效期至 {{ formatExpiry(action.expiresAt) }}
     </p>
@@ -64,6 +70,19 @@ export interface TaskActionArguments {
   taskId?: string
   expectedVersion?: number
   status?: string
+  scheduledDate?: string
+  reason?: string
+  actualMinutes?: number
+}
+
+export interface TaskActionResult {
+  id?: string
+  title?: string
+  status?: string
+  version?: number
+  scheduledDate?: string
+  completedAt?: string | null
+  actualMinutes?: number | null
 }
 
 export interface TaskActionView {
@@ -71,6 +90,8 @@ export interface TaskActionView {
   summary: string
   status: TaskActionStatus
   arguments?: TaskActionArguments
+  result?: TaskActionResult | null
+  error?: string | null
   expiresAt?: string
 }
 
@@ -112,16 +133,35 @@ const statusTone = computed(() => STATUS_TONES[effectiveStatus.value])
 
 const isExpired = computed(() => effectiveStatus.value === 'EXPIRED')
 const isWaitingAuthorization = computed(() => effectiveStatus.value === 'WAITING_AUTHORIZATION')
+const isFailed = computed(() => effectiveStatus.value === 'FAILED')
 const isTerminal = computed(() =>
   ['SUCCEEDED', 'FAILED', 'REJECTED', 'EXPIRED'].includes(effectiveStatus.value))
 const canConfirm = computed(() => effectiveStatus.value === 'WAITING_CONFIRMATION')
 const canQuery = computed(() =>
   effectiveStatus.value === 'RUNNING' || effectiveStatus.value === 'UNKNOWN')
 
+const failureNotice = computed(() => {
+  const detail = typeof props.action.error === 'string' ? props.action.error.trim() : ''
+  return detail
+    ? `执行未生效：${detail}。请核对任务最新状态后重新生成预览。`
+    : '操作执行失败，请核对任务最新状态后重新生成预览。'
+})
+
+const committedResultSummary = computed(() => {
+  if (effectiveStatus.value !== 'SUCCEEDED' || !props.action.result) return ''
+  const parts: string[] = []
+  if (props.action.result.status) parts.push(`状态 ${props.action.result.status}`)
+  if (typeof props.action.result.version === 'number') parts.push(`版本 v${props.action.result.version}`)
+  return parts.length ? `已按权威结果生效（${parts.join('，')}）。` : ''
+})
+
 const ARGUMENT_LABELS: Array<{ key: keyof TaskActionArguments; label: string }> = [
   { key: 'taskId', label: '任务' },
   { key: 'expectedVersion', label: '预期版本' },
   { key: 'status', label: '目标状态' },
+  { key: 'scheduledDate', label: '计划日期' },
+  { key: 'actualMinutes', label: '实际用时(分)' },
+  { key: 'reason', label: '说明' },
 ]
 const argumentRows = computed(() =>
   ARGUMENT_LABELS.flatMap(({ key, label }) => {
@@ -194,6 +234,12 @@ function formatExpiry(iso: string) {
   margin: 0;
   font-size: 11px;
   color: #78716c;
+}
+.task-action-note.is-error {
+  color: #991b1b;
+}
+.task-action-note.is-success {
+  color: #166534;
 }
 .task-action-actions {
   display: flex;

@@ -138,10 +138,15 @@ class GovernedAgentToolWorkflowTest {
         String stale = objectMapper.readTree(second.getResponse().getContentAsString()).get("actionId").asText();
         for (int retry = 0; retry < 2; retry++) {
             mockMvc.perform(post(base + "/{id}/confirm", id).header("Authorization", "Bearer " + owner.token()))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCEEDED"));
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("SUCCEEDED"))
+                    .andExpect(jsonPath("$.result.status").value("COMPLETED"))
+                    .andExpect(jsonPath("$.result.version").value(2));
         }
         mockMvc.perform(post(base + "/{id}/confirm", stale).header("Authorization", "Bearer " + owner.token()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.error").isNotEmpty());
         listTasks(owner.token()).andExpect(jsonPath("$[0].version").value(2));
 
         MvcResult third = taskPreview(owner, body.replace(key, key + "-reject").replace("Version\":1", "Version\":2"))

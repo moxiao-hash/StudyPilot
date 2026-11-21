@@ -48,7 +48,7 @@
       </p>
 
       <!-- M1 离线开发试用通道（仅本地回环 + DEV 模式，正式构建彻底排除） -->
-      <component :is="DevTrialBox" v-if="DevTrialBox" />
+      <component :is="DevTrialBox" v-if="DevTrialBox && isLoopback" />
     </div>
   </div>
 </template>
@@ -71,7 +71,7 @@ const error = ref('')
 const isLoopback = typeof window !== 'undefined'
   && /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)
 const DevTrialBox: Component | null = import.meta.env.DEV
-  ? (isLoopback ? defineAsyncComponent(() => import('./DevTrialBox.vue')) : null)
+  ? defineAsyncComponent(() => import('./DevTrialBox.vue'))
   : null
 
 async function onSubmit() {
