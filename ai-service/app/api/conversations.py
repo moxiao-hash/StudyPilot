@@ -30,7 +30,8 @@ from app.providers.credentials import (
     CredentialProvider,
     CredentialResolver,
     CredentialServiceUnavailableError,
-    credential_fingerprint,
+    model_config_fingerprint,
+    resolve_owner_model_config,
 )
 from app.providers.model_factory import ModelConfigurationError, create_chat_model
 from app.providers.owner_runtime_cache import OwnerRuntimeCache
@@ -71,16 +72,17 @@ class OwnerScopedConversationServices:
     async def for_owner(self, owner_id: str) -> ConversationService:
         java = JavaBackendClient(self._settings)
         resolver = CredentialResolver(java, self._settings)
-        deepseek_key = await resolver.resolve(owner_id, CredentialProvider.DEEPSEEK)
+        model_config = await resolve_owner_model_config(resolver, owner_id, self._settings)
         tavily_key = await resolver.resolve(owner_id, CredentialProvider.TAVILY)
-        fingerprint = credential_fingerprint(deepseek_key, tavily_key)
+        fingerprint = model_config_fingerprint(model_config, tavily_key)
         service = self._services.get(owner_id)
         cached_fingerprint = self._runtime_fingerprints.get(owner_id)
         if service is not None and cached_fingerprint == fingerprint:
             return service
 
         model = create_chat_model(
-            self._settings, deepseek_key,
+            self._settings, model_config.api_key,
+            model_config=model_config,
             owner_id=owner_id, purpose=ModelPurpose.AGENT_PLANNING)
         grounding = PlanGroundingService(
             AsyncHybridRetriever(

@@ -106,11 +106,14 @@ class QuizGenerationService:
         retriever: AssessmentRetriever,
         web_search: AssessmentWebSearch,
         generator: QuizGenerator,
+        *,
+        model_name: str = "deepseek",
     ) -> None:
         self._java = java_backend
         self._retriever = retriever
         self._web = web_search
         self._generator = generator
+        self._model_name = model_name[:100]
 
     async def generate(
         self,
@@ -211,7 +214,7 @@ class QuizGenerationService:
         payload = {
             "ownerId": owner_id,
             "title": generated.title,
-            "modelName": "deepseek",
+            "modelName": self._model_name,
             "questions": questions,
         }
         if lesson_id is not None:
@@ -331,7 +334,7 @@ class RoadmapQuizWorker:
                 # 所有归属和路线绑定都由 Java 根据已加锁的 job 注入，
                 # Python 只提交模型生成的内容，不能伪造 owner 或节点范围。
                 "title": generated.title,
-                "modelName": self._model_name,
+                "modelName": str(getattr(generator, "model_name", None) or self._model_name)[:100],
                 "questions": questions,
             }
             try:
@@ -411,24 +414,27 @@ class RoadmapQuizWorker:
     @staticmethod
     def _catalog_sources(context: dict[str, Any]) -> list[QuizSource]:
         nodes = [context["node"], *context.get("directPrerequisites", [])]
-        return [
-            QuizSource(
-                source_type="ROADMAP_CATALOG",
-                title=node["title"],
-                locator=f"roadmap-node:{node['id']}",
-                snippet="；".join(
-                    [
-                        *node.get("objectives", []),
-                        *node.get("highFrequency", []),
-                        *[
-                            item.get("prompt", "") if isinstance(item, dict) else item
-                            for item in node.get("quizBlueprint", [])
-                        ],
-                    ]
-                ),
+        sources: list[QuizSource] = []
+        for node in nodes:
+            core_points = [
+                *node.get("objectives", []),
+                *node.get("highFrequency", []),
+                *node.get("commonMistakes", []),
+            ]
+            if not core_points:
+                core_points = [
+                    item.get("prompt", "") if isinstance(item, dict) else item
+                    for item in node.get("quizBlueprint", [])
+                ]
+            sources.append(
+                QuizSource(
+                    source_type="ROADMAP_CATALOG",
+                    title=node["title"],
+                    locator=f"roadmap-node:{node['id']}",
+                    snippet="；".join(point for point in core_points if point),
+                )
             )
-            for node in nodes
-        ]
+        return sources
 
     @staticmethod
     def _is_explicitly_time_sensitive(context: dict[str, Any]) -> bool:
@@ -590,7 +596,7 @@ class RoadmapDiagnosticWorker:
                 lease_token,
                 {
                     "title": generated.title,
-                    "modelName": self._model_name,
+                    "modelName": str(getattr(generator, "model_name", None) or self._model_name)[:100],
                     "questions": questions,
                 },
             )

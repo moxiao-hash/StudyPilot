@@ -110,3 +110,43 @@ async def test_all_node_semantic_errors_enter_model_correction_loop() -> None:
     assert len(model.messages) == 2
     assert "coverageNodeId" in model.messages[1][-1].content
     assert "questionSignature" in model.messages[1][-1].content
+
+
+@pytest.mark.anyio
+async def test_node_quiz_strips_static_quiz_blueprint_and_injects_generation_seed() -> None:
+    import json
+
+    model = SequencedModel([quiz_payload("equals 与 ==")])
+    generator = DeepSeekQuizGenerator(model)
+    context = {
+        "node": {
+            "id": "node-current",
+            "title": "JDK 环境与第一个程序",
+            "objectives": ["使用 javac 与 java 运行程序"],
+            "highFrequency": ["equals 与 =="],
+            "quizBlueprint": [
+                {"prompt": "编写一个打印 args.length 的 main 方法", "timeSensitive": False}
+            ],
+        },
+        "directPrerequisites": [],
+    }
+    sources = [
+        QuizSource(
+            sourceType="ROADMAP_CATALOG",
+            title="JDK 环境与第一个程序",
+            locator="roadmap-node:node-current",
+            snippet="使用 javac 与 java 运行程序；equals 与 ==",
+        )
+    ]
+
+    await generator.generate_node_quiz(
+        context=context,
+        sources=sources,
+        recent_signatures=set(),
+    )
+
+    sent_payload = json.loads(model.messages[0][1].content)
+    assert "generationSeed" in sent_payload and len(sent_payload["generationSeed"]) == 8
+    assert "quizBlueprint" not in sent_payload["currentNode"]
+    assert "diversityPolicy" in sent_payload["requirements"]
+

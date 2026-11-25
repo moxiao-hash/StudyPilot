@@ -71,6 +71,7 @@ def build_worker_command(
     business_source: str = "synthetic-fixture",
     task_action_fixture: bool = False,
     official_task_preview: bool = False,
+    provider_config: dict | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """组装真实 dsh CLI 启动命令与环境（环境白名单清洗，杜绝宿主机密钥泄漏）。"""
     import os
@@ -121,15 +122,36 @@ def build_worker_command(
     link.symlink_to(plugin_dir, target_is_directory=True)
 
     endpoint = "https://api.deepseek.com"
+    official_model = "deepseek-flash"
+    official_max_tokens = 2048
+    official_context_window = 128000
+    official_reasoning = "off"
+    official_thinking = "disabled"
+    custom_provider = False
     if mode == "deepseek-official":
         from urllib.parse import urlsplit
-        endpoint = base_url or "https://api.deepseek.com"
+        if provider_config and base_url is None:
+            custom_provider = True
+            endpoint = str(provider_config.get("baseUrl") or "https://api.deepseek.com").strip().rstrip("/")
+            if endpoint.endswith("/chat/completions"):
+                endpoint = endpoint[:-len("/chat/completions")].rstrip("/")
+            official_model = str(provider_config.get("model") or "deepseek-chat").strip()
+            official_max_tokens = int(provider_config.get("maxTokens") or 4096)
+            official_context_window = int(provider_config.get("contextWindow") or 128000)
+            official_reasoning = str(provider_config.get("reasoningEffort") or "off").strip()
+            if official_reasoning == "medium":
+                official_reasoning = "high"
+            official_thinking = "enabled" if official_reasoning != "off" else "disabled"
+        else:
+            endpoint = base_url or "https://api.deepseek.com"
         parsed = urlsplit(endpoint)
-        if endpoint != "https://api.deepseek.com" and not (
+        is_https = parsed.scheme == "https" and bool(parsed.netloc) and not parsed.query and not parsed.fragment and not parsed.username and not parsed.password
+        is_loopback_wire = (
             parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
             and parsed.port and parsed.path in ("", "/") and not parsed.query
             and not parsed.fragment and not parsed.username and not parsed.password
-        ):
+        )
+        if not ((is_https and (custom_provider or endpoint == "https://api.deepseek.com")) or is_loopback_wire):
             raise UpstreamFailed("official target must be fixed official URL or explicit offline loopback wire")
         endpoint = endpoint.rstrip("/")
 
@@ -148,8 +170,8 @@ def build_worker_command(
             "- id: studypilot-control\n"
             "  config:\n"
             f"    provider: {'deepseek-official' if mode == 'deepseek-official' else 'mock'}\n"
-            f"    model: {'deepseek-flash' if mode == 'deepseek-official' else 'mock-m1'}\n"
-            "    maxTokens: 4096\n"
+            f"    model: {official_model if mode == 'deepseek-official' else 'mock-m1'}\n"
+            f"    maxTokens: {official_max_tokens if mode == 'deepseek-official' else 4096}\n"
             f"    businessSource: {business_source}\n"
         )
         rows = ["- insert:\n"]
@@ -159,8 +181,9 @@ def build_worker_command(
                         "      config:\n"
                         f"        transport: {'fake-wire' if base_url is not None else 'official'}\n"
                         "        provider: deepseek-official\n"
-                        "        model: deepseek-flash\n"
+                        f"        model: '{official_model}'\n"
                         f"        businessSource: {business_source}\n"
+                        + (f"        customProvider: true\n        endpoint: '{endpoint}'\n" if custom_provider else "")
                         + ("        officialTaskPreview: true\n" if official_task_preview else ""))
         else:
             base_mock = plugin_dir / "tests/fixtures/mock-provider.ts"
@@ -189,15 +212,17 @@ def build_worker_command(
                 "    protocol: chat-completions\n"
                 f"    baseURL: '{endpoint}'\n"
                 "    apiKeyEnv: STUDYPILOT_DEEPSEEK_KEY\n"
-                "    thinking: disabled\n"
-                "    reasoningEffort: off\n    maxTokens: 2048\n"
-                "    retryPolicy:\n      mode: normal\n      maxRetries: 0\n\n"
+                f"    thinking: {official_thinking}\n"
+                f"    reasoningEffort: {official_reasoning}\n"
+                f"    maxTokens: {official_max_tokens}\n"
+                + (f"    defaultContextWindow: {official_context_window}\n" if custom_provider else "")
+                + "    retryPolicy:\n      mode: normal\n      maxRetries: 0\n\n"
                 "- id: agent-default-model\n  config:\n"
-                "    provider: deepseek-official\n    model: deepseek-flash\n\n"
+                f"    provider: deepseek-official\n    model: '{official_model}'\n\n"
             )
         compaction_overlay = (
             "- id: compaction-basic\n  config:\n"
-            "    maxTokens: 2048\n    compactionRetries: 0\n    maxOverflowRetries: 1\n"
+            f"    maxTokens: {min(official_max_tokens, 4096)}\n    compactionRetries: 0\n    maxOverflowRetries: 1\n"
         ) if mode == "deepseek-official" else ""
         return header + llm_overlay + compaction_overlay + control + "".join(rows)
 
@@ -228,7 +253,14 @@ def build_worker_command(
             "STUDYPILOT_OFFICIAL_TRANSPORT": "1",
             "STUDYPILOT_OFFICIAL_SESSION": session_id,
             "STUDYPILOT_OFFICIAL_TASK_PREVIEW": "1" if official_task_preview else "0",
+            "STUDYPILOT_OFFICIAL_MODEL": official_model,
+            "STUDYPILOT_OFFICIAL_MAX_TOKENS": str(official_max_tokens),
+            "STUDYPILOT_OFFICIAL_REASONING_EFFORT": official_reasoning,
         })
+        if custom_provider:
+            chat_target = endpoint if endpoint.endswith("/chat/completions") else endpoint + "/chat/completions"
+            env["STUDYPILOT_OFFICIAL_ENDPOINT"] = chat_target
+            env["STUDYPILOT_OFFICIAL_CUSTOM_PROVIDER"] = "1"
         if (base_url is not None and mode == "deepseek-official"):
             env["STUDYPILOT_OFFICIAL_TEST_TARGET"] = endpoint + "/chat/completions"
         command += ["--import", str(driver.parent / "official_transport.mjs")]
@@ -429,19 +461,37 @@ class ControlWorker:
             self._business_inflight[rid] = []
 
         def _execute():
-            from app.integration.business_client import BusinessClientError
+            from app.integration.business_client import (
+                ALLOWED_BUSINESS_TOOLS,
+                BusinessClientError,
+                DIRECT_CREATE_TOOLS,
+                GOVERNED_CRUD_TOOLS,
+            )
 
             token = current_binding.token
             bound_gen = current_binding.generation
+            is_governed_preview = bool(self.task_actions is not None and tool_name in GOVERNED_CRUD_TOOLS)
+            action = None
             try:
                 if not self.business_client:
                     raise BusinessClientError("Java 业务客户端未配置", code="UNAVAILABLE")
 
-                if self.task_actions is not None and tool_name == "learning.task.update":
+                if is_governed_preview:
                     if not isinstance(arguments, dict) or not action_turn:
-                        raise BusinessClientError("任务参数无效", code="INVALID_ARGUMENT")
-                    action = self.task_actions.preview(token, self.session_id, action_turn, arguments)
+                        raise BusinessClientError("操作参数无效", code="INVALID_ARGUMENT")
+                    try:
+                        action = self.task_actions.preview(
+                            token, self.session_id, action_turn, arguments, tool_name=tool_name
+                        )
+                    except TypeError:
+                        action = self.task_actions.preview(token, self.session_id, action_turn, arguments)
                     res = {"action": action}
+                elif tool_name in ALLOWED_BUSINESS_TOOLS:
+                    res = self.business_client.invoke(token=token, tool_name=tool_name, arguments=arguments)
+                elif hasattr(self.business_client, "invoke_crud_direct"):
+                    res = self.business_client.invoke_crud_direct(
+                        token=token, tool_name=tool_name, arguments=arguments
+                    )
                 else:
                     res = self.business_client.invoke(token=token, tool_name=tool_name, arguments=arguments)
 
@@ -458,11 +508,21 @@ class ControlWorker:
                 ):
                     raise BusinessClientError("会话在执行期间已被解除绑定或生命周期已轮换", code="UNAUTHORIZED")
 
-                if self.task_actions is not None and tool_name == "learning.task.update":
+                if is_governed_preview and action is not None and self.on_event is not None:
                     # Persist provenance before acknowledging a preview to the model.
                     self.on_event(self.session_id, {
                         "eventId": "m4-preview:" + action["actionId"], "type": "PROGRESS",
                         "payload": {"stage": "task-action", "action": action},
+                    })
+                elif (tool_name in DIRECT_CREATE_TOOLS or tool_name == "navigation.resolve") and self.on_event is not None:
+                    self.on_event(self.session_id, {
+                        "eventId": f"m5-direct:{rid}",
+                        "type": "PROGRESS",
+                        "payload": {
+                            "stage": "business-mutation",
+                            "toolName": tool_name,
+                            "data": res.get("data") if isinstance(res, dict) else None,
+                        },
                     })
                 response = (True, res, None)
             except BusinessClientError as exc:
@@ -593,10 +653,14 @@ class ControlWorker:
     def _drain_stderr(self) -> None:
         assert self._proc is not None and self._proc.stderr is not None
         chunks: list[str] = []
+        secret = (self.env or {}).get("STUDYPILOT_DEEPSEEK_KEY", "")
         for line in self._proc.stderr:
             chunks.append(line)
             if len(chunks) > 200:
                 chunks.pop(0)
+            if line.startswith("[official_transport]"):
+                clean_line = self._sanitize_error(line.rstrip("\r\n"), secret)
+                print(clean_line, file=sys.stderr, flush=True)
         if chunks:
             self._last_error = "".join(chunks)[-4000:]
 

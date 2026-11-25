@@ -150,6 +150,32 @@ public class LearningTaskEntity {
         updatedAt = now;
     }
 
+    public void updateDetails(
+            String newTitle,
+            LocalDate newScheduledDate,
+            Integer newEstimatedMinutes,
+            String newKnowledgePoint,
+            Instant now
+    ) {
+        if (newTitle != null && !newTitle.isBlank()) {
+            this.title = newTitle.trim();
+        }
+        if (newScheduledDate != null) {
+            this.scheduledDate = newScheduledDate;
+        }
+        if (newEstimatedMinutes != null) {
+            if (newEstimatedMinutes < 1 || newEstimatedMinutes > 720) {
+                throw new IllegalArgumentException("预估学习时长必须在 1 到 720 分钟之间");
+            }
+            this.estimatedMinutes = newEstimatedMinutes;
+        }
+        if (newKnowledgePoint != null) {
+            this.knowledgePoint = newKnowledgePoint.isBlank() ? null : newKnowledgePoint.trim();
+        }
+        this.version++;
+        this.updatedAt = now;
+    }
+
     public String getId() {
         return id;
     }

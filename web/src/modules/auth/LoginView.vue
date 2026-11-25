@@ -46,15 +46,12 @@
       <p class="auth-switch muted">
         还没有账号？<RouterLink to="/register">立即注册</RouterLink>
       </p>
-
-      <!-- M1 离线开发试用通道（仅本地回环 + DEV 模式，正式构建彻底排除） -->
-      <component :is="DevTrialBox" v-if="DevTrialBox && isLoopback" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, ref, type Component } from 'vue'
+import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { describeError } from '@/services/http'
@@ -67,12 +64,6 @@ const email = ref('')
 const password = ref('')
 const loading = ref(false)
 const error = ref('')
-
-const isLoopback = typeof window !== 'undefined'
-  && /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)
-const DevTrialBox: Component | null = import.meta.env.DEV
-  ? defineAsyncComponent(() => import('./DevTrialBox.vue'))
-  : null
 
 async function onSubmit() {
   if (loading.value) return

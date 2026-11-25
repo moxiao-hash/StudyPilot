@@ -29,10 +29,6 @@
         </div>
         <div class="row" style="margin-top: 12px">
           <button class="btn btn-secondary btn-sm" @click="openEdit(goal)">编辑</button>
-          <span class="spacer" />
-          <RouterLink :to="{ name: 'agent-plan', query: { goalId: goal.id } }" class="btn btn-ghost btn-sm">
-            🪄 对话生成计划
-          </RouterLink>
         </div>
       </div>
     </div>

@@ -11,10 +11,9 @@
     <LoadingBlock v-if="loading" />
     <ErrorState v-else-if="error" :message="error" @retry="load" />
     <div v-else-if="plans.length === 0" class="card">
-      <EmptyState icon="🗓️" title="还没有学习计划" description="手动创建计划，或通过对话让 AI 帮你起草。">
+      <EmptyState icon="🗓️" title="还没有学习计划" description="创建一个学习计划，并拆解为可执行的每日任务。">
         <div class="row" style="justify-content: center">
           <button class="btn btn-primary" @click="openCreate">手动创建</button>
-          <RouterLink to="/agent/plan" class="btn btn-secondary">🪄 对话生成</RouterLink>
         </div>
       </EmptyState>
     </div>

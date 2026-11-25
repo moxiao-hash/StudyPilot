@@ -15,7 +15,6 @@ describe('X-StudyPilot-Business-Token Header Transmission', () => {
   it('attaches X-StudyPilot-Business-Token when user is logged in with real token', async () => {
     const authStore = useAuthStore()
     authStore.accessToken = 'real-business-bearer-token-123'
-    authStore.isDevSynthetic = false
 
     useFloatingAgentStore()
 
@@ -33,31 +32,9 @@ describe('X-StudyPilot-Business-Token Header Transmission', () => {
     expect(headers['X-StudyPilot-Business-Token']).toBe('real-business-bearer-token-123')
   })
 
-  it('does NOT attach X-StudyPilot-Business-Token when user is in dev synthetic trial', async () => {
-    const authStore = useAuthStore()
-    authStore.accessToken = 'synthetic-token'
-    authStore.isDevSynthetic = true
-
-    useFloatingAgentStore()
-
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({
-        session: { sessionId: 'sess-syn-001', configVersion: 'cfg-01' },
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
-    )
-
-    await client.createSession(client.defaultBaseUrl(), 'offline-mock')
-
-    expect(fetchSpy).toHaveBeenCalled()
-    const callArgs = fetchSpy.mock.calls[0]
-    const headers = (callArgs[1] as RequestInit).headers as Record<string, string>
-    expect(headers['X-StudyPilot-Business-Token']).toBeUndefined()
-  })
-
   it('clears X-StudyPilot-Business-Token when user logs out', async () => {
     const authStore = useAuthStore()
     authStore.accessToken = 'real-token-before-logout'
-    authStore.isDevSynthetic = false
 
     useFloatingAgentStore()
     authStore.clearSession()
@@ -82,7 +59,6 @@ describe('X-StudyPilot-Business-Token Header Transmission', () => {
 
     const authStore = useAuthStore()
     authStore.accessToken = 'real-token-async-logout'
-    authStore.isDevSynthetic = false
 
     useFloatingAgentStore()
     await authStore.logout()
@@ -104,7 +80,6 @@ describe('X-StudyPilot-Business-Token Header Transmission', () => {
   it('openEventStream transmits X-StudyPilot-Business-Token on initial connect and reconnect (R-Z2-5)', async () => {
     const authStore = useAuthStore()
     authStore.accessToken = 'sse-business-token-xyz'
-    authStore.isDevSynthetic = false
     useFloatingAgentStore()
 
     const fetchCalls: Array<[string, RequestInit | undefined]> = []
@@ -135,7 +110,6 @@ describe('X-StudyPilot-Business-Token Header Transmission', () => {
   it('does NOT transmit X-StudyPilot-Business-Token to external non-loopback URLs', async () => {
     const authStore = useAuthStore()
     authStore.accessToken = 'real-secret-token'
-    authStore.isDevSynthetic = false
     useFloatingAgentStore()
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(

@@ -2,7 +2,6 @@
   <div class="page">
     <div class="page-header">
       <div><h1 class="page-title">今日任务</h1><p class="page-subtitle"><input v-model="date" type="date" class="input date-input" @change="load" /><span v-if="date === today" style="margin-left: 8px">今天</span></p></div>
-      <RouterLink to="/agent/tasks" class="btn btn-secondary">🤖 用 Agent 操作任务</RouterLink>
     </div>
 
     <section class="card roadmap-today" aria-labelledby="roadmap-today-title">

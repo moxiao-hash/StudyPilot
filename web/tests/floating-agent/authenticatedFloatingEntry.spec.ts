@@ -66,26 +66,24 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
 
   it('mounts floating agent for a normal restored Java login (DEV + loopback + authenticated)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = true
     auth.user = REAL_USER
     auth.accessToken = 'real-jwt-token'
     expect(hasFloating(await mountShell())).toBe(true)
   })
 
-  it('still mounts for the existing devSynthetic trial path', async () => {
+  it('never renders offline synthetic demo strip', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = true
     auth.restored = true
     auth.user = REAL_USER
+    auth.accessToken = 'real-jwt-token'
     const wrapper = await mountShell()
     expect(hasFloating(wrapper)).toBe(true)
-    expect(wrapper.find('.dev-synthetic-strip').exists()).toBe(true)
+    expect(wrapper.find('.dev-synthetic-strip').exists()).toBe(false)
   })
 
   it('does NOT mount when restored with a user but accessToken is null (R2, Codex inflight review)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = true
     auth.user = REAL_USER
     auth.accessToken = null
@@ -94,7 +92,6 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
 
   it('does NOT mount when restored with a user but accessToken is empty string (R2)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = true
     auth.user = REAL_USER
     auth.accessToken = ''
@@ -103,7 +100,6 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
 
   it('does NOT mount when user and token exist but restore is not complete (R2)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = false
     auth.user = REAL_USER
     auth.accessToken = 'real-jwt-token'
@@ -112,7 +108,6 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
 
   it('unmounts dynamically after the authenticated identity is cleared (logout)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = true
     auth.user = REAL_USER
     auth.accessToken = 'real-jwt-token'
@@ -128,7 +123,6 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
 
   it('does NOT mount when not authenticated (no user, restore pending)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = false
     auth.user = null
     auth.accessToken = null
@@ -137,7 +131,6 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
 
   it('does NOT mount when a token exists but restore is not complete (no verified user)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = false
     auth.user = null
     auth.accessToken = 'stale-token'
@@ -146,7 +139,6 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
 
   it('does NOT mount after logout (user cleared)', async () => {
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = true
     auth.user = null
     auth.accessToken = null
@@ -156,16 +148,15 @@ describe('AppShell authenticated floating entry (M2-K3)', () => {
   it('does NOT mount on a non-loopback host', async () => {
     setLoopback('example.com')
     const auth = useAuthStore()
-    auth.isDevSynthetic = true
     auth.restored = true
     auth.user = REAL_USER
+    auth.accessToken = 'real-jwt-token'
     expect(hasFloating(await mountShell())).toBe(false)
   })
 
   it('does NOT mount when not in DEV build', async () => {
     vi.stubEnv('DEV', false)
     const auth = useAuthStore()
-    auth.isDevSynthetic = false
     auth.restored = true
     auth.user = REAL_USER
     auth.accessToken = 'real-jwt-token'

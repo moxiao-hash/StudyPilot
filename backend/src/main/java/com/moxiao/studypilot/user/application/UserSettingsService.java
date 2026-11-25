@@ -54,4 +54,9 @@ public class UserSettingsService {
         return repository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("尚未配置个人学习设置"));
     }
+
+    @Transactional(readOnly = true)
+    public java.util.Optional<UserSettingsEntity> findOptional(String userId) {
+        return repository.findById(userId);
+    }
 }

@@ -26,4 +26,6 @@ public interface MaterialProcessingJobJpaRepository
             order by job.createdAt
             """)
     List<MaterialProcessingJobEntity> findClaimable(Instant now, Pageable pageable);
+
+    void deleteAllByMaterialId(String materialId);
 }

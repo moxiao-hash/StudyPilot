@@ -69,26 +69,8 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   /** 应用启动时是否已用 /api/auth/me 验证过 token */
   const restored = ref(false)
-  /** M1 本地开发环境合成试用标志（正式构建彻底为 false） */
-  const isDevSynthetic = ref(false)
 
-  const isAuthenticated = computed(() => {
-    if (accessToken.value !== null) return true
-    if (import.meta.env.DEV && isDevSynthetic.value) return true
-    return false
-  })
-
-  function enterDevSyntheticTrial(u: User) {
-    if (!import.meta.env.DEV) return
-    isDevSynthetic.value = true
-    user.value = u
-    restored.value = true
-  }
-
-  function exitDevSyntheticTrial() {
-    isDevSynthetic.value = false
-    user.value = null
-  }
+  const isAuthenticated = computed(() => accessToken.value !== null)
 
   async function clearFloatingSession() {
     if (!import.meta.env.DEV) return
@@ -141,17 +123,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 恢复会话：不能只信本地缓存，必须调用 /api/auth/me 验证。 */
   async function restore(): Promise<boolean> {
-    if (import.meta.env.DEV) {
-      const { isDevSyntheticTrialActive, SYNTHETIC_USER } = await import(
-        '@/services/devSyntheticAdapter'
-      )
-      if (isDevSyntheticTrialActive()) {
-        isDevSynthetic.value = true
-        user.value = { ...SYNTHETIC_USER }
-        restored.value = true
-        return true
-      }
-    }
     if (!accessToken.value) {
       restored.value = true
       return false
@@ -185,20 +156,6 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout() {
-    if (import.meta.env.DEV && isDevSynthetic.value) {
-      try {
-        const { useFloatingAgentStore } = await import('@/modules/floating-agent/floatingAgentStore')
-        const floatingStore = useFloatingAgentStore()
-        await floatingStore.closeAndReset()
-      } catch {
-        // ignore
-      }
-      const { disableDevSyntheticTrial } = await import('@/services/devSyntheticAdapter')
-      disableDevSyntheticTrial()
-      exitDevSyntheticTrial()
-      clearSession()
-      return
-    }
     try {
       await authApi.logout()
     } catch {
@@ -212,9 +169,6 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     restored,
     isAuthenticated,
-    isDevSynthetic,
-    enterDevSyntheticTrial,
-    exitDevSyntheticTrial,
     applySession,
     login,
     register,

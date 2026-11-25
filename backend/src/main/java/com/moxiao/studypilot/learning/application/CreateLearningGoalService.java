@@ -32,13 +32,17 @@ public class CreateLearningGoalService {
         return learningGoalRepository.findAllByOwnerId(ownerId);
     }
 
+    public LearningGoal get(String ownerId, String goalId) {
+        return learningGoalRepository.findByIdAndOwnerId(goalId, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("学习目标不存在"));
+    }
+
     public LearningGoal update(
             String ownerId,
             String goalId,
             UpdateLearningGoalRequest request
     ) {
-        LearningGoal existing = learningGoalRepository.findByIdAndOwnerId(goalId, ownerId)
-                .orElseThrow(() -> new ResourceNotFoundException("学习目标不存在"));
+        LearningGoal existing = get(ownerId, goalId);
         LearningGoal updated = new LearningGoal(
                 existing.id(),
                 request.title(),
@@ -47,5 +51,28 @@ public class CreateLearningGoalService {
                 existing.status()
         );
         return learningGoalRepository.save(ownerId, updated);
+    }
+
+    public LearningGoal updatePartial(
+            String ownerId,
+            String goalId,
+            String title,
+            LocalDate targetDate,
+            Integer weeklyStudyHours
+    ) {
+        LearningGoal existing = get(ownerId, goalId);
+        LearningGoal updated = new LearningGoal(
+                existing.id(),
+                title != null && !title.isBlank() ? title.trim() : existing.title(),
+                targetDate != null ? targetDate : existing.targetDate(),
+                weeklyStudyHours != null ? weeklyStudyHours : existing.weeklyStudyHours(),
+                existing.status()
+        );
+        return learningGoalRepository.save(ownerId, updated);
+    }
+
+    public void delete(String ownerId, String goalId) {
+        get(ownerId, goalId);
+        learningGoalRepository.deleteByIdAndOwnerId(goalId, ownerId);
     }
 }

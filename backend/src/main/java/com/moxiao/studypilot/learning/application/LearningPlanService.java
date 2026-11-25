@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -96,6 +97,28 @@ public class LearningPlanService {
     public List<LearningPlanVersionEntity> versions(String ownerId, String planId) {
         requireOwnedPlan(ownerId, planId);
         return versionRepository.findAllByPlanIdOrderByVersionDesc(planId);
+    }
+
+    @Transactional
+    public LearningPlanEntity update(
+            String ownerId,
+            String planId,
+            String title,
+            LocalDate startDate,
+            LocalDate endDate
+    ) {
+        LearningPlanEntity plan = requireOwnedPlan(ownerId, planId);
+        Instant now = Instant.now();
+        plan.updateMetadata(title, startDate, endDate, now);
+        saveVersion(plan, "修改学习计划", now);
+        return planRepository.save(plan);
+    }
+
+    @Transactional
+    public void delete(String ownerId, String planId) {
+        LearningPlanEntity plan = requireOwnedPlan(ownerId, planId);
+        versionRepository.deleteAllByPlanId(planId);
+        planRepository.delete(plan);
     }
 
     private void saveVersion(LearningPlanEntity plan, String reason, Instant now) {

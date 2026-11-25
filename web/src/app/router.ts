@@ -139,22 +139,22 @@ const router = createRouter({
           meta: { title: '掌握度' },
         },
         {
+          // 兼容旧引用：保留具名路由，但不再提供/渲染旧版知识问答页面
           path: 'knowledge',
           name: 'knowledge',
-          component: () => import('@/modules/agent/KnowledgeView.vue'),
-          meta: { title: '知识问答' },
+          redirect: { name: 'dashboard' },
         },
         {
+          // 兼容旧引用：保留具名路由，但不再提供/渲染旧版对话生成计划页面
           path: 'agent/plan',
           name: 'agent-plan',
-          component: () => import('@/modules/agent/PlanChatView.vue'),
-          meta: { title: '对话生成计划' },
+          redirect: { name: 'dashboard' },
         },
         {
+          // 兼容旧引用：保留具名路由，但不再提供/渲染旧版任务 Agent 页面
           path: 'agent/tasks',
           name: 'agent-tasks',
-          component: () => import('@/modules/agent/TaskAgentView.vue'),
-          meta: { title: '任务 Agent' },
+          redirect: { name: 'dashboard' },
         },
         {
           path: 'activity',
@@ -166,7 +166,7 @@ const router = createRouter({
           path: 'assistant/health',
           name: 'assistant-health',
           component: () => import('@/modules/assistant/AssistantHealthView.vue'),
-          meta: { title: 'Agent 运行健康' },
+          meta: { title: '运行健康' },
         },
         {
           path: 'notifications',

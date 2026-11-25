@@ -8,4 +8,6 @@ public interface LearningPlanVersionJpaRepository
         extends JpaRepository<LearningPlanVersionEntity, Long> {
 
     List<LearningPlanVersionEntity> findAllByPlanIdOrderByVersionDesc(String planId);
+
+    void deleteAllByPlanId(String planId);
 }

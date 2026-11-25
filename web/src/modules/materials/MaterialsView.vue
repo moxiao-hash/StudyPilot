@@ -239,6 +239,12 @@ const pageAdapters: PageAdapters = {
       }
     },
   },
+  resourceManager: {
+    refresh: async () => {
+      await load()
+      return true
+    },
+  },
 }
 
 async function onImport() {

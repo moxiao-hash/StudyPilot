@@ -199,5 +199,67 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     expect(wrapper.text()).not.toContain('运行来源待核验')
     expect(wrapper.find('[data-testid="runtime-source-banner"]').exists()).toBe(false)
   })
+
+  it('supports dragging the panel header within viewport boundaries and resizing via handles', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true, writable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true, writable: true })
+
+    const store = useFloatingAgentStore()
+    store.openPanel()
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
+    const panel = wrapper.get('[data-testid="floating-agent-panel"]')
+    const header = wrapper.get('[data-testid="floating-panel-header"]')
+
+    // Drag header way past the top-left corner (-999, -999) -> clamped to (0, 0)
+    await header.trigger('mousedown', { button: 0, clientX: 900, clientY: 300 })
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: -200, clientY: -200, buttons: 1 }))
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    await wrapper.vm.$nextTick()
+
+    expect(panel.attributes('style')).toContain('left: 0px')
+    expect(panel.attributes('style')).toContain('top: 0px')
+
+    // Drag header way past bottom-right (2000, 2000) -> clamped to (1200 - 380 = 820, 800 - 540 = 260)
+    await header.trigger('mousedown', { button: 0, clientX: 50, clientY: 20 })
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 2000, clientY: 2000, buttons: 1 }))
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    await wrapper.vm.$nextTick()
+
+    expect(panel.attributes('style')).toContain('left: 820px')
+    expect(panel.attributes('style')).toContain('top: 260px')
+
+    // Resize from top-left handle (nw) to make the window wider and taller
+    const nwHandle = wrapper.get('[data-testid="floating-resize-nw"]')
+    await nwHandle.trigger('mousedown', { button: 0, clientX: 820, clientY: 260 })
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 700, clientY: 160, buttons: 1 }))
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    await wrapper.vm.$nextTick()
+
+    expect(panel.attributes('style')).toContain('left: 700px')
+    expect(panel.attributes('style')).toContain('top: 160px')
+    expect(panel.attributes('style')).toContain('width: 500px')
+    expect(panel.attributes('style')).toContain('height: 640px')
+
+    // Also releases automatically when mousemove reports buttons=0 or after idle pause
+    vi.useFakeTimers()
+    try {
+      await nwHandle.trigger('mousedown', { button: 0, clientX: 700, clientY: 160 })
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 680, clientY: 150, buttons: 1 }))
+      await wrapper.vm.$nextTick()
+      expect(panel.classes()).toContain('is-interacting')
+
+      // Pause cursor for 400ms -> automatically detaches from mouse without extra click
+      vi.advanceTimersByTime(400)
+      await wrapper.vm.$nextTick()
+      expect(panel.classes()).not.toContain('is-interacting')
+
+      // Subsequent mouse movement does not resize the panel anymore
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 100, buttons: 1 }))
+      await wrapper.vm.$nextTick()
+      expect(panel.attributes('style')).toContain('width: 520px')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 

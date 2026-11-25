@@ -3,6 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+import httpx
 from pydantic import BaseModel, Field
 
 from app.core.security import require_internal_token
@@ -40,6 +41,39 @@ async def model_status(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ModelStatusResponse:
     """报告模型是否可用，但永远不返回 API Key。"""
+
+    agent_url = settings.agent_service_base_url.strip()
+    internal_token = settings.internal_service_token.get_secret_value()
+    if agent_url and internal_token:
+        try:
+            async with httpx.AsyncClient(timeout=3.0, trust_env=False) as client:
+                response = await client.get(
+                    f"{agent_url.rstrip('/')}/internal/runtime/active-model-config",
+                    headers={"X-Internal-Service-Token": internal_token},
+                )
+            if response.status_code == 200:
+                payload = response.json()
+                if (
+                    isinstance(payload, dict)
+                    and payload.get("configured") is True
+                    and isinstance(payload.get("model"), str)
+                    and payload["model"].strip()
+                ):
+                    provider = (
+                        str(
+                            payload.get("provider")
+                            or payload.get("providerId")
+                            or "custom"
+                        ).strip()[:40]
+                        or "custom"
+                    )
+                    return ModelStatusResponse(
+                        provider=provider,
+                        model=str(payload["model"]).strip()[:100],
+                        configured=True,
+                    )
+        except Exception:
+            pass
 
     return ModelStatusResponse(
         provider=settings.model_provider,

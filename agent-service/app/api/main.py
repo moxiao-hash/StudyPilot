@@ -54,6 +54,7 @@ from app.integration.business_client import (
 )
 from app.integration.task_actions import ACTION_ID, FixtureTaskActions
 from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
+from app.runtime.provider_profiles import ProviderProfileStore
 
 PROTOCOL_VERSION = "1.0-draft"
 
@@ -176,6 +177,7 @@ def create_app(
     business_binding_manager: BusinessBindingManager | None = None,
     task_action_fixture: bool = False,
     official_task_preview: bool = False,
+    internal_service_token: str | None = None,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -243,6 +245,12 @@ def create_app(
                         manager._write_state(current)
 
     secret_store = DevEphemeralSecretStore(on_revoked=_on_key_revoked)
+    provider_store = ProviderProfileStore(state_dir=sd, secret_store=secret_store)
+    resolved_internal_token = (
+        internal_service_token
+        if internal_service_token is not None
+        else os.environ.get("INTERNAL_SERVICE_TOKEN", "")
+    ).strip()
 
     app = FastAPI(title="StudyPilot Agent Service (M1 offline & official)", version="0.3.0")
     app.add_middleware(
@@ -338,29 +346,66 @@ def create_app(
                     reaped.append(sid)
         return reaped
 
-    def _runtime_binding(mode: str) -> dict:
+    def _active_provider_config(mode: str, owner: str | None) -> dict | None:
+        if mode != "deepseek-official":
+            return None
+        if integration and integration.get("base_url") is not None:
+            return None
+        target_owner = owner or access.owner
+        if not target_owner or not provider_store.has_owner_config(target_owner):
+            return None
+        return provider_store.get_active_runtime_config(target_owner)
+
+    def _runtime_binding(mode: str, owner: str | None = None) -> dict:
         """Only server assembly facts define provenance; client metadata is ignored."""
         from urllib.parse import urlsplit
 
         official = mode == "deepseek-official"
+        pconf = _active_provider_config(mode, owner)
+        model_name = (
+            str(pconf.get("model") or "deepseek-flash").strip()
+            if (official and pconf is not None)
+            else "deepseek-flash"
+        )
         target = None
         required = ("runtime_root", "harness_root", "plugin_worktree") + (() if official else ("mock_requests",))
         valid = bool(integration and all(integration.get(k) for k in required))
         override = integration.get("base_url") if integration and official else None
         if official and valid:
-            base = override or "https://api.deepseek.com"
-            try:
-                parsed = urlsplit(base)
-                allowed = base == "https://api.deepseek.com" or (
-                    parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
-                    and parsed.port and parsed.path in ("", "/") and not parsed.query
-                    and not parsed.fragment and not parsed.username and not parsed.password)
-                if allowed:
-                    target = base.rstrip("/")
-                else:
+            if override is not None:
+                base = override
+                try:
+                    parsed = urlsplit(base)
+                    allowed = base == "https://api.deepseek.com" or (
+                        parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
+                        and parsed.port and parsed.path in ("", "/") and not parsed.query
+                        and not parsed.fragment and not parsed.username and not parsed.password)
+                    if allowed:
+                        target = base.rstrip("/")
+                    else:
+                        valid = False
+                except (ValueError, TypeError):
                     valid = False
-            except (ValueError, TypeError):
-                valid = False
+            elif pconf is not None:
+                base = str(pconf.get("baseUrl") or "https://api.deepseek.com").strip()
+                if base.endswith("/chat/completions"):
+                    base = base[:-len("/chat/completions")].rstrip("/")
+                try:
+                    parsed = urlsplit(base)
+                    allowed = (
+                        parsed.scheme == "https" and bool(parsed.netloc)
+                        and not parsed.query and not parsed.fragment
+                        and not parsed.username and not parsed.password
+                    )
+                    if allowed:
+                        target = base.rstrip("/")
+                    else:
+                        valid = False
+                except (ValueError, TypeError):
+                    valid = False
+            else:
+                base = "https://api.deepseek.com"
+                target = base
         transport = ("fake-wire" if worker_factory is not None else
                      "unavailable" if not valid else
                      "offline-mock" if not official else
@@ -368,14 +413,14 @@ def create_app(
         return {
             "transport": transport,
             "provider": "deepseek-official" if official else "mock",
-            "model": "deepseek-flash" if official else "mock-m1",
+            "model": model_name if official else "mock-m1",
             "protocol": "chat-completions" if official else "mock",
             "endpoint": target if worker_factory is None else None,
             "assembly": "worker-factory" if worker_factory is not None else "native-guard-v1",
         }
 
     def _runtime_source(rec=None) -> dict:
-        binding = rec.extra.get("runtimeBinding") if rec else _runtime_binding("deepseek-official")
+        binding = rec.extra.get("runtimeBinding") if rec else _runtime_binding("deepseek-official", access.owner)
         evidence = rec.extra.get("runtimeEvidence", {}) if rec else {}
         if not binding:
             binding = {"transport": "unavailable", "provider": None, "model": None,
@@ -399,14 +444,14 @@ def create_app(
     def _bind_runtime(rec, mode: str) -> None:
         with manager._lock:
             rec.extra["mode"] = mode
-            rec.extra["runtimeBinding"] = _runtime_binding(mode)
+            rec.extra["runtimeBinding"] = _runtime_binding(mode, rec.owner)
             rec.extra["runtimeEvidence"] = {"attempts": 0}
             manager._write_state(rec)
 
     def _assert_runtime_binding(rec) -> None:
         if official_only and rec.extra.get("mode") != "deepseek-official":
             raise Conflict("official trial service cannot resume an offline session")
-        if rec.extra.get("runtimeBinding") != _runtime_binding(rec.extra.get("mode", "offline-mock")):
+        if rec.extra.get("runtimeBinding") != _runtime_binding(rec.extra.get("mode", "offline-mock"), rec.owner):
             raise Conflict("session runtime assembly changed or original provenance is unavailable; create a new session")
         if rec.extra["runtimeBinding"]["transport"] == "unavailable":
             raise UpstreamFailed("session runtime assembly is unavailable")
@@ -436,8 +481,13 @@ def create_app(
         assert integration is not None
         mode = rec.extra.get("mode", "offline-mock")
         owner = rec.owner
-        api_key = secret_store.get_key(owner) if mode == "deepseek-official" else None
         base_url = integration.get("base_url") if mode == "deepseek-official" else None
+        provider_config = _active_provider_config(mode, owner)
+        api_key = (
+            (provider_config.get("apiKey") if provider_config else None) or secret_store.get_key(owner)
+            if mode == "deepseek-official"
+            else None
+        )
         business_source = rec.extra.get("businessSource", "synthetic-fixture")
         command, env = build_worker_command(
             session_id=rec.session_id,
@@ -451,6 +501,7 @@ def create_app(
             business_source=business_source,
             task_action_fixture=task_action_fixture and mode == "offline-mock" and business_source == "java-real",
             official_task_preview=official_task_preview and mode == "deepseek-official" and business_source == "java-real",
+            provider_config=provider_config,
         )
         worker = ControlWorker(
             session_id=rec.session_id,
@@ -573,11 +624,12 @@ def create_app(
         status = secret_store.get_status(access.owner)
         assert budget_manager is not None
         bstate = budget_manager.get_state()
-        return {
+        rt_source = _runtime_source()
+        out = {
             **status,
             "owner": access.owner,
             "accessMode": access.access_mode,
-            "runtimeSource": _runtime_source(),
+            "runtimeSource": rt_source,
             "budget": {
                 "batchId": bstate.batch_id,
                 "totalBudgetCny": float(bstate.total_budget_cny),
@@ -587,6 +639,9 @@ def create_app(
                 "dispatches": bstate.dispatches,
             },
         }
+        if rt_source.get("model"):
+            out["model"] = rt_source["model"]
+        return out
 
     @app.post("/agent/v1/settings/key")
     async def set_key(request: Request) -> JSONResponse:
@@ -633,6 +688,132 @@ def create_app(
         secret_store.clear_key(access.owner)
         business_binding_manager.clear_all()
         return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
+
+    def _recycle_owner_workers(owner: str) -> None:
+        with workers_lock:
+            for sid, w in list(workers.items()):
+                rec = manager.get(sid)
+                if rec and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
+                    workers.pop(sid, None)
+                    try:
+                        w.kill()
+                    except Exception:
+                        pass
+                    manager.sync_worker_state(sid, worker_alive=False)
+
+    @app.get("/agent/v1/settings/providers")
+    async def list_providers(request: Request) -> JSONResponse:
+        _assert_official_access(request)
+        owner = access.owner
+        data = provider_store.list_profiles(owner)
+        return JSONResponse({
+            **data,
+            "accessMode": "local-direct" if local_direct_enabled else ("pairing" if pairing_enabled else "token"),
+        }, headers={"Cache-Control": "no-store"})
+
+    @app.post("/agent/v1/settings/providers/fetch-models")
+    async def fetch_models_direct(request: Request) -> JSONResponse:
+        _assert_official_access(request)
+        owner = access.owner
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        try:
+            res = await asyncio.to_thread(
+                provider_store.fetch_remote_models_direct,
+                owner,
+                base_url=body.get("baseUrl") if isinstance(body.get("baseUrl"), str) else None,
+                api_key=body.get("apiKey") if isinstance(body.get("apiKey"), str) else None,
+                provider_id=body.get("providerId") if isinstance(body.get("providerId"), str) else None,
+            )
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/agent/v1/settings/providers")
+    async def upsert_provider(request: Request) -> JSONResponse:
+        _assert_official_access(request)
+        owner = access.owner
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(400, "请求体必须是合法 JSON")
+        if not isinstance(body, dict):
+            raise HTTPException(400, "请求体必须是 JSON 对象")
+        try:
+            res = provider_store.upsert_profile(
+                owner,
+                profile_id=body.get("id"),
+                name=str(body.get("name", "")),
+                base_url=str(body.get("baseUrl", "")),
+                active_model=str(body.get("activeModel", "")),
+                models=body.get("models") if isinstance(body.get("models"), list) else None,
+                api_key=body.get("apiKey") if isinstance(body.get("apiKey"), str) else None,
+                clear_key=bool(body.get("clearKey", False)),
+                activate=bool(body.get("activate", False)),
+            )
+            if res.get("activeProviderId") == res.get("provider", {}).get("id"):
+                _recycle_owner_workers(owner)
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/agent/v1/settings/providers/{provider_id}/activate")
+    async def activate_provider(provider_id: str, request: Request) -> JSONResponse:
+        _assert_official_access(request)
+        owner = access.owner
+        try:
+            res = provider_store.activate_profile(owner, provider_id)
+            _recycle_owner_workers(owner)
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.delete("/agent/v1/settings/providers/{provider_id}")
+    async def delete_provider(provider_id: str, request: Request) -> JSONResponse:
+        _assert_official_access(request)
+        owner = access.owner
+        try:
+            res = provider_store.delete_profile(owner, provider_id)
+            _recycle_owner_workers(owner)
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/internal/runtime/active-model-config")
+    async def internal_active_model_config(request: Request) -> JSONResponse:
+        if not resolved_internal_token:
+            raise HTTPException(404, "internal runtime bridge not enabled")
+        peer = request.client.host if request.client else ""
+        if not is_loopback_host(peer) and peer not in official_test_client_hosts:
+            raise HTTPException(403, "loopback client required")
+        provided = (request.headers.get("x-internal-service-token") or "").strip()
+        if not provided or not secrets.compare_digest(resolved_internal_token, provided):
+            raise HTTPException(401, "内部服务令牌无效")
+        cfg = provider_store.get_active_runtime_config(access.owner) if access.owner else None
+        api_key = (
+            (cfg.get("apiKey") if cfg else None)
+            or (secret_store.get_key(access.owner) if access.owner else None)
+        )
+        return JSONResponse(
+            {
+                "configured": bool(cfg and api_key),
+                "providerId": cfg.get("id") if cfg else None,
+                "provider": cfg.get("name") if cfg else None,
+                "baseUrl": cfg.get("baseUrl") if cfg else None,
+                "model": cfg.get("model") if cfg else None,
+                "apiKey": api_key if (cfg and api_key) else None,
+                "reasoningEffort": cfg.get("reasoningEffort") if cfg else None,
+                "contextWindow": cfg.get("contextWindow") if cfg else None,
+                "maxTokens": cfg.get("maxTokens") if cfg else None,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/agent/v1/pairing/start")
     async def pairing_start(request: Request) -> JSONResponse:
@@ -915,13 +1096,23 @@ def create_app(
         try:
             worker = await asyncio.to_thread(_start_worker, rec)
             provider = "deepseek-official" if mode == "deepseek-official" else "mock"
-            model = "deepseek-flash" if mode == "deepseek-official" else "mock-m1"
+            pconf = _active_provider_config(mode, rec.owner)
+            model = (
+                str(pconf.get("model") or "deepseek-flash").strip()
+                if (mode == "deepseek-official" and pconf)
+                else ("deepseek-flash" if mode == "deepseek-official" else "mock-m1")
+            )
+            max_tokens = (
+                int(pconf.get("maxTokens") or 4096)
+                if (mode == "deepseek-official" and pconf)
+                else 2048
+            )
             result = await asyncio.to_thread(worker.call, "create", {
                 "sessionId": rec.session_id,
                 "configVersion": config_version,
                 "provider": provider,
                 "model": model,
-                "maxTokens": 2048,
+                "maxTokens": max_tokens,
                 **({"clientContext": clean_context} if clean_context is not None else {}),
             })
         except (UpstreamFailed, Conflict) as exc:
@@ -1002,13 +1193,23 @@ def create_app(
                     workers[sid] = worker
             mode = rec.extra.get("mode", "offline-mock")
             provider = "deepseek-official" if mode == "deepseek-official" else "mock"
-            model = "deepseek-flash" if mode == "deepseek-official" else "mock-m1"
+            pconf = _active_provider_config(mode, rec.owner)
+            model = (
+                str(pconf.get("model") or "deepseek-flash").strip()
+                if (mode == "deepseek-official" and pconf)
+                else ("deepseek-flash" if mode == "deepseek-official" else "mock-m1")
+            )
+            max_tokens = (
+                int(pconf.get("maxTokens") or 4096)
+                if (mode == "deepseek-official" and pconf)
+                else 2048
+            )
             result = await asyncio.to_thread(worker.call, "resume", {
                 "sessionId": sid,
                 "configVersion": rec.config_version,
                 "provider": provider,
                 "model": model,
-                "maxTokens": 2048,
+                "maxTokens": max_tokens,
             })
         except WorkerOpError as exc:
             if spawned_here and worker is not None:

@@ -190,6 +190,27 @@ public class MaterialEntity {
         updatedAt = now;
     }
 
+    public void updateMetadata(
+            String newTitle,
+            MaterialCategory newCategory,
+            PrivacyLevel newPrivacyLevel,
+            Instant now
+    ) {
+        if (newTitle != null && !newTitle.isBlank()) {
+            if (newTitle.trim().length() > 180) {
+                throw new IllegalArgumentException("资料标题不能超过 180 个字符");
+            }
+            this.title = newTitle.trim();
+        }
+        if (newCategory != null) {
+            this.category = newCategory;
+        }
+        if (newPrivacyLevel != null) {
+            this.privacyLevel = newPrivacyLevel;
+        }
+        this.updatedAt = now;
+    }
+
     public String getId() {
         return id;
     }

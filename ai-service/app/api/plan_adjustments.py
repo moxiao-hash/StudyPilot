@@ -17,9 +17,10 @@ from app.core.security import require_internal_token
 from app.core.settings import Settings, get_settings
 from app.observability.usage import ModelPurpose
 from app.providers.credentials import (
-    CredentialProvider,
     CredentialResolver,
     CredentialServiceUnavailableError,
+    ResolvedModelConfig,
+    resolve_owner_model_config,
 )
 from app.providers.model_factory import ModelConfigurationError, create_chat_model
 from app.schemas.learning import JavaContractModel, PlanAdjustment
@@ -44,10 +45,17 @@ def build_plan_adjustment_service(
     settings: Settings,
     api_key: SecretStr | None = None,
     *,
+    model_config: ResolvedModelConfig | None = None,
     owner_id: str | None = None,
     purpose: str = ModelPurpose.PLAN_ADJUSTMENT,
 ) -> PlanAdjustmentService:
-    model = create_chat_model(settings, api_key, owner_id=owner_id, purpose=purpose)
+    model = create_chat_model(
+        settings,
+        api_key,
+        model_config=model_config,
+        owner_id=owner_id,
+        purpose=purpose,
+    )
     return PlanAdjustmentService(
         DeepSeekAdjustmentGenerator(model),
         JavaBackendClient(settings, timeout_seconds=45),
@@ -60,13 +68,13 @@ class OwnerScopedAdjustmentServices:
 
     async def for_owner(self, owner_id: str) -> PlanAdjustmentService:
         java = JavaBackendClient(self._settings, timeout_seconds=45)
-        key = await CredentialResolver(java, self._settings).resolve(
-            owner_id, CredentialProvider.DEEPSEEK
-        )
+        resolver = CredentialResolver(java, self._settings)
+        model_config = await resolve_owner_model_config(resolver, owner_id, self._settings)
         service = PlanAdjustmentService(
             DeepSeekAdjustmentGenerator(create_chat_model(
-                self._settings, key, owner_id=owner_id,
-                purpose=ModelPurpose.PLAN_ADJUSTMENT)),
+                self._settings, model_config.api_key,
+                model_config=model_config,
+                owner_id=owner_id, purpose=ModelPurpose.PLAN_ADJUSTMENT)),
             java,
         )
         return service

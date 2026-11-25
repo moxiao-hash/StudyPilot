@@ -161,6 +161,32 @@ public class LearningTaskService {
         return changeRepository.findAllByTaskIdOrderByCreatedAtDesc(taskId);
     }
 
+    @Transactional(readOnly = true)
+    public LearningTaskEntity get(String ownerId, String taskId) {
+        return requireOwnedTask(ownerId, taskId);
+    }
+
+    @Transactional
+    public LearningTaskEntity updateDetails(
+            String ownerId,
+            String taskId,
+            String title,
+            LocalDate scheduledDate,
+            Integer estimatedMinutes,
+            String knowledgePoint
+    ) {
+        LearningTaskEntity task = requireOwnedTask(ownerId, taskId);
+        task.updateDetails(title, scheduledDate, estimatedMinutes, knowledgePoint, Instant.now());
+        return taskRepository.save(task);
+    }
+
+    @Transactional
+    public void delete(String ownerId, String taskId) {
+        LearningTaskEntity task = requireOwnedTask(ownerId, taskId);
+        changeRepository.deleteAllByTaskId(taskId);
+        taskRepository.delete(task);
+    }
+
     private LearningTaskEntity requireOwnedTask(String ownerId, String taskId) {
         return taskRepository.findByIdAndOwnerId(taskId, ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("学习任务不存在"));

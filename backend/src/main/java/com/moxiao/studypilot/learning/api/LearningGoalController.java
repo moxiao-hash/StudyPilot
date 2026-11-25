@@ -6,6 +6,7 @@ import com.moxiao.studypilot.learning.domain.LearningGoal;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -60,5 +61,14 @@ public class LearningGoalController {
         return LearningGoalResponse.from(
                 createLearningGoalService.update(user.id(), goalId, request)
         );
+    }
+
+    @DeleteMapping("/{goalId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String goalId
+    ) {
+        createLearningGoalService.delete(user.id(), goalId);
     }
 }

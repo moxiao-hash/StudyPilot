@@ -18,11 +18,13 @@
       <span class="trigger-icon" aria-hidden="true">✦</span>
     </button>
 
-    <!-- 纯聊天窗口：仅对话 + 输入发送 + M3 会话历史/提问卡片/插话 -->
+    <!-- 纯聊天窗口：仅对话 + 输入发送 + M3 会话历史/提问卡片/插话；支持网页内拖拽位置与调整大小 -->
     <section
       v-if="store.open"
       data-testid="floating-agent-panel"
       class="floating-panel"
+      :class="{ 'is-interacting': isInteracting }"
+      :style="panelStyle"
       role="dialog"
       aria-modal="false"
       aria-labelledby="panel-title"
@@ -31,7 +33,20 @@
       @touchmove="onPanelTouchMove"
       @keydown="onPanelKeydown"
     >
-      <header class="panel-header">
+      <div
+        v-for="dir in RESIZE_DIRS"
+        :key="dir"
+        class="resize-handle"
+        :class="`resize-${dir}`"
+        :data-testid="`floating-resize-${dir}`"
+        aria-hidden="true"
+        @mousedown.prevent.stop="startResize(dir, $event)"
+      />
+      <header
+        class="panel-header"
+        data-testid="floating-panel-header"
+        @mousedown="startDrag"
+      >
         <h2 id="panel-title" class="panel-title">StudyPilot Agent</h2>
         <div class="header-actions">
           <button
@@ -186,9 +201,11 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AiMarkdownMessage from '@/components/AiMarkdownMessage.vue'
+import { FROZEN_RESOURCE_MATRIX, resolveNamedRouteFromUiAction } from '@/modules/assistant/uiActionDispatcher'
+import { useUiActionAdapterStore } from '@/stores/uiActionAdapter'
 import AgentQuestionCard from './AgentQuestionCard.vue'
 import AgentTaskActionCard from './AgentTaskActionCard.vue'
 import { useFloatingAgentStore } from './floatingAgentStore'
@@ -201,6 +218,252 @@ const composerRef = ref<HTMLTextAreaElement | null>(null)
 let followLatest = true
 let touchY = 0
 let lastSent = ''
+
+const RESIZE_DIRS = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const
+type ResizeDir = (typeof RESIZE_DIRS)[number]
+
+const DEFAULT_WIDTH = 380
+const DEFAULT_HEIGHT = 540
+const MIN_WIDTH = 300
+const MIN_HEIGHT = 360
+const EDGE_MARGIN = 16
+
+const panelWidth = ref(DEFAULT_WIDTH)
+const panelHeight = ref(DEFAULT_HEIGHT)
+const panelLeft = ref<number | null>(null)
+const panelTop = ref<number | null>(null)
+const isInteracting = ref(false)
+
+function getViewportSize() {
+  if (typeof window === 'undefined') return { vw: 1280, vh: 800 }
+  return {
+    vw: Math.max(window.innerWidth || 1280, MIN_WIDTH),
+    vh: Math.max(window.innerHeight || 800, MIN_HEIGHT),
+  }
+}
+
+function clampRect(left: number, top: number, width: number, height: number) {
+  const { vw, vh } = getViewportSize()
+  const w = Math.min(Math.max(width, MIN_WIDTH), vw)
+  const h = Math.min(Math.max(height, MIN_HEIGHT), vh)
+  const l = Math.min(Math.max(0, left), Math.max(0, vw - w))
+  const t = Math.min(Math.max(0, top), Math.max(0, vh - h))
+  return { left: l, top: t, width: w, height: h }
+}
+
+function getCurrentRect() {
+  const { vw, vh } = getViewportSize()
+  const w = Math.min(panelWidth.value, vw)
+  const h = Math.min(panelHeight.value, vh)
+  const l = panelLeft.value ?? Math.max(0, vw - w - EDGE_MARGIN)
+  const t = panelTop.value ?? Math.max(0, vh - h - EDGE_MARGIN)
+  return clampRect(l, t, w, h)
+}
+
+const panelStyle = computed(() => {
+  const style: Record<string, string> = {
+    width: `${panelWidth.value}px`,
+    height: `${panelHeight.value}px`,
+  }
+  if (panelLeft.value !== null && panelTop.value !== null) {
+    style.left = `${panelLeft.value}px`
+    style.top = `${panelTop.value}px`
+    style.right = 'auto'
+    style.bottom = 'auto'
+  }
+  return style
+})
+
+const INTERACTION_IDLE_MS = 350
+let activeCleanup: (() => void) | null = null
+let idleTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearIdleTimer() {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer)
+    idleTimer = null
+  }
+}
+
+function scheduleIdleRelease() {
+  clearIdleTimer()
+  idleTimer = setTimeout(() => {
+    stopInteraction()
+  }, INTERACTION_IDLE_MS)
+}
+
+function isPrimaryButtonReleased(e: MouseEvent): boolean {
+  return typeof e.buttons === 'number' && (e.buttons & 1) === 0
+}
+
+function stopInteraction() {
+  clearIdleTimer()
+  if (activeCleanup) {
+    activeCleanup()
+    activeCleanup = null
+  }
+  isInteracting.value = false
+}
+
+function bindGlobalPointerEnd(onMove: (e: MouseEvent) => void, onUp: () => void) {
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp, true)
+  window.addEventListener('pointerup', onUp, true)
+  window.addEventListener('pointercancel', onUp, true)
+  window.addEventListener('blur', onUp)
+  document.addEventListener('mouseleave', onUp)
+  activeCleanup = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp, true)
+    window.removeEventListener('pointerup', onUp, true)
+    window.removeEventListener('pointercancel', onUp, true)
+    window.removeEventListener('blur', onUp)
+    document.removeEventListener('mouseleave', onUp)
+  }
+}
+
+function startDrag(event: MouseEvent) {
+  if (event.button !== 0) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, input, textarea, select')) return
+  event.preventDefault()
+  stopInteraction()
+
+  const startX = event.clientX
+  const startY = event.clientY
+  const initial = getCurrentRect()
+  panelWidth.value = initial.width
+  panelHeight.value = initial.height
+  panelLeft.value = initial.left
+  panelTop.value = initial.top
+  isInteracting.value = true
+
+  const onMove = (e: MouseEvent) => {
+    if (isPrimaryButtonReleased(e)) {
+      stopInteraction()
+      return
+    }
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
+    const next = clampRect(initial.left + dx, initial.top + dy, initial.width, initial.height)
+    panelLeft.value = next.left
+    panelTop.value = next.top
+    scheduleIdleRelease()
+  }
+
+  const onUp = () => {
+    stopInteraction()
+  }
+
+  bindGlobalPointerEnd(onMove, onUp)
+}
+
+function startResize(dir: ResizeDir, event: MouseEvent) {
+  if (event.button !== 0) return
+  stopInteraction()
+
+  const startX = event.clientX
+  const startY = event.clientY
+  const initial = getCurrentRect()
+  const rightEdge = initial.left + initial.width
+  const bottomEdge = initial.top + initial.height
+  panelWidth.value = initial.width
+  panelHeight.value = initial.height
+  panelLeft.value = initial.left
+  panelTop.value = initial.top
+  isInteracting.value = true
+
+  const onMove = (e: MouseEvent) => {
+    if (isPrimaryButtonReleased(e)) {
+      stopInteraction()
+      return
+    }
+    const { vw, vh } = getViewportSize()
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
+
+    let nextLeft = initial.left
+    let nextTop = initial.top
+    let nextWidth = initial.width
+    let nextHeight = initial.height
+
+    if (dir.includes('e')) {
+      nextWidth = Math.min(Math.max(initial.width + dx, MIN_WIDTH), vw - initial.left)
+    }
+    if (dir.includes('s')) {
+      nextHeight = Math.min(Math.max(initial.height + dy, MIN_HEIGHT), vh - initial.top)
+    }
+    if (dir.includes('w')) {
+      const maxLeft = rightEdge - MIN_WIDTH
+      nextLeft = Math.min(Math.max(0, initial.left + dx), Math.max(0, maxLeft))
+      nextWidth = rightEdge - nextLeft
+    }
+    if (dir.includes('n')) {
+      const maxTop = bottomEdge - MIN_HEIGHT
+      nextTop = Math.min(Math.max(0, initial.top + dy), Math.max(0, maxTop))
+      nextHeight = bottomEdge - nextTop
+    }
+
+    const clamped = clampRect(nextLeft, nextTop, nextWidth, nextHeight)
+    panelLeft.value = clamped.left
+    panelTop.value = clamped.top
+    panelWidth.value = clamped.width
+    panelHeight.value = clamped.height
+    scheduleIdleRelease()
+  }
+
+  const onUp = () => {
+    stopInteraction()
+  }
+
+  bindGlobalPointerEnd(onMove, onUp)
+}
+
+function onWindowResize() {
+  if (panelLeft.value === null && panelTop.value === null) return
+  const clamped = getCurrentRect()
+  panelLeft.value = clamped.left
+  panelTop.value = clamped.top
+  panelWidth.value = clamped.width
+  panelHeight.value = clamped.height
+}
+
+let routerInstance: ReturnType<typeof useRouter> | null = null
+try {
+  routerInstance = useRouter()
+} catch {
+  routerInstance = null
+}
+
+function onBusinessDataChanged(event: Event) {
+  const detail = (event as CustomEvent<{ toolName?: string; data?: Record<string, unknown> }>).detail
+  if (detail?.toolName === 'navigation.resolve' && detail.data && typeof detail.data.routeKey === 'string') {
+    const resolved = resolveNamedRouteFromUiAction({
+      routeKey: detail.data.routeKey,
+      params: (detail.data.params as Record<string, string> | undefined) ?? {},
+    })
+    if (resolved && routerInstance) {
+      void routerInstance.push(resolved)
+    }
+    return
+  }
+  try {
+    const adapterStore = useUiActionAdapterStore()
+    for (const [routeKey, page] of adapterStore.adapters.entries()) {
+      const resourceKey = FROZEN_RESOURCE_MATRIX[routeKey] ?? routeKey
+      void Promise.resolve(page.resourceManager?.refresh(resourceKey)).catch(() => {})
+    }
+  } catch {
+    // pinia not mounted in minimal test
+  }
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', onWindowResize)
+    window.addEventListener('studypilot:business-data-changed', onBusinessDataChanged)
+  }
+})
 
 try {
   const route = useRoute()
@@ -238,6 +501,11 @@ watch(
     if (text.includes('4/4') || text.includes('limit reached')) {
       failureHint.value = '当前实例已满，稍后再试。'
       canRetry.value = true
+      return
+    }
+    if (text.includes('官方 Key 未配置')) {
+      failureHint.value = '当前模型尚未配置 API Key，请先到「设置 → AI 与连接」填写并保存。'
+      canRetry.value = false
       return
     }
     // 区分“尚未发送消息（打开或连接建立失败）”与“已有已发送消息但回复失败”
@@ -383,6 +651,11 @@ watch(() => [store.messages.length, store.activeTurn?.textContent, store.pending
 })
 
 onBeforeUnmount(() => {
+  stopInteraction()
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', onWindowResize)
+    window.removeEventListener('studypilot:business-data-changed', onBusinessDataChanged)
+  }
   store.dispose()
 })
 </script>
@@ -414,12 +687,15 @@ onBeforeUnmount(() => {
 .trigger-icon { font-size: 16px; }
 
 .floating-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
   box-sizing: border-box;
   width: 380px;
-  max-width: calc(100vw - 32px);
+  max-width: 100vw;
   height: 540px;
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
+  max-height: 100vh;
+  max-height: 100dvh;
   background: #fff;
   color: #1e293b;
   border: 1px solid #e2e8f0;
@@ -430,6 +706,24 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.floating-panel.is-interacting {
+  user-select: none;
+}
+
+.resize-handle {
+  position: absolute;
+  z-index: 20;
+}
+
+.resize-n { top: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.resize-s { bottom: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.resize-e { right: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.resize-w { left: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.resize-nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; z-index: 21; }
+.resize-ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; z-index: 21; }
+.resize-sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; z-index: 21; }
+.resize-se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; z-index: 21; }
+
 .panel-header {
   flex: 0 0 auto;
   display: flex;
@@ -438,6 +732,8 @@ onBeforeUnmount(() => {
   padding: 12px 16px;
   border-bottom: 1px solid #f1f5f9;
   background: #f8fafc;
+  cursor: move;
+  user-select: none;
 }
 
 .header-actions {

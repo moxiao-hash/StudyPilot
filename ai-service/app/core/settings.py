@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     deepseek_api_key: SecretStr = SecretStr("")
 
     java_backend_base_url: str = "http://localhost:8081"
+    agent_service_base_url: str = ""
     internal_service_token: SecretStr = SecretStr("")
     nightly_adjustment_interval_minutes: int = 15
     automation_worker_id: str = "studypilot-ai-automation-local"

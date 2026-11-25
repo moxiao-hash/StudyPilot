@@ -280,11 +280,15 @@ describe('roadmap-first navigation', () => {
       return links
     }
 
-    expect(groups.map((group) => group.text())).toEqual(['总览', '学习', 'AI 助手'])
+    expect(groups.map((group) => group.text())).toEqual(['总览', '学习', '系统监测'])
     expect(groupLinks(0)).toEqual(['/dashboard', '/notifications'])
     expect(groupLinks(1)).toEqual([
       '/roadmap', '/today', '/materials', '/wrong-questions', '/mastery', '/workspaces',
     ])
+    expect(groupLinks(2)).toEqual(['/activity', '/assistant/health'])
+    expect(wrapper.find('a[href="/knowledge"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/agent/plan"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/agent/tasks"]').exists()).toBe(false)
     expect(wrapper.find('a[href="/wrong-questions"]').text()).toContain('错题集')
     // Agent 首页入口已移除：默认入口为工作台 /dashboard，侧栏不再有根路径链接
     expect(wrapper.find('a[href="/"]').exists()).toBe(false)

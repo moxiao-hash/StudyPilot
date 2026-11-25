@@ -30,10 +30,10 @@ from app.core.settings import Settings, get_settings
 from app.observability.usage import ModelPurpose
 from app.persistence.agent_state import AgentPersistence
 from app.providers.credentials import (
-    CredentialProvider,
     CredentialResolver,
     CredentialServiceUnavailableError,
-    credential_fingerprint,
+    model_config_fingerprint,
+    resolve_owner_model_config,
 )
 from app.providers.model_factory import ModelConfigurationError, create_chat_model
 from app.providers.owner_runtime_cache import OwnerRuntimeCache
@@ -67,10 +67,9 @@ class OwnerScopedTaskConversationServices:
 
     async def for_owner(self, owner_id: str) -> TaskConversationService:
         java = JavaBackendClient(self._settings)
-        key = await CredentialResolver(java, self._settings).resolve(
-            owner_id, CredentialProvider.DEEPSEEK
-        )
-        fingerprint = credential_fingerprint(key)
+        resolver = CredentialResolver(java, self._settings)
+        model_config = await resolve_owner_model_config(resolver, owner_id, self._settings)
+        fingerprint = model_config_fingerprint(model_config)
         service = self._services.get(owner_id)
         cached_fingerprint = self._runtime_fingerprints.get(owner_id)
         if service is not None and cached_fingerprint == fingerprint:
@@ -78,7 +77,8 @@ class OwnerScopedTaskConversationServices:
 
         recognition_service = TaskRecognitionService(
             DeepSeekTaskRecognizer(create_chat_model(
-                self._settings, key,
+                self._settings, model_config.api_key,
+                model_config=model_config,
                 owner_id=owner_id, purpose=ModelPurpose.TASK_RECOGNITION)),
             java,
         )

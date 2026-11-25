@@ -29,14 +29,16 @@ beforeEach(async () => {
   sessionStorage.clear()
   setActivePinia(createPinia())
   vi.restoreAllMocks()
-  // 真实 router 有登录守卫：用开发合成试用身份进入，不触碰真实账户
+  // 真实 router 有登录守卫：使用测试用已认证身份夹具，不触碰真实账户
   const auth = useAuthStore()
-  auth.enterDevSyntheticTrial({
-    id: 'unified-synthetic',
+  auth.accessToken = 'fixture-jwt'
+  auth.user = {
+    id: 'unified-fixture',
     email: 'fixture@example.invalid',
     displayName: '验收夹具',
     createdAt: null,
-  })
+  }
+  auth.restored = true
 })
 
 describe('FloatingAgentHost pure chat shell (unified-settings-chat)', () => {

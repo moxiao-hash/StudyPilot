@@ -1,14 +1,36 @@
 <template>
-  <div class="task-action-card" data-testid="agent-task-action-card" role="group"
-    :aria-label="`任务操作：${action.summary}`">
+  <div class="task-action-card" :class="{ 'is-delete-card': action.actionKind === 'DELETE' }"
+    data-testid="agent-task-action-card" role="group"
+    :aria-label="`操作确认：${action.summary}`">
     <div class="task-action-head">
-      <p class="task-action-title" data-testid="task-action-summary">{{ action.summary }}</p>
+      <div class="task-action-title-wrap">
+        <span v-if="action.cardTitle" class="task-action-badge" :class="{ 'is-delete': action.actionKind === 'DELETE' }"
+          data-testid="task-action-card-title">
+          {{ action.cardTitle }}
+        </span>
+        <p class="task-action-title" data-testid="task-action-summary">{{ action.summary }}</p>
+      </div>
       <span class="task-action-status" :class="`is-${statusTone}`" data-testid="task-action-status">
         {{ statusLabel }}
       </span>
     </div>
 
-    <dl v-if="argumentRows.length" class="task-action-args">
+    <dl v-if="isHumanFriendlyMode && humanRows.length" class="task-action-args" data-testid="task-action-human-changes">
+      <div v-for="(row, idx) in humanRows" :key="idx" class="arg-row">
+        <dt>{{ row.label }}</dt>
+        <dd>
+          <template v-if="row.before">
+            <span class="change-before">{{ row.before }}</span>
+            <span class="change-arrow"> → </span>
+            <span class="change-after">{{ row.after }}</span>
+          </template>
+          <template v-else>
+            <span class="change-after">{{ row.after }}</span>
+          </template>
+        </dd>
+      </div>
+    </dl>
+    <dl v-else-if="argumentRows.length" class="task-action-args">
       <div v-for="row in argumentRows" :key="row.key" class="arg-row">
         <dt>{{ row.label }}</dt>
         <dd>{{ row.value }}</dd>
@@ -16,7 +38,7 @@
     </dl>
 
     <p v-if="isExpired" class="task-action-note" data-testid="task-action-expired-note">
-      该操作已过期，请重新生成预览后再确认。
+      该确认卡片已过期，请让助手重新生成预览后再确认。
     </p>
     <p v-else-if="isWaitingAuthorization" class="task-action-note" data-testid="task-action-authorization-note">
       该操作需要先完成授权，暂不能确认。
@@ -28,17 +50,19 @@
       {{ committedResultSummary }}
     </p>
     <p v-if="action.expiresAt && !isExpired && !isTerminal" class="task-action-note" data-testid="task-action-expiry">
-      有效期至 {{ formatExpiry(action.expiresAt) }}
+      请在 {{ formatExpiry(action.expiresAt) }} 前确认
     </p>
 
     <div class="task-action-actions">
-      <button v-if="canConfirm" type="button" class="task-action-btn is-primary"
+      <button v-if="canConfirm" type="button"
+        class="task-action-btn"
+        :class="action.actionKind === 'DELETE' ? 'is-delete-confirm' : 'is-primary'"
         data-testid="task-action-confirm" :disabled="busy" @click="confirm">
-        确认执行
+        {{ confirmButtonLabel }}
       </button>
       <button v-if="canConfirm" type="button" class="task-action-btn is-danger"
         data-testid="task-action-reject" :disabled="busy" @click="reject">
-        拒绝
+        {{ rejectButtonLabel }}
       </button>
       <button v-if="isExpired" type="button" class="task-action-btn is-primary"
         data-testid="task-action-refresh" :disabled="busy" @click="refresh">
@@ -78,17 +102,34 @@ export interface TaskActionArguments {
 export interface TaskActionResult {
   id?: string
   title?: string
+  name?: string
   status?: string
   version?: number
   scheduledDate?: string
   completedAt?: string | null
   actualMinutes?: number | null
+  deleted?: boolean
+  dailyStudyLimitMinutes?: number
+  weeklyStudyHours?: number
+}
+
+export interface TaskActionDisplayChange {
+  label: string
+  before?: string
+  after: string
 }
 
 export interface TaskActionView {
   actionId: string
+  toolName?: string
+  actionKind?: 'UPDATE' | 'DELETE'
+  cardTitle?: string
+  targetTitle?: string
   summary: string
   status: TaskActionStatus
+  displayChanges?: TaskActionDisplayChange[]
+  confirmText?: string
+  rejectText?: string
   arguments?: TaskActionArguments
   result?: TaskActionResult | null
   error?: string | null
@@ -147,8 +188,55 @@ const failureNotice = computed(() => {
     : '操作执行失败，请核对任务最新状态后重新生成预览。'
 })
 
+const isHumanFriendlyMode = computed(() =>
+  Boolean(
+    (Array.isArray(props.action.displayChanges) && props.action.displayChanges.length > 0)
+    || props.action.actionKind
+    || props.action.cardTitle,
+  ))
+
+const humanRows = computed(() =>
+  Array.isArray(props.action.displayChanges) ? props.action.displayChanges : [])
+
+const confirmButtonLabel = computed(() => {
+  if (props.action.confirmText) return props.action.confirmText
+  if (props.action.actionKind === 'DELETE') return '确认删除'
+  if (isHumanFriendlyMode.value) return '确认修改'
+  return '确认执行'
+})
+
+const rejectButtonLabel = computed(() => {
+  if (props.action.rejectText) return props.action.rejectText
+  if (isHumanFriendlyMode.value) return '取消'
+  return '拒绝'
+})
+
+const HUMAN_STATUS_NAMES: Record<string, string> = {
+  TODO: '待完成',
+  COMPLETED: '已完成',
+  DEFERRED: '已延期',
+  SKIPPED: '已跳过',
+  CONFIRMED: '已生效',
+  DRAFT: '草稿',
+}
+
 const committedResultSummary = computed(() => {
-  if (effectiveStatus.value !== 'SUCCEEDED' || !props.action.result) return ''
+  if (effectiveStatus.value !== 'SUCCEEDED') return ''
+  if (isHumanFriendlyMode.value) {
+    if (props.action.actionKind === 'DELETE' || props.action.result?.deleted) {
+      return props.action.targetTitle
+        ? `已删除《${props.action.targetTitle}》。`
+        : '已完成删除。'
+    }
+    const statusText = props.action.result?.status
+      ? (HUMAN_STATUS_NAMES[props.action.result.status] ?? props.action.result.status)
+      : ''
+    if (statusText) {
+      return `修改已生效（当前状态：${statusText}）。`
+    }
+    return '修改已生效。'
+  }
+  if (!props.action.result) return ''
   const parts: string[] = []
   if (props.action.result.status) parts.push(`状态 ${props.action.result.status}`)
   if (typeof props.action.result.version === 'number') parts.push(`版本 v${props.action.result.version}`)
@@ -189,11 +277,49 @@ function formatExpiry(iso: string) {
   flex-direction: column;
   gap: 8px;
 }
+.task-action-card.is-delete-card {
+  background: #fff1f2;
+  border-color: #fecdd3;
+}
 .task-action-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+}
+.task-action-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.task-action-badge {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #92400e;
+}
+.task-action-badge.is-delete {
+  background: #ffe4e6;
+  color: #be123c;
+}
+.change-before {
+  color: #78716c;
+  text-decoration: line-through;
+}
+.change-arrow {
+  color: #a8a29e;
+}
+.change-after {
+  color: #1c1917;
+  font-weight: 600;
+}
+.task-action-btn.is-delete-confirm {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #fff;
 }
 .task-action-title {
   margin: 0;

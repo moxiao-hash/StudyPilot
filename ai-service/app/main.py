@@ -59,7 +59,7 @@ from app.material.processing import MaterialProcessingService
 from app.observability.safe_logging import install_secret_redaction
 from app.observability.usage import ModelPurpose, drain_pending_usage_reports
 from app.persistence.lifecycle import open_agent_persistence
-from app.providers.credentials import CredentialProvider, CredentialResolver
+from app.providers.credentials import CredentialProvider, CredentialResolver, resolve_owner_model_config
 from app.providers.model_factory import ModelConfigurationError, create_chat_model
 from app.retrieval.factory import get_hybrid_index
 from app.scheduler.proactive_automation import ProactiveAutomationWorker
@@ -83,9 +83,11 @@ async def build_owner_material_analyzer(
     settings,
     java: JavaBackendClient,
 ) -> MaterialAnalyzer:
-    key = await CredentialResolver(java, settings).resolve(owner_id, CredentialProvider.DEEPSEEK)
+    resolver = CredentialResolver(java, settings)
+    model_config = await resolve_owner_model_config(resolver, owner_id, settings)
     return MaterialAnalyzer(DeepSeekMaterialAnalyzer(create_chat_model(
-        settings, key, owner_id=owner_id, purpose=ModelPurpose.MATERIAL_ANALYSIS)))
+        settings, model_config.api_key, model_config=model_config,
+        owner_id=owner_id, purpose=ModelPurpose.MATERIAL_ANALYSIS)))
 
 
 async def build_owner_coding_evaluator(
@@ -93,9 +95,11 @@ async def build_owner_coding_evaluator(
     settings,
     java: JavaBackendClient,
 ) -> DeepSeekCodingEvaluator:
-    key = await CredentialResolver(java, settings).resolve(owner_id, CredentialProvider.DEEPSEEK)
+    resolver = CredentialResolver(java, settings)
+    model_config = await resolve_owner_model_config(resolver, owner_id, settings)
     return DeepSeekCodingEvaluator(create_chat_model(
-        settings, key, owner_id=owner_id, purpose=ModelPurpose.CODE_EVALUATION))
+        settings, model_config.api_key, model_config=model_config,
+        owner_id=owner_id, purpose=ModelPurpose.CODE_EVALUATION))
 
 
 async def build_owner_adjustment_service(
@@ -103,9 +107,11 @@ async def build_owner_adjustment_service(
     settings,
     java: JavaBackendClient,
 ):
-    key = await CredentialResolver(java, settings).resolve(owner_id, CredentialProvider.DEEPSEEK)
+    resolver = CredentialResolver(java, settings)
+    model_config = await resolve_owner_model_config(resolver, owner_id, settings)
     return build_plan_adjustment_service(
-        settings, key, owner_id=owner_id, purpose=ModelPurpose.PLAN_ADJUSTMENT)
+        settings, model_config.api_key, model_config=model_config,
+        owner_id=owner_id, purpose=ModelPurpose.PLAN_ADJUSTMENT)
 
 
 async def run_nightly_adjustment_job() -> None:
@@ -196,10 +202,10 @@ async def run_roadmap_quiz_job() -> None:
             resolver = CredentialResolver(java, settings)
 
             async def generator_for(owner_id: str):
-                key = await resolver.resolve(owner_id, CredentialProvider.DEEPSEEK)
+                model_config = await resolve_owner_model_config(resolver, owner_id, settings)
                 return DeepSeekQuizGenerator(create_chat_model(
-                    settings, key, owner_id=owner_id,
-                    purpose=ModelPurpose.QUIZ_GENERATION))
+                    settings, model_config.api_key, model_config=model_config,
+                    owner_id=owner_id, purpose=ModelPurpose.QUIZ_GENERATION))
 
             async def web_search_for(owner_id: str):
                 key = await resolver.resolve(owner_id, CredentialProvider.TAVILY)
@@ -223,12 +229,12 @@ async def run_roadmap_quiz_job() -> None:
             diagnostic_resolver = CredentialResolver(diagnostic_java, settings)
 
             async def diagnostic_generator_for(owner_id: str):
-                key = await diagnostic_resolver.resolve(
-                    owner_id, CredentialProvider.DEEPSEEK
+                model_config = await resolve_owner_model_config(
+                    diagnostic_resolver, owner_id, settings
                 )
                 return DeepSeekQuizGenerator(create_chat_model(
-                    settings, key, owner_id=owner_id,
-                    purpose=ModelPurpose.QUIZ_GENERATION))
+                    settings, model_config.api_key, model_config=model_config,
+                    owner_id=owner_id, purpose=ModelPurpose.QUIZ_GENERATION))
 
             _roadmap_diagnostic_worker = RoadmapDiagnosticWorker(
                 diagnostic_java,
@@ -243,12 +249,12 @@ async def run_roadmap_quiz_job() -> None:
             graduation_resolver = CredentialResolver(graduation_java, settings)
 
             async def graduation_generator_for(owner_id: str):
-                key = await graduation_resolver.resolve(
-                    owner_id, CredentialProvider.DEEPSEEK
+                model_config = await resolve_owner_model_config(
+                    graduation_resolver, owner_id, settings
                 )
                 return DeepSeekQuizGenerator(create_chat_model(
-                    settings, key, owner_id=owner_id,
-                    purpose=ModelPurpose.QUIZ_GENERATION))
+                    settings, model_config.api_key, model_config=model_config,
+                    owner_id=owner_id, purpose=ModelPurpose.QUIZ_GENERATION))
 
             _roadmap_graduation_worker = RoadmapGraduationWorker(
                 graduation_java,

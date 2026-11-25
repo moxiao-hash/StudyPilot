@@ -3,7 +3,58 @@ import { randomUUID } from 'node:crypto'
 const pending = new Map()
 const MAX_BODY_BYTES = 48_000
 const MAX_RESPONSE_BYTES = 2_000_000
-// Nine reviewed read tools plus native questions and an opt-in governed preview.
+const M5_EXTENDED_TOOL_INTERN_TO_EXTERN = Object.freeze({
+  // 扩展「查」工具（免审批直通）
+  'learning.goals.list': 'learning_goals_list',
+  'learning.plans.list': 'learning_plans_list',
+  'learning.plan.get': 'learning_plan_get',
+  'roadmap.stage.get': 'roadmap_stage_get',
+  'roadmap.module.get': 'roadmap_module_get',
+  'assessment.wrong_questions.list': 'assessment_wrong_questions_list',
+  'assessment.node_quiz_status.get': 'assessment_node_quiz_status_get',
+  'assessment.quiz.get': 'assessment_quiz_get',
+  'materials.list': 'materials_list',
+  'materials.get': 'materials_get',
+  'automation.settings.get': 'automation_settings_get',
+  'automation.rules.list': 'automation_rules_list',
+  'workspaces.list': 'workspaces_list',
+  'notifications.list': 'notifications_list',
+  'navigation.resolve': 'navigation_resolve',
+  // 全站「增」工具（免审批直通）
+  'learning.goal.create': 'learning_goal_create',
+  'learning.plan.create': 'learning_plan_create',
+  'learning.plan.confirm': 'learning_plan_confirm',
+  'learning.task.create': 'learning_task_create',
+  'roadmap.enroll': 'roadmap_enroll',
+  'assessment.node_quiz.generate': 'assessment_node_quiz_generate',
+  'assessment.node_quiz.retry': 'assessment_node_quiz_retry',
+  'assessment.task_quiz.generate': 'assessment_task_quiz_generate',
+  'assessment.wrong_question_review.create': 'assessment_wrong_question_review_create',
+  'materials.text.import': 'materials_text_import',
+  'materials.web.import': 'materials_web_import',
+  'workspaces.register': 'workspaces_register',
+  'notifications.mark_read': 'notifications_mark_read',
+  'automation.rule.create': 'automation_rule_create',
+  // 全站「改」工具（人话确认卡审批）
+  'learning.goal.update': 'learning_goal_update',
+  'learning.plan.update': 'learning_plan_update',
+  'roadmap.upgrade': 'roadmap_upgrade',
+  'schedule.refresh': 'schedule_refresh',
+  'materials.update': 'materials_update',
+  'settings.learning.update': 'settings_learning_update',
+  'automation.rule.update': 'automation_rule_update',
+  'automation.settings.update': 'automation_settings_update',
+  // 全站「删」工具（人话确认卡审批）
+  'learning.goal.delete': 'learning_goal_delete',
+  'learning.plan.delete': 'learning_plan_delete',
+  'learning.task.delete': 'learning_task_delete',
+  'materials.delete': 'materials_delete',
+  'assessment.wrong_question.delete': 'assessment_wrong_question_delete',
+  'automation.rule.delete': 'automation_rule_delete',
+  'workspaces.delete': 'workspaces_delete',
+})
+
+// Nine reviewed read tools plus native questions and governed/CRUD capabilities.
 const TOOL_INTERN_TO_EXTERN = Object.freeze({
   'roadmap.current.get': 'roadmap_current_get',
   'roadmap.node.get': 'roadmap_node_get',
@@ -16,6 +67,7 @@ const TOOL_INTERN_TO_EXTERN = Object.freeze({
   'learning.context.get': 'learning_context_get',
   'assessment.wrong_questions.summary': 'assessment_wrong_questions_summary',
   'ask_user_question': 'ask_user_question',
+  ...M5_EXTENDED_TOOL_INTERN_TO_EXTERN,
 })
 const TOOL_EXTERN_TO_INTERN = Object.freeze(Object.fromEntries(Object.entries(TOOL_INTERN_TO_EXTERN).map(([k, v]) => [v, k])))
 const tools = new Set(Object.keys(TOOL_INTERN_TO_EXTERN))
@@ -24,11 +76,19 @@ function internToExtern(name) { return TOOL_INTERN_TO_EXTERN[name] ?? name }
 function externToIntern(name) { return TOOL_EXTERN_TO_INTERN[name] ?? name }
 
 // 出站：内部点号工具名 → 官方合法下划线名（tools 声明与 assistant 工具调用历史）
-function mapOutboundToolNames(body) {
+function mapOutboundToolNames(body, { normalizeCustomOpenAi = false } = {}) {
   if (typeof body !== 'string') return body
   let parsed
   try { parsed = JSON.parse(body) } catch { return body }
   if (!parsed || typeof parsed !== 'object') return body
+  if (normalizeCustomOpenAi && !String(parsed.model || '').toLowerCase().includes('deepseek')) {
+    if (parsed.thinking && typeof parsed.thinking === 'object') {
+      if (parsed.thinking.type === 'disabled') {
+        delete parsed.reasoning_effort
+      }
+      delete parsed.thinking
+    }
+  }
   if (Array.isArray(parsed.tools)) {
     for (const tool of parsed.tools) {
       if (tool?.function && typeof tool.function.name === 'string') tool.function.name = internToExtern(tool.function.name)
@@ -141,7 +201,12 @@ function keys(value, allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) throw Error('unsupported official request shape')
 }
 
-function validate(input, init, endpoint, sessionId, allowCompaction, allowedTools) {
+function validate(input, init, endpoint, sessionId, allowCompaction, allowedTools, {
+  allowedModel = 'deepseek-flash',
+  maxOutputTokens = 2048,
+  allowThinking = false,
+  maxBodyBytes = MAX_BODY_BYTES,
+} = {}) {
   if (typeof input !== 'string' || input !== endpoint || init?.method !== 'POST') throw Error('official target blocked')
   const headers = new Headers(init.headers)
   const sid = headers.get('x-deepseek-harness-session-id')
@@ -150,19 +215,44 @@ function validate(input, init, endpoint, sessionId, allowCompaction, allowedTool
     throw Error('auxiliary compaction blocked')
   }
   if (sid && sid !== sessionId) throw Error('official session mismatch')
-  if (typeof init.body !== 'string' || Buffer.byteLength(init.body, 'utf8') > MAX_BODY_BYTES) throw Error('official full request exceeds byte bound')
+  if (typeof init.body !== 'string' || Buffer.byteLength(init.body, 'utf8') > maxBodyBytes) throw Error('official full request exceeds byte bound')
   const body = JSON.parse(init.body)
-  keys(body, ['model', 'messages', 'stream', 'stream_options', 'thinking', 'max_tokens', 'tools', 'temperature', 'stop'])
-  if (body.model !== 'deepseek-flash' || body.stream !== true || !Number.isInteger(body.max_tokens) || body.max_tokens < 1 || body.max_tokens > 2048) throw Error('official model/output bound rejected')
-  keys(body.stream_options, ['include_usage'])
-  if (body.stream_options.include_usage !== true) throw Error('official usage required')
-  keys(body.thinking, ['type'])
-  if (body.thinking.type !== 'disabled') throw Error('official thinking must be disabled')
+  const allowedBodyKeys = ['model', 'messages', 'stream', 'stream_options', 'thinking', 'max_tokens', 'tools', 'temperature', 'stop']
+  if (allowThinking) allowedBodyKeys.push('reasoning_effort')
+  keys(body, allowedBodyKeys)
+  if (body.model !== allowedModel || body.stream !== true || !Number.isInteger(body.max_tokens) || body.max_tokens < 1 || body.max_tokens > maxOutputTokens) throw Error('official model/output bound rejected')
+  if (body.stream_options !== undefined) {
+    keys(body.stream_options, ['include_usage'])
+    if (body.stream_options.include_usage !== true) throw Error('official usage required')
+  } else if (!allowThinking && allowedModel === 'deepseek-flash') {
+    throw Error('official usage required')
+  }
+  if (body.thinking !== undefined) {
+    keys(body.thinking, ['type'])
+    if (allowThinking) {
+      if (!['disabled', 'enabled'].includes(body.thinking.type)) throw Error('official thinking mode invalid')
+    } else if (body.thinking.type !== 'disabled') {
+      throw Error('official thinking must be disabled')
+    }
+  } else if (!allowThinking && allowedModel === 'deepseek-flash') {
+    throw Error('official thinking must be disabled')
+  }
   if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 64) throw Error('official message count bound')
   let totalCalls = 0
+  const allowedMsgKeys = allowThinking
+    ? ['role', 'content', 'reasoning_content', 'tool_calls', 'tool_call_id']
+    : ['role', 'content', 'tool_calls', 'tool_call_id']
+  const allowNullAssistantContent = allowThinking || allowedModel !== 'deepseek-flash'
   for (const message of body.messages) {
-    keys(message, ['role', 'content', 'tool_calls', 'tool_call_id'])
-    if (!['system', 'user', 'assistant', 'tool'].includes(message.role) || typeof message.content !== 'string') throw Error('official text-only history required')
+    keys(message, allowedMsgKeys)
+    const validNullableContent = allowNullAssistantContent
+      && message.role === 'assistant'
+      && message.content === null
+      && (message.tool_calls !== undefined || message.reasoning_content !== undefined)
+    if (!['system', 'user', 'assistant', 'tool'].includes(message.role)
+      || (typeof message.content !== 'string' && !validNullableContent)) {
+      throw Error('official text-only history required')
+    }
     if (message.tool_calls !== undefined) {
       if (!Array.isArray(message.tool_calls) || message.tool_calls.length > 16) throw Error('official tool call bound')
       totalCalls += message.tool_calls.length
@@ -187,11 +277,30 @@ function validate(input, init, endpoint, sessionId, allowCompaction, allowedTool
   if (body.stop !== undefined && !(typeof body.stop === 'string' || Array.isArray(body.stop) && body.stop.length <= 16 && body.stop.every(s => typeof s === 'string'))) throw Error('invalid stop')
 }
 
-export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl, timeoutMs = 30_000, allowCompaction = false, allowTaskPreview = false }) {
+export function createGuardedFetch({
+  endpoint, sessionId, apiKey, rpc, fetchImpl, timeoutMs = 30_000,
+  allowCompaction = false, allowTaskPreview = false,
+  allowedModel = 'deepseek-flash', maxOutputTokens = 2048,
+  allowThinking = false, maxBodyBytes = MAX_BODY_BYTES,
+  maxPromptTokens = 256_000, logErrors = false,
+  normalizeCustomOpenAi = false,
+}) {
   const allowedTools = new Set(tools)
-  if (!allowTaskPreview) allowedTools.delete('learning.task.update')
+  if (!allowTaskPreview) {
+    allowedTools.delete('learning.task.update')
+    for (const key of Object.keys(M5_EXTENDED_TOOL_INTERN_TO_EXTERN)) {
+      allowedTools.delete(key)
+    }
+  }
   return async (input, init) => {
-    validate(input, init, endpoint, sessionId, allowCompaction, allowedTools)
+    try {
+      validate(input, init, endpoint, sessionId, allowCompaction, allowedTools, {
+        allowedModel, maxOutputTokens, allowThinking, maxBodyBytes,
+      })
+    } catch (error) {
+      if (logErrors) console.error('[official_transport] validate rejected:', error instanceof Error ? error.message : String(error))
+      throw error
+    }
     if (!apiKey) throw Error('official key missing')
     init.signal?.throwIfAborted()
     const { reservationId } = await rpc('reserve', {})
@@ -201,7 +310,7 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
       init.signal.throwIfAborted()
     }
     // 出站：内部点号工具名 → 官方合法下划线名（声明与 assistant 历史一致）
-    const outboundBody = mapOutboundToolNames(init.body)
+    const outboundBody = mapOutboundToolNames(init.body, { normalizeCustomOpenAi })
     const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(init.signal ? [init.signal] : [])])
     await rpc('attempt', { reservationId })
     let finished = false
@@ -213,15 +322,28 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
     }
     let response
     try {
+      if (logErrors) {
+        console.error('[official_transport] sending POST', endpoint, 'model=' + allowedModel, 'bytes=' + Buffer.byteLength(outboundBody, 'utf8'))
+      }
       // Only server launch facts supply endpoint/key/session; no model headers leave.
       response = await fetchImpl(endpoint, { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'text/event-stream' }, body: outboundBody, redirect: 'error', signal })
       await rpc('response', { reservationId, httpStatus: response.status })
       if (response.status >= 300 && response.status < 400) throw Error('official redirect blocked')
       if (!response.ok || !response.body) {
+        if (logErrors && !response.ok) {
+          const rawSnippet = await response.clone().text().catch(() => '')
+          const cleanSnippet = apiKey ? rawSnippet.replaceAll(apiKey, '[REDACTED]') : rawSnippet
+          console.error('[official_transport] upstream HTTP', response.status, cleanSnippet.replace(/\s+/g, ' ').slice(0, 300))
+        }
         await failed()
         return response
       }
     } catch (error) {
+      if (logErrors) {
+        const cause = error?.cause
+        const causeDetail = cause ? `cause=${cause.code || ''} ${cause.message || String(cause)} errno=${cause.errno || ''} syscall=${cause.syscall || ''}` : 'no-cause'
+        console.error('[official_transport] fetch failed:', error instanceof Error ? error.message : String(error), causeDetail.replace(/\s+/g, ' '))
+      }
       await failed()
       throw error
     }
@@ -294,7 +416,7 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
           }
           consume(decoder.decode() + '\n')
           toolNameMapper.assertComplete()
-          const validUsage = Number.isInteger(usage?.prompt_tokens) && usage.prompt_tokens >= 0 && usage.prompt_tokens <= 64_000 && Number.isInteger(usage?.completion_tokens) && usage.completion_tokens >= 0 && usage.completion_tokens <= 2048
+          const validUsage = Number.isInteger(usage?.prompt_tokens) && usage.prompt_tokens >= 0 && usage.prompt_tokens <= maxPromptTokens && Number.isInteger(usage?.completion_tokens) && usage.completion_tokens >= 0 && usage.completion_tokens <= maxOutputTokens
           if (done && usages === 1 && !invalid && validUsage) {
             const result = await rpc('settle', { reservationId, usage })
             if (terminal && result?.settled !== false) {
@@ -323,8 +445,30 @@ export function createGuardedFetch({ endpoint, sessionId, apiKey, rpc, fetchImpl
 }
 
 if (process.env.STUDYPILOT_OFFICIAL_TRANSPORT === '1') {
-  const target = process.env.STUDYPILOT_OFFICIAL_TEST_TARGET || 'https://api.deepseek.com/chat/completions'
+  const customProvider = process.env.STUDYPILOT_OFFICIAL_CUSTOM_PROVIDER === '1'
+  const target = process.env.STUDYPILOT_OFFICIAL_TEST_TARGET || process.env.STUDYPILOT_OFFICIAL_ENDPOINT || 'https://api.deepseek.com/chat/completions'
   const url = new URL(target)
-  if (target !== 'https://api.deepseek.com/chat/completions' && !(url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname) && url.pathname === '/chat/completions' && !url.search && !url.username && !url.password)) throw Error('invalid offline wire target')
-  globalThis.fetch = createGuardedFetch({ endpoint: target, sessionId: process.env.STUDYPILOT_OFFICIAL_SESSION, apiKey: process.env.STUDYPILOT_DEEPSEEK_KEY, rpc: budgetRpc, fetchImpl: globalThis.fetch.bind(globalThis), allowCompaction: true, allowTaskPreview: process.env.STUDYPILOT_OFFICIAL_TASK_PREVIEW === '1' })
+  const isHttpsCustom = customProvider && url.protocol === 'https:' && Boolean(url.hostname) && !url.search && !url.username && !url.password
+  const isLoopback = url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname) && url.pathname === '/chat/completions' && !url.search && !url.username && !url.password
+  if (target !== 'https://api.deepseek.com/chat/completions' && !isHttpsCustom && !isLoopback) throw Error('invalid offline wire target')
+  const allowedModel = process.env.STUDYPILOT_OFFICIAL_MODEL || 'deepseek-flash'
+  const maxOutputTokens = Number(process.env.STUDYPILOT_OFFICIAL_MAX_TOKENS || 2048)
+  const allowThinking = Boolean(process.env.STUDYPILOT_OFFICIAL_REASONING_EFFORT && process.env.STUDYPILOT_OFFICIAL_REASONING_EFFORT !== 'off')
+  globalThis.fetch = createGuardedFetch({
+    endpoint: target,
+    sessionId: process.env.STUDYPILOT_OFFICIAL_SESSION,
+    apiKey: process.env.STUDYPILOT_DEEPSEEK_KEY,
+    rpc: budgetRpc,
+    fetchImpl: globalThis.fetch.bind(globalThis),
+    timeoutMs: customProvider ? 120_000 : 30_000,
+    allowCompaction: true,
+    allowTaskPreview: process.env.STUDYPILOT_OFFICIAL_TASK_PREVIEW === '1',
+    allowedModel,
+    maxOutputTokens: Number.isInteger(maxOutputTokens) && maxOutputTokens > 0 ? maxOutputTokens : 2048,
+    allowThinking,
+    maxBodyBytes: customProvider ? 256_000 : MAX_BODY_BYTES,
+    maxPromptTokens: customProvider ? 2_000_000 : 256_000,
+    logErrors: true,
+    normalizeCustomOpenAi: customProvider && !target.startsWith('https://api.deepseek.com'),
+  })
 }

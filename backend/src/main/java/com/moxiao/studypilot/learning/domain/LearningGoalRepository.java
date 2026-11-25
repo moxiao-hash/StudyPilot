@@ -14,4 +14,8 @@ public interface LearningGoalRepository {
     long countByOwnerId(String ownerId);
 
     Optional<LearningGoal> findByIdAndOwnerId(String id, String ownerId);
+
+    default void deleteByIdAndOwnerId(String id, String ownerId) {
+        throw new UnsupportedOperationException("deleteByIdAndOwnerId not implemented");
+    }
 }

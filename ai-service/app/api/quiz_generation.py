@@ -16,10 +16,12 @@ from app.clients.java_backend import JavaBackendClient, JavaBackendError
 from app.core.security import require_internal_token
 from app.core.settings import Settings, get_settings
 from app.observability.usage import ModelPurpose
+from app.providers.budget import ModelBudgetExceededError
 from app.providers.credentials import (
     CredentialProvider,
     CredentialResolver,
     CredentialServiceUnavailableError,
+    resolve_owner_model_config,
 )
 from app.providers.model_factory import ModelConfigurationError, create_chat_model
 from app.retrieval.async_retriever import AsyncHybridRetriever
@@ -41,7 +43,7 @@ class OwnerScopedQuizServices:
     async def for_owner(self, owner_id: str) -> QuizGenerationService:
         java = JavaBackendClient(self._settings)
         resolver = CredentialResolver(java, self._settings)
-        deepseek_key = await resolver.resolve(owner_id, CredentialProvider.DEEPSEEK)
+        model_config = await resolve_owner_model_config(resolver, owner_id, self._settings)
         tavily_key = await resolver.resolve(owner_id, CredentialProvider.TAVILY)
         service = QuizGenerationService(
             java,
@@ -59,8 +61,10 @@ class OwnerScopedQuizServices:
                 java,
             ),
             DeepSeekQuizGenerator(create_chat_model(
-                self._settings, deepseek_key,
+                self._settings, model_config.api_key,
+                model_config=model_config,
                 owner_id=owner_id, purpose=ModelPurpose.QUIZ_GENERATION)),
+            model_name=model_config.model_name,
         )
         return service
 
@@ -104,6 +108,8 @@ async def generate_quiz(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PrivateAssessmentSourceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ModelBudgetExceededError as exc:
+        raise HTTPException(status_code=429, detail=f"模型预算限制：{exc.reason}") from exc
     except InvalidGeneratedQuizError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except JavaBackendError as exc:

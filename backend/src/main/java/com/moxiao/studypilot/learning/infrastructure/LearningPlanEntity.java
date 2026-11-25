@@ -110,6 +110,28 @@ public class LearningPlanEntity {
         updatedAt = now;
     }
 
+    public void updateMetadata(
+            String newTitle,
+            LocalDate newStartDate,
+            LocalDate newEndDate,
+            Instant now
+    ) {
+        if (newTitle != null && !newTitle.isBlank()) {
+            this.title = newTitle.trim();
+        }
+        if (newStartDate != null) {
+            this.startDate = newStartDate;
+        }
+        if (newEndDate != null) {
+            this.endDate = newEndDate;
+        }
+        if (this.endDate.isBefore(this.startDate)) {
+            throw new IllegalArgumentException("计划结束日期不能早于开始日期");
+        }
+        this.version++;
+        this.updatedAt = now;
+    }
+
     public String getId() {
         return id;
     }

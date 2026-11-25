@@ -167,3 +167,47 @@ def test_official_request_evidence_requires_bound_attempt_response_and_settlemen
             assert client.get(root).json()['runtimeSource']['status'] == 'awaiting-key'
             client.post('/agent/v1/settings/key', json={'key': KEY})
             assert client.get(root).json()['runtimeSource']['status'] == 'request-failed'
+
+
+def test_custom_provider_flows_model_and_max_tokens_to_create_and_resume(tmp_path):
+    with service(tmp_path) as client:
+        save_resp = client.post('/agent/v1/settings/providers', json={
+            'name': 'magpie',
+            'baseUrl': 'https://mag.moxiao.xyz/v1',
+            'activeModel': 'group/mix-plus',
+            'models': [{
+                'id': 'group/mix-plus',
+                'reasoningEffort': 'low',
+                'contextWindow': 128000,
+                'maxTokens': 4096,
+            }],
+            'apiKey': KEY,
+            'activate': True,
+        })
+        assert save_resp.status_code == 200, save_resp.text
+
+        key_status = client.get('/agent/v1/settings/key').json()
+        assert key_status['model'] == 'group/mix-plus'
+        assert key_status['runtimeSource']['model'] == 'group/mix-plus'
+
+        created = client.post('/agent/v1/sessions', json={'mode': 'deepseek-official'})
+        assert created.status_code == 200, created.text
+        sess = created.json()['session']
+        sid = sess['sessionId']
+        assert sess['runtimeSource']['model'] == 'group/mix-plus'
+
+        worker = client.app.state.workers[sid]
+        create_ops = [params for op, params in worker.calls if op == 'create']
+        assert len(create_ops) == 1
+        assert create_ops[0]['model'] == 'group/mix-plus'
+        assert create_ops[0]['maxTokens'] == 4096
+
+        # Force resume path so resume op parameters are verified as well
+        worker.kill()
+        resumed = client.post(f'/agent/v1/sessions/{sid}/resume', json={})
+        assert resumed.status_code == 200, resumed.text
+        new_worker = client.app.state.workers[sid]
+        resume_ops = [params for op, params in new_worker.calls if op == 'resume']
+        assert len(resume_ops) == 1
+        assert resume_ops[0]['model'] == 'group/mix-plus'
+        assert resume_ops[0]['maxTokens'] == 4096

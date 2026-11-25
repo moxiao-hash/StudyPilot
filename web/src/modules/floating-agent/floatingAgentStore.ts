@@ -91,10 +91,7 @@ function readMetadata(baseUrl: string): SessionMetadata | null {
 export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   try {
     const authStore = useAuthStore()
-    setBusinessTokenSupplier(() => {
-      if (authStore.isDevSynthetic) return null
-      return authStore.accessToken
-    })
+    setBusinessTokenSupplier(() => authStore.accessToken)
   } catch {
     // 单元测试中 pinia 未激活时安全忽略
   }
@@ -170,6 +167,29 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const taskActions = ref<Record<string, TaskActionView>>({})
   const taskActionBusy = ref<Record<string, boolean>>({})
 
+  const TERMINAL_TASK_ACTION_STATUSES = new Set<TaskActionView['status']>([
+    'SUCCEEDED',
+    'FAILED',
+    'REJECTED',
+    'EXPIRED',
+  ])
+
+  function dismissTerminalTaskActions(): void {
+    let changed = false
+    const next: Record<string, TaskActionView> = {}
+    for (const [id, action] of Object.entries(taskActions.value)) {
+      if (TERMINAL_TASK_ACTION_STATUSES.has(action.status)) {
+        changed = true
+        delete taskActionBusy.value[id]
+      } else {
+        next[id] = action
+      }
+    }
+    if (changed) {
+      taskActions.value = next
+    }
+  }
+
   function readTaskAction(value: unknown): TaskActionView | null {
     if (!value || typeof value !== 'object') return null
     const entry = value as TaskActionView
@@ -195,7 +215,14 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         : await decideTaskAction(activeBaseUrl, sid, actionId, decision)
       const action = readTaskAction(data)
       if (!action || action.actionId !== actionId) throw Error('Invalid task action')
-      if (generation === sessionGen) taskActions.value[actionId] = action
+      if (generation === sessionGen) {
+        taskActions.value[actionId] = action
+        if (decision === 'confirm' && action.status === 'SUCCEEDED' && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('studypilot:business-data-changed', {
+            detail: { toolName: action.toolName ?? 'learning.task.update', actionId, result: action.result },
+          }))
+        }
+      }
     } catch {
       if (generation === sessionGen) taskActions.value[actionId] = { ...entry, status: 'UNKNOWN' }
     } finally {
@@ -238,7 +265,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     if (e.sequence > lastSequence.value) lastSequence.value = e.sequence
     switch (e.type) {
       case 'TURN_STARTED':
-        // 轮次边界：上一轮的流式视图落盘为历史消息，避免新轮 delta 拼接旧文本
+        // 轮次边界：上一轮的流式视图落盘为历史消息，避免新轮 delta 拼接旧文本；已终态的审批卡片在开启下一轮对话时自动收起
+        dismissTerminalTaskActions()
         if (activeTurn.value !== null && activeTurn.value.textContent.length > 0) {
           messages.value.push({ role: 'assistant', content: activeTurn.value.textContent })
         }
@@ -310,6 +338,14 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         if (stage === 'task-action') {
           const action = readTaskAction(e.payload?.action)
           if (action) taskActions.value[action.actionId] = action
+        } else if (stage === 'business-mutation') {
+          const toolName = typeof e.payload?.toolName === 'string' ? e.payload.toolName : ''
+          const data = e.payload?.data
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('studypilot:business-data-changed', {
+              detail: { toolName, data },
+            }))
+          }
         }
         if (stage === 'interaction') {
           pendingQuestion.value = null
@@ -526,7 +562,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       throw Error('等待本机授权恢复官方会话；不会自动创建 Mock 或新会话')
     }
     if (!status.owner) throw Error('服务未返回授权 owner，不能恢复官方会话')
-    if (retained?.mode === 'deepseek-official' && retained.owner && retained.owner !== status.owner) throw Error('授权 owner 与已保存会话不匹配；请使用原 owner 授权或明确退出')
+    if (retained?.sessionId && retained.mode === 'deepseek-official' && retained.owner && retained.owner !== status.owner) throw Error('授权 owner 与已保存会话不匹配；请使用原 owner 授权或明确退出')
     sessionOwner.value = status.owner
     keyConfigured.value = status.configured
     settingsSource.value = status.runtimeSource ?? null
@@ -611,6 +647,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       if (sessionId.value === null || restorePending.value || runtimeMode.value === 'deepseek-official') await initSession(baseUrl)
       if (sessionId.value === null || awaitingAuthorization.value || restorePending.value) return
       const messageId = `msg-${crypto.randomUUID()}`
+      dismissTerminalTaskActions()
       messages.value.push({ role: 'user', content })
       working.value = true
       endReason.value = null
@@ -775,11 +812,16 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       keyConfigured.value = res.configured
       settingsSource.value = res.runtimeSource ?? null
       budgetInfo.value = res.budget ?? null
-      // 直连模式（本机来源已校验）：响应式置位，并默认真实官方模式
+      // 直连模式（本机来源已校验）：响应式置位并同步服务端 owner，默认真实官方模式
       directMode.value = res.accessMode === 'local-direct'
-      if (directMode.value && runtimeMode.value === 'offline-mock') {
-        runtimeMode.value = 'deepseek-official'
-        if (res.owner) sessionOwner.value = res.owner
+      if (directMode.value) {
+        if (runtimeMode.value === 'offline-mock') {
+          runtimeMode.value = 'deepseek-official'
+        }
+        if (res.owner && !retained?.sessionId) {
+          sessionOwner.value = res.owner
+        }
+        awaitingAuthorization.value = false
       }
       if (hasTrialAuthorization(baseUrl)) {
         trialConnectionBaseUrl.value = baseUrl
@@ -895,6 +937,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   async function steerUserMessage(text: string, baseUrl = defaultBaseUrl()): Promise<void> {
     const content = text.trim()
     if (!content || !sessionId.value || !working.value) return
+    dismissTerminalTaskActions()
     messages.value.push({ role: 'user', content })
     const pageCtx = getEffectivePageContext()
     const ctxArg = Object.keys(pageCtx).length > 0 ? pageCtx : undefined
@@ -961,6 +1004,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   /** M3：新建会话但保留旧会话在历史列表中可切换。 */
   async function startNewSession(baseUrl = defaultBaseUrl()): Promise<void> {
+    selectService(baseUrl)
     const myGen = ++sessionGen
     eventStream?.close()
     eventStream = null
@@ -971,6 +1015,22 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     showHistory.value = false
     connState.value = 'connecting'
     try {
+      if (runtimeMode.value === 'offline-mock' && !retained?.mode) {
+        try {
+          const status = await apiGetKeyStatus(baseUrl)
+          if (myGen !== sessionGen) return
+          if (status.accessMode === 'local-direct') {
+            directMode.value = true
+            runtimeMode.value = 'deepseek-official'
+            if (status.owner) sessionOwner.value = status.owner
+          }
+        } catch { /* 服务不可达或旧模式则保持离线；不自动发请求 */ }
+      }
+      if (runtimeMode.value === 'deepseek-official') {
+        await officialAccess(baseUrl)
+        if (myGen !== sessionGen) return
+      }
+      clearRetained(baseUrl)
       const pageCtx = getEffectivePageContext()
       const ctxArg = Object.keys(pageCtx).length > 0 ? pageCtx : undefined
       const out = await apiCreate(baseUrl, runtimeMode.value, undefined, ctxArg)
@@ -986,6 +1046,21 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       markDisconnected()
       lastError.value = e instanceof Error ? e.message : String(e)
     }
+  }
+
+  /** 切换模型提供商后清空当前与持久化的旧会话绑定，下次发送自动以新配置开启新会话。 */
+  function resetSessionForProviderChange(baseUrl = defaultBaseUrl()): void {
+    sessionGen++
+    eventStream?.close()
+    eventStream = null
+    sessionId.value = null
+    clearRetained(baseUrl)
+    newTurn()
+    messages.value = []
+    streamFatal.value = false
+    lastError.value = null
+    connState.value = 'disconnected'
+    runtimeMode.value = 'deepseek-official'
   }
 
   /** 组件卸载时释放事件流。 */
@@ -1065,6 +1140,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     requestStop,
     restartSession,
     closeAndReset,
+    resetSessionForProviderChange,
     dispose,
   }
 })

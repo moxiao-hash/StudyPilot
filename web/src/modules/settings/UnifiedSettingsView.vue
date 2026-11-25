@@ -25,23 +25,8 @@
     </div>
 
     <div v-else-if="activeSection === 'ai'" class="settings-panel" data-testid="settings-section-ai">
-      <div class="card scope-note">
-        <p class="muted">
-          本分区同时管理两类服务配置，<strong>作用域各自独立</strong>：传统 Java 业务 AI 服务、Agent 运行连接。
-          保存其中一项不会把 Key 复制给另一个服务。
-        </p>
-      </div>
-
-      <div class="card" data-testid="java-ai-config">
-        <h2 class="section-title">传统业务 AI（Java 服务）</h2>
-        <p class="muted scope-line">作用域：Java 业务后端；用于知识问答、路线/资料等既有业务接口的模型与搜索 Key。</p>
-        <component :is="LegacyAiSettingsView" v-if="LegacyAiSettingsView" embedded />
-      </div>
-
       <div v-if="isDevOfflineAgentAllowed" class="card" data-testid="agent-connection">
-        <h2 class="section-title">Agent 运行连接</h2>
-        <p class="muted scope-line">作用域：本地 Agent 服务（仅开发环境可达、已校验本机来源）；用于悬浮助手的连接与官方接口配置。</p>
-        <AgentConnectionPanel v-if="AgentConnectionPanel" embedded />
+        <ModelProviderPanel v-if="ModelProviderPanel" />
       </div>
     </div>
 
@@ -56,25 +41,26 @@ import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
-// Agent 开发试用面板仅在 DEV 下按需加载；生产构建不得静态引入合成身份/localhost 配置。
-const AgentConnectionPanel = import.meta.env.DEV
-  ? defineAsyncComponent(() => import('@/modules/floating-agent/OfficialApiSettings.vue'))
+// 模型提供商与参数配置面板（参考 CC Switch，支持多提供商切换、自动获取模型、思考强度与上下文配置）
+const ModelProviderPanel = import.meta.env.DEV
+  ? defineAsyncComponent(() => import('@/modules/floating-agent/ModelProviderSettings.vue'))
   : null
 
 const LegacySettingsView = defineAsyncComponent(() => import('./SettingsView.vue'))
-const LegacyAiSettingsView = defineAsyncComponent(() => import('./AiSettingsView.vue'))
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-// 严格遵循 AppShell 原三条件门禁：DEV + 回环 + isDevSynthetic；普通登录账号绝不挂载 Agent 试用
+// 与 AppShell 保持一致：DEV + 回环 + 已恢复真实认证身份才挂载 Agent 运行连接
 const isDevOfflineAgentAllowed = computed(() =>
   Boolean(
     import.meta.env.DEV &&
     typeof window !== 'undefined' &&
     /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname) &&
-    auth.isDevSynthetic,
+    auth.restored &&
+    auth.user !== null &&
+    !!auth.accessToken,
   ),
 )
 

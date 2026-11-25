@@ -6,6 +6,7 @@ import com.moxiao.studypilot.learning.application.LearningTaskService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -71,5 +72,14 @@ public class LearningPlanController {
         return planService.versions(user.id(), planId).stream()
                 .map(LearningPlanVersionResponse::from)
                 .toList();
+    }
+
+    @DeleteMapping("/{planId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String planId
+    ) {
+        planService.delete(user.id(), planId);
     }
 }

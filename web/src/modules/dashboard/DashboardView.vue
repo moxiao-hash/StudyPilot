@@ -94,11 +94,11 @@
             <div class="muted">完成、跳过或延期今天的任务</div>
           </div>
         </RouterLink>
-        <RouterLink to="/knowledge" class="card quick">
-          <div class="quick-icon">💬</div>
+        <RouterLink to="/roadmap" class="card quick">
+          <div class="quick-icon">🧭</div>
           <div>
-            <div class="quick-title">知识问答</div>
-            <div class="muted">基于资料的可溯源问答</div>
+            <div class="quick-title">学习路线</div>
+            <div class="muted">按阶段推进 Java + AI 路线学习</div>
           </div>
         </RouterLink>
         <RouterLink to="/mastery" class="card quick">
@@ -114,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { dashboardApi } from '@/services/current/dashboard'
 import { courseApi } from '@/services/course'
 import { describeError } from '@/services/http'
@@ -170,7 +170,22 @@ async function load() {
   }
 }
 
-onMounted(load)
+function onBusinessChanged() {
+  void load()
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('studypilot:business-data-changed', onBusinessChanged)
+  }
+  void load()
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('studypilot:business-data-changed', onBusinessChanged)
+  }
+})
 </script>
 
 <style scoped>

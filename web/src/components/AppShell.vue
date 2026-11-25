@@ -46,15 +46,11 @@
           <button class="btn btn-ghost btn-sm" @click="onLogout">退出</button>
         </div>
       </header>
-      <!-- 离线演示模式顶栏显著提示（仅在合成试用模式展示） -->
-      <div v-if="auth.isDevSynthetic" class="dev-synthetic-strip" role="status">
-        <span>⚠ 业务页使用合成数据，无真实账户与数据库；模型连接状态请查看 Agent 实际运行来源。</span>
-      </div>
       <main class="content">
         <router-view />
       </main>
     </div>
-    <!-- M1 离线悬浮 Agent：仅本地回环+开发模式动态加载；正式构建为 null 且被构建树彻底排除 -->
+    <!-- 本地开发悬浮 Agent：仅本地回环+开发模式+已认证身份动态加载；正式构建为 null 且被构建树彻底排除 -->
     <component :is="FloatingAgentHost" v-if="FloatingAgentHost && isDevOfflineAgentAllowed" />
   </div>
 </template>
@@ -69,16 +65,17 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-// 本机开发悬浮 Agent：本地 DEV + 回环 + 已恢复的有效身份才挂载：
-// 正常 Java 登录须 restored + 服务器恢复 user + 有效 accessToken（null/空串拒绝）；
-// 或离线合成试用（isDevSynthetic，无 Java token，属既有独立路径）。
+// 本机开发悬浮 Agent：本地 DEV + 回环 + 已恢复的真实认证身份才挂载：
+// 须 restored + 服务器恢复 user + 有效 accessToken（null/空串拒绝）。
 // 正式非 DEV 构建下 FloatingAgentHost 为 null 且被构建树彻底排除。
 const isDevOfflineAgentAllowed = computed(() =>
   Boolean(
     import.meta.env.DEV &&
     typeof window !== 'undefined' &&
     /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname) &&
-    (auth.isDevSynthetic || (auth.restored && auth.user !== null && !!auth.accessToken))
+    auth.restored &&
+    auth.user !== null &&
+    !!auth.accessToken
   )
 )
 
@@ -114,11 +111,8 @@ const navGroups: Array<{ title: string; items: NavItem[] }> = [
     ],
   },
   {
-    title: 'AI 助手',
+    title: '系统监测',
     items: [
-      { to: '/knowledge', icon: '💬', label: '知识问答', mock: true },
-      { to: '/agent/plan', icon: '🪄', label: '对话生成计划', mock: true },
-      { to: '/agent/tasks', icon: '🤖', label: '任务 Agent', mock: true },
       { to: '/activity', icon: '🧾', label: '执行与审计' },
       { to: '/assistant/health', icon: '🩺', label: '运行健康' },
     ],
@@ -293,16 +287,6 @@ async function onLogout() {
 .username {
   font-size: 13px;
   font-weight: 500;
-}
-
-.dev-synthetic-strip {
-  background: #fffbeb;
-  border-bottom: 1px solid #fef3c7;
-  color: #92400e;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 20px;
-  text-align: center;
 }
 
 .content {

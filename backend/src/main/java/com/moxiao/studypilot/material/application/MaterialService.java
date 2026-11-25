@@ -165,6 +165,27 @@ public class MaterialService {
                 .orElseThrow(() -> new ResourceNotFoundException("学习资料不存在"));
     }
 
+    @Transactional
+    public MaterialEntity updateMetadata(
+            String ownerId,
+            String materialId,
+            String title,
+            MaterialCategory category,
+            PrivacyLevel privacyLevel
+    ) {
+        MaterialEntity material = get(ownerId, materialId);
+        material.updateMetadata(title, category, privacyLevel, Instant.now());
+        return repository.save(material);
+    }
+
+    @Transactional
+    public void delete(String ownerId, String materialId) {
+        MaterialEntity material = get(ownerId, materialId);
+        chunkRepository.deleteAllByMaterialId(materialId);
+        jobRepository.deleteAllByMaterialId(materialId);
+        repository.delete(material);
+    }
+
     @Transactional(readOnly = true)
     public MaterialEntity getInternal(String materialId) {
         return repository.findById(materialId)

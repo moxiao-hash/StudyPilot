@@ -56,6 +56,11 @@ public class JpaLearningGoalRepository implements LearningGoalRepository {
         return jpaRepository.findByIdAndOwnerId(id, ownerId).map(this::toDomain);
     }
 
+    @Override
+    public void deleteByIdAndOwnerId(String id, String ownerId) {
+        jpaRepository.findByIdAndOwnerId(id, ownerId).ifPresent(jpaRepository::delete);
+    }
+
     private LearningGoal toDomain(LearningGoalEntity entity) {
         return new LearningGoal(
                 UUID.fromString(entity.getId()),

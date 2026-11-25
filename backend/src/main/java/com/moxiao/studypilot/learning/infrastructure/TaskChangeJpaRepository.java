@@ -10,4 +10,6 @@ public interface TaskChangeJpaRepository extends JpaRepository<TaskChangeEntity,
     List<TaskChangeEntity> findAllByTaskIdOrderByCreatedAtDesc(String taskId);
 
     Optional<TaskChangeEntity> findByOperationIdempotencyKey(String operationIdempotencyKey);
+
+    void deleteAllByTaskId(String taskId);
 }

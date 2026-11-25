@@ -102,6 +102,20 @@ public class RoadmapArtifactService {
                 .stream().map(ProjectWorkspaceResponse::from).toList();
     }
 
+    @Transactional(readOnly = true)
+    public ProjectWorkspaceResponse getWorkspace(String ownerId, String workspaceId) {
+        ProjectWorkspaceEntity workspace = workspaceRepository.findByIdAndOwnerId(workspaceId, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("工作区不存在"));
+        return ProjectWorkspaceResponse.from(workspace);
+    }
+
+    @Transactional
+    public void deleteWorkspace(String ownerId, String workspaceId) {
+        ProjectWorkspaceEntity workspace = workspaceRepository.findByIdAndOwnerId(workspaceId, ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("工作区不存在"));
+        workspaceRepository.delete(workspace);
+    }
+
     @Transactional
     public RoadmapArtifactResponse submit(String ownerId, CreateRoadmapArtifactRequest request) {
         RoadmapArtifactEntity existing = artifactRepository

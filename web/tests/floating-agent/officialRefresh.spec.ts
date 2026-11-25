@@ -195,4 +195,40 @@ describe('official real Pinia reload boundary R-O5', () => {
     await next.revokeApiKey(BASE)
     expect(JSON.stringify(sessionStorage)).not.toContain('session-official-1')
   })
+
+  it('resetSessionForProviderChange clears sessionStorage without leaving stale offline-demo owner and initSession self-heals stale null-session metadata', async () => {
+    const s = await official()
+    const storageKey = sessionStorage.key(0)!
+    expect(storageKey).toBeTruthy()
+    s.resetSessionForProviderChange(BASE)
+    expect(sessionStorage.length).toBe(0)
+    expect(sessionStorage.getItem(storageKey)).toBeNull()
+
+    // Simulate stale poisoned metadata left in sessionStorage (sessionId: null, owner: offline-demo)
+    sessionStorage.setItem(storageKey, JSON.stringify({
+      mode: 'deepseek-official',
+      baseUrl: BASE,
+      owner: 'offline-demo',
+      sessionId: null,
+      configVersion: null,
+    }))
+    authorized = false
+    vi.mocked(client.getKeyStatus).mockResolvedValue({
+      configured: true,
+      accessMode: 'local-direct',
+      owner: 'm4-live-demo-owner',
+      provider: 'deepseek-official',
+      model: 'group/mix-plus',
+    })
+    vi.mocked(client.createSession).mockResolvedValueOnce({
+      sessionId: 'session-healed-1',
+      configVersion: 'official-v1',
+    })
+
+    const healed = store()
+    await healed.initSession(BASE)
+    expect(healed.sessionOwner).toBe('m4-live-demo-owner')
+    expect(healed.sessionId).toBe('session-healed-1')
+    expect(client.createSession).toHaveBeenLastCalledWith(BASE, 'deepseek-official')
+  })
 })

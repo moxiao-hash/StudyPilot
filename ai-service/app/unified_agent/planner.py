@@ -26,9 +26,10 @@ from app.core.settings import Settings
 from app.observability.usage import ModelPurpose
 from app.providers.budget import ModelBudgetExceededError
 from app.providers.credentials import (
-    CredentialProvider,
     CredentialResolver,
-    credential_fingerprint,
+    ResolvedModelConfig,
+    model_config_fingerprint,
+    resolve_owner_model_config,
 )
 from app.providers.model_factory import create_chat_model
 from app.providers.owner_runtime_cache import OwnerRuntimeCache
@@ -242,11 +243,21 @@ class AssistantPlanner:
         return value[: self._max_context_chars] + "\n...(上下文已裁剪)"
 
 
-def _create_planner_model(settings: Settings, key: SecretStr, owner_id: str) -> Any:
+def _create_planner_model(
+    settings: Settings,
+    key: SecretStr,
+    owner_id: str,
+    *,
+    model_config: ResolvedModelConfig | None = None,
+) -> Any:
     """Planner 模型的用量与预算归属固定为传入 owner，用途固定为 AGENT_PLANNING。"""
 
     return create_chat_model(
-        settings, key, owner_id=owner_id, purpose=ModelPurpose.AGENT_PLANNING
+        settings,
+        key,
+        model_config=model_config,
+        owner_id=owner_id,
+        purpose=ModelPurpose.AGENT_PLANNING,
     )
 
 
@@ -290,15 +301,26 @@ class OwnerScopedAssistantPlannerFactory:
         if not catalog:
             return None
         try:
-            key = await CredentialResolver(self._java, self._settings).resolve(
-                owner_id, CredentialProvider.DEEPSEEK
+            resolver = CredentialResolver(self._java, self._settings)
+            model_config = await resolve_owner_model_config(
+                resolver, owner_id, self._settings
             )
-            fingerprint = credential_fingerprint(key)
+            fingerprint = model_config_fingerprint(model_config)
             cached = self._planners.get(owner_id)
             if cached is not None and self._fingerprints.get(owner_id) == fingerprint:
                 return cached
+            model = (
+                _create_planner_model(
+                    self._settings,
+                    model_config.api_key,
+                    owner_id,
+                    model_config=model_config,
+                )
+                if self._model_factory is _create_planner_model
+                else self._model_factory(self._settings, model_config.api_key, owner_id)
+            )
             planner = AssistantPlanner(
-                model=self._model_factory(self._settings, key, owner_id),
+                model=model,
                 catalog=catalog,
                 validator=PlanPolicyValidator(
                     catalog,

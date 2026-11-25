@@ -11,9 +11,9 @@ from app.core.security import require_internal_token
 from app.core.settings import Settings, get_settings
 from app.observability.usage import ModelPurpose
 from app.providers.credentials import (
-    CredentialProvider,
     CredentialResolver,
     CredentialServiceUnavailableError,
+    resolve_owner_model_config,
 )
 from app.providers.model_factory import ModelConfigurationError, create_chat_model
 
@@ -30,13 +30,14 @@ class OwnerScopedArtifactReviewServices:
 
     async def for_owner(self, owner_id: str) -> DeepSeekArtifactEvaluator:
         java = JavaBackendClient(self._settings)
-        key = await CredentialResolver(java, self._settings).resolve(
-            owner_id,
-            CredentialProvider.DEEPSEEK,
-        )
-        return DeepSeekArtifactEvaluator(create_chat_model(
-            self._settings, key,
+        resolver = CredentialResolver(java, self._settings)
+        model_config = await resolve_owner_model_config(resolver, owner_id, self._settings)
+        evaluator = DeepSeekArtifactEvaluator(create_chat_model(
+            self._settings, model_config.api_key,
+            model_config=model_config,
             owner_id=owner_id, purpose=ModelPurpose.RUBRIC_SCORING))
+        evaluator.model_name = model_config.model_name
+        return evaluator
 
 
 def get_artifact_review_service(
@@ -71,5 +72,5 @@ async def evaluate_artifact(
     )
     return {
         **result.model_dump(by_alias=True, mode="json"),
-        "modelName": settings.model_name,
+        "modelName": getattr(evaluator, "model_name", settings.model_name),
     }

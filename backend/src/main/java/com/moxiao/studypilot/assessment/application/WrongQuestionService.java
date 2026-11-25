@@ -186,6 +186,22 @@ public class WrongQuestionService {
                 chapters, current);
     }
 
+    @Transactional(readOnly = true)
+    public WrongQuestionResponse get(String ownerId, String wrongQuestionId) {
+        WrongQuestionEntryEntity entry = entryRepository.findById(wrongQuestionId)
+                .filter(item -> ownerId.equals(item.getOwnerId()))
+                .orElseThrow(() -> new com.moxiao.studypilot.shared.error.ResourceNotFoundException("错题记录不存在"));
+        return toResponse(entry);
+    }
+
+    @Transactional
+    public void delete(String ownerId, String wrongQuestionId) {
+        WrongQuestionEntryEntity entry = entryRepository.findById(wrongQuestionId)
+                .filter(item -> ownerId.equals(item.getOwnerId()))
+                .orElseThrow(() -> new com.moxiao.studypilot.shared.error.ResourceNotFoundException("错题记录不存在"));
+        entryRepository.delete(entry);
+    }
+
     private WrongQuestionResponse toResponse(WrongQuestionEntryEntity entry) {
         QuestionEntity question = questionRepository.findById(entry.getSourceQuestionId())
                 .orElseThrow();

@@ -301,6 +301,86 @@ export async function clearKey(baseUrl: string): Promise<void> {
   await parseEnvelope(resp)
 }
 
+export type ReasoningEffort = 'off' | 'low' | 'high' | 'max'
+
+export interface ModelConfigItem {
+  id: string
+  reasoningEffort: ReasoningEffort
+  contextWindow: number
+  maxTokens: number
+}
+
+export interface ModelProviderProfile {
+  id: string
+  name: string
+  baseUrl: string
+  activeModel: string
+  models: ModelConfigItem[]
+  keyConfigured: boolean
+  keyMask: string | null
+}
+
+export interface ProviderListResponse {
+  activeProviderId: string
+  providers: ModelProviderProfile[]
+  accessMode?: string
+}
+
+export async function listModelProviders(baseUrl: string): Promise<ProviderListResponse> {
+  const resp = await fetch(`${baseUrl}/settings/providers`, {
+    headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
+  })
+  const body = await parseEnvelope(resp)
+  if (body.accessMode === 'local-direct') setDirectMode(baseUrl, true)
+  return body as unknown as ProviderListResponse
+}
+
+export async function saveModelProvider(
+  baseUrl: string,
+  payload: {
+    id?: string
+    name: string
+    baseUrl: string
+    activeModel: string
+    models: ModelConfigItem[]
+    apiKey?: string
+    clearKey?: boolean
+    activate?: boolean
+  },
+): Promise<{ activeProviderId: string; provider: ModelProviderProfile; providers: ModelProviderProfile[] }> {
+  const resp = await postJson(`${baseUrl}/settings/providers`, payload)
+  return (await parseEnvelope(resp)) as unknown as {
+    activeProviderId: string
+    provider: ModelProviderProfile
+    providers: ModelProviderProfile[]
+  }
+}
+
+export async function activateModelProvider(baseUrl: string, providerId: string): Promise<ProviderListResponse> {
+  const resp = await postJson(`${baseUrl}/settings/providers/${encodeURIComponent(providerId)}/activate`, {})
+  return (await parseEnvelope(resp)) as unknown as ProviderListResponse
+}
+
+export async function deleteModelProvider(baseUrl: string, providerId: string): Promise<ProviderListResponse> {
+  const resp = await fetch(`${baseUrl}/settings/providers/${encodeURIComponent(providerId)}`, {
+    method: 'DELETE', headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
+  })
+  return (await parseEnvelope(resp)) as unknown as ProviderListResponse
+}
+
+export async function fetchRemoteModelsDirect(
+  baseUrl: string,
+  payload: { baseUrl?: string; apiKey?: string; providerId?: string },
+): Promise<{ fetchedCount: number; models: string[]; resolvedEndpoint: string; suggestedBaseUrl: string }> {
+  const resp = await postJson(`${baseUrl}/settings/providers/fetch-models`, payload)
+  return (await parseEnvelope(resp)) as unknown as {
+    fetchedCount: number
+    models: string[]
+    resolvedEndpoint: string
+    suggestedBaseUrl: string
+  }
+}
+
 export interface SessionSummary {
   sessionId: string
   title: string
