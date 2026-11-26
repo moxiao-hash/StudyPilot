@@ -1,8 +1,5 @@
 package com.moxiao.studypilot.roadmap.application;
 
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
-import com.moxiao.studypilot.course.infrastructure.LessonJpaRepository;
-import com.moxiao.studypilot.roadmap.infrastructure.LegacyLessonRoadmapMappingJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodeJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodePrerequisiteJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapModuleJpaRepository;
@@ -40,9 +37,6 @@ class RoadmapCatalogConcurrencyTest {
     @Autowired RoadmapNodePrerequisiteJpaRepository prerequisiteRepository;
     @Autowired RoadmapModuleJpaRepository moduleRepository;
     @Autowired RoadmapCatalogImporter productionImporter;
-    @Autowired LessonJpaRepository lessonRepository;
-    @Autowired LegacyLessonRoadmapMappingJpaRepository legacyMappingRepository;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
     @Autowired ObjectMapper objectMapper;
     @Autowired PlatformTransactionManager transactionManager;
 
@@ -50,13 +44,11 @@ class RoadmapCatalogConcurrencyTest {
 
     @BeforeEach
     void cleanCatalog() {
-        legacyMappingRepository.deleteAll();
         prerequisiteRepository.deleteAll();
         nodeRepository.deleteAll();
         moduleRepository.deleteAll();
         stageRepository.deleteAll();
         templateRepository.deleteAll();
-        courseCatalogImporter.importCatalog();
     }
 
     @Test
@@ -75,7 +67,6 @@ class RoadmapCatalogConcurrencyTest {
             assertThat(moduleRepository.count()).isEqualTo(24);
             assertThat(nodeRepository.count()).isEqualTo(189);
             assertThat(prerequisiteRepository.count()).isEqualTo(203);
-            assertThat(legacyMappingRepository.count()).isEqualTo(2);
         } finally {
             shutdownExecutor();
         }
@@ -152,8 +143,6 @@ class RoadmapCatalogConcurrencyTest {
                 stageRepository,
                 nodeRepository,
                 prerequisiteRepository,
-                lessonRepository,
-                legacyMappingRepository,
                 objectMapper,
                 transactionManager,
                 () -> await(afterMissingQuery),
@@ -166,7 +155,6 @@ class RoadmapCatalogConcurrencyTest {
         assertThat(stageRepository.count()).isEqualTo(12);
         assertThat(nodeRepository.count()).isEqualTo(64);
         assertThat(prerequisiteRepository.count()).isEqualTo(79);
-        assertThat(legacyMappingRepository.count()).isEqualTo(1);
     }
 
     private static void await(CountDownLatch latch) {

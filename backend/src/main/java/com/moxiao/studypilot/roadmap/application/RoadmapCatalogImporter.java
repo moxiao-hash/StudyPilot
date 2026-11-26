@@ -1,9 +1,6 @@
 package com.moxiao.studypilot.roadmap.application;
 
-import com.moxiao.studypilot.course.infrastructure.LessonJpaRepository;
 import com.moxiao.studypilot.roadmap.domain.RoadmapPublicationStatus;
-import com.moxiao.studypilot.roadmap.infrastructure.LegacyLessonRoadmapMappingEntity;
-import com.moxiao.studypilot.roadmap.infrastructure.LegacyLessonRoadmapMappingJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodeEntity;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodeJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodePrerequisiteEntity;
@@ -30,15 +27,16 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 @Component
 public class RoadmapCatalogImporter {
 
     private static final String ROADMAP_CODE = "studypilot-java-ai";
+    private static final Pattern BVID_PATTERN = Pattern.compile("^BV[0-9A-Za-z]{10}$");
     private static final List<String> V2_MODULE_CODES = List.of(
             "java-language-start", "java-oop-foundations", "java-core-collections", "java-modern-engineering",
             "spring-business-backend", "mysql-foundations", "java-persistence", "cache-security",
@@ -55,8 +53,6 @@ public class RoadmapCatalogImporter {
     private final RoadmapNodeJpaRepository nodeRepository;
     private final RoadmapNodePrerequisiteJpaRepository prerequisiteRepository;
     private final RoadmapModuleJpaRepository moduleRepository;
-    private final LessonJpaRepository lessonRepository;
-    private final LegacyLessonRoadmapMappingJpaRepository legacyMappingRepository;
     private final ObjectMapper objectMapper;
     private final RoadmapCatalogValidator graphValidator = new RoadmapCatalogValidator();
     private final TransactionTemplate transactionTemplate;
@@ -70,13 +66,10 @@ public class RoadmapCatalogImporter {
             RoadmapNodeJpaRepository nodeRepository,
             RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
             RoadmapModuleJpaRepository moduleRepository,
-            LessonJpaRepository lessonRepository,
-            LegacyLessonRoadmapMappingJpaRepository legacyMappingRepository,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager
     ) {
         this(templateRepository, stageRepository, nodeRepository, prerequisiteRepository, moduleRepository,
-                lessonRepository, legacyMappingRepository,
                 objectMapper, transactionManager, () -> { }, UnaryOperator.identity(), CATALOGS);
     }
 
@@ -85,15 +78,13 @@ public class RoadmapCatalogImporter {
             RoadmapStageJpaRepository stageRepository,
             RoadmapNodeJpaRepository nodeRepository,
             RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
-            LessonJpaRepository lessonRepository,
-            LegacyLessonRoadmapMappingJpaRepository legacyMappingRepository,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager,
             Runnable beforeInsert,
             UnaryOperator<String> checksumTransform
     ) {
         this(templateRepository, stageRepository, nodeRepository, prerequisiteRepository, null,
-                lessonRepository, legacyMappingRepository, objectMapper, transactionManager,
+                objectMapper, transactionManager,
                 beforeInsert, checksumTransform, List.of(CATALOGS.get(0)));
     }
 
@@ -103,8 +94,6 @@ public class RoadmapCatalogImporter {
             RoadmapNodeJpaRepository nodeRepository,
             RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
             RoadmapModuleJpaRepository moduleRepository,
-            LessonJpaRepository lessonRepository,
-            LegacyLessonRoadmapMappingJpaRepository legacyMappingRepository,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager,
             Runnable beforeInsert,
@@ -116,8 +105,6 @@ public class RoadmapCatalogImporter {
         this.nodeRepository = nodeRepository;
         this.prerequisiteRepository = prerequisiteRepository;
         this.moduleRepository = moduleRepository;
-        this.lessonRepository = lessonRepository;
-        this.legacyMappingRepository = legacyMappingRepository;
         this.objectMapper = objectMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -145,7 +132,6 @@ public class RoadmapCatalogImporter {
                 parsed.catalog().roadmapCode(), parsed.catalog().version());
         if (existing.isPresent()) {
             verifyChecksum(existing.get(), parsed.checksum());
-            persistLegacyMappings(parsed.catalog(), existing.get().getId());
             return;
         }
 
@@ -157,7 +143,6 @@ public class RoadmapCatalogImporter {
             throw new ConcurrentTemplateInsertException(exception);
         }
         persistChildren(parsed.catalog());
-        persistLegacyMappings(parsed.catalog(), templateId(parsed.catalog()));
     }
 
     private void recoverConcurrentInsert(ParsedCatalog parsed, ConcurrentTemplateInsertException collision) {
@@ -165,7 +150,6 @@ public class RoadmapCatalogImporter {
                 .findByRoadmapCodeAndTemplateVersion(parsed.catalog().roadmapCode(), parsed.catalog().version())
                 .map(existing -> {
                     verifyChecksum(existing, parsed.checksum());
-                    persistLegacyMappings(parsed.catalog(), existing.getId());
                     return true;
                 })
                 .orElse(false));
@@ -241,17 +225,6 @@ public class RoadmapCatalogImporter {
         require(moduleCodes.equals(definition.moduleCodes()), "module code 或顺序不正确");
         require(edgeCount == definition.edgeCount(), "路线必须包含 " + definition.edgeCount() + " 条 prerequisite");
         graphValidator.validate(graphNodes);
-
-        require(catalog.legacyLessonMappings() != null && !catalog.legacyLessonMappings().isEmpty(),
-                "legacyLessonMappings 不能为空");
-        Set<String> lessonIds = new HashSet<>();
-        for (LegacyLessonMapping mapping : catalog.legacyLessonMappings()) {
-            require(mapping != null, "legacyLessonMapping 不能为空");
-            requireText(mapping.lessonId(), "legacy lessonId");
-            require(lessonIds.add(mapping.lessonId()), "legacy lessonId 重复: " + mapping.lessonId());
-            requireText(mapping.nodeCode(), "legacy nodeCode");
-            require(nodeCodes.contains(mapping.nodeCode()), "legacy nodeCode 不存在: " + mapping.nodeCode());
-        }
     }
 
     private void validateNode(Node node, Set<Integer> nodeOrders, CatalogDefinition definition) {
@@ -280,6 +253,15 @@ public class RoadmapCatalogImporter {
         require(Set.of("EASY", "MEDIUM", "HARD").contains(node.difficulty()),
                 "difficulty 无效: " + node.code());
         require(node.prerequisites() != null, "prerequisites 不能为空: " + node.code());
+        if (node.videoResources() != null) {
+            for (VideoResource video : node.videoResources()) {
+                require(video != null, "videoResource 不能为空: " + node.code());
+                require(video.bvid() != null && BVID_PATTERN.matcher(video.bvid()).matches(),
+                        "video bvid 无效: " + node.code());
+                require(video.page() >= 1, "video page 必须 >= 1: " + node.code());
+                requireText(video.title(), "video title");
+            }
+        }
     }
 
     private void persistTemplate(Catalog catalog, String checksum) {
@@ -333,6 +315,8 @@ public class RoadmapCatalogImporter {
                         writeJson(node.commonMistakes()), writeJson(node.searchKeywords()),
                         writeJson(node.artifactRequirement()), writeJson(node.quizBlueprint()),
                         node.estimatedMinutes(), node.practiceMinutes(), node.difficulty(), node.required());
+                entity.setVideoResourcesJson(writeJson(
+                        node.videoResources() == null ? List.of() : node.videoResources()));
                 nodeRepository.save(entity);
             }
         }
@@ -349,35 +333,6 @@ public class RoadmapCatalogImporter {
                 }
             }
         }
-    }
-
-    private void persistLegacyMappings(Catalog catalog, String templateId) {
-        Set<String> lessonIds = catalog.legacyLessonMappings().stream()
-                .map(LegacyLessonMapping::lessonId)
-                .collect(java.util.stream.Collectors.toSet());
-        Set<String> existingLessonIds = lessonRepository.findAllById(lessonIds).stream()
-                .map(com.moxiao.studypilot.course.infrastructure.LessonEntity::getId)
-                .collect(java.util.stream.Collectors.toSet());
-        for (LegacyLessonMapping mapping : catalog.legacyLessonMappings()) {
-            if (!existingLessonIds.contains(mapping.lessonId())) {
-                throw new IllegalStateException("旧课时不存在: " + mapping.lessonId());
-            }
-        }
-
-        Map<String, RoadmapNodeEntity> nodesByCode = nodeRepository
-                .findAllByTemplateIdOrderByStageIdAscNodeOrderAsc(templateId).stream()
-                .collect(java.util.stream.Collectors.toMap(RoadmapNodeEntity::getNodeCode, node -> node));
-        List<LegacyLessonRoadmapMappingEntity> mappings = new ArrayList<>();
-        for (LegacyLessonMapping mapping : catalog.legacyLessonMappings()) {
-            RoadmapNodeEntity node = nodesByCode.get(mapping.nodeCode());
-            if (node == null) {
-                throw new IllegalStateException("路线节点不存在: " + mapping.nodeCode());
-            }
-            mappings.add(new LegacyLessonRoadmapMappingEntity(
-                    mapping.lessonId(), templateId, node.getId()));
-        }
-        legacyMappingRepository.saveAll(mappings);
-        legacyMappingRepository.flush();
     }
 
     private static String templateId(Catalog catalog) {
@@ -496,8 +451,12 @@ public class RoadmapCatalogImporter {
             int practiceMinutes,
             String difficulty,
             boolean required,
-            List<String> prerequisites
+            List<String> prerequisites,
+            List<VideoResource> videoResources
     ) {
+    }
+
+    private record VideoResource(String bvid, int page, String title, Integer durationSeconds) {
     }
 
     private record ArtifactRequirement(boolean required, String evaluationMode, String description) {

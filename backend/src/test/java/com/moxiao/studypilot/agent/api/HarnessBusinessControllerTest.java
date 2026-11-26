@@ -50,7 +50,6 @@ class HarnessBusinessControllerTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired AgentToolRegistry registry;
     @Autowired LearningTaskJpaRepository learningTaskRepository;
-    @Autowired com.moxiao.studypilot.course.application.CourseCatalogImporter courseImporter;
     @Autowired com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter roadmapImporter;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
@@ -127,13 +126,8 @@ class HarnessBusinessControllerTest {
                         .content("{\"arguments\":{}}"))
                 .andExpect(status().isNotFound());
 
-        // WRITE / coding 工具不在白名单，显式拒绝，不调用 Registry
+        // WRITE 工具不在白名单，显式拒绝，不调用 Registry
         mockMvc.perform(post("/api/harness/business/tools/roadmap.enroll/invoke")
-                        .header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"arguments\":{}}"))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/harness/business/tools/developer.file.read/invoke")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"arguments\":{}}"))
@@ -260,7 +254,6 @@ class HarnessBusinessControllerTest {
 
     @Test
     void brokenBusinessStateIsNotMisreportedAsPermissionDenied() throws Exception {
-        courseImporter.importCatalog();
         roadmapImporter.importCatalog();
         String token = register();
 

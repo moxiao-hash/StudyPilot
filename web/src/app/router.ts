@@ -69,19 +69,19 @@ const router = createRouter({
         {
           path: 'courses',
           name: 'courses',
-          component: () => import('@/modules/course/CourseCatalogView.vue'),
+          redirect: { name: 'roadmap' },
           meta: { title: '课程学习', legacy: true },
         },
         {
           path: 'courses/:slug',
           name: 'course-detail',
-          component: () => import('@/modules/course/CourseDetailView.vue'),
+          redirect: { name: 'roadmap' },
           meta: { title: '课程路线', legacy: true },
         },
         {
           path: 'lessons/:lessonId',
           name: 'lesson',
-          component: () => import('@/modules/course/LessonView.vue'),
+          redirect: { name: 'roadmap' },
           meta: { title: '课时学习', legacy: true },
         },
         {

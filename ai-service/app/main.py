@@ -14,31 +14,10 @@ from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.api.artifact_reviews import router as artifact_reviews_router
-from app.api.conversations import (
-    OwnerScopedConversationServices,
-)
-from app.api.conversations import (
-    router as conversations_router,
-)
-from app.api.knowledge_conversations import (
-    OwnerScopedKnowledgeServices,
-)
-from app.api.knowledge_conversations import (
-    router as knowledge_conversations_router,
-)
 from app.api.model_status import router as model_status_router
 from app.api.plan_adjustments import build_plan_adjustment_service
 from app.api.plan_adjustments import router as plan_adjustments_router
 from app.api.quiz_generation import router as quiz_generation_router
-from app.api.task_conversations import (
-    OwnerScopedTaskConversationServices,
-)
-from app.api.task_conversations import (
-    router as task_conversations_router,
-)
-from app.api.teaching_conversations import OwnerScopedTeachingServices
-from app.api.teaching_conversations import router as teaching_conversations_router
-from app.api.unified_assistant import router as unified_assistant_router
 from app.assessment.evaluation import CodingEvaluationWorker, DeepSeekCodingEvaluator
 from app.assessment.generator import DeepSeekQuizGenerator
 from app.assessment.service import (
@@ -66,8 +45,6 @@ from app.scheduler.proactive_automation import ProactiveAutomationWorker
 from app.search.service import WebSearchService
 from app.search.tavily import TavilySearchClient
 from app.search.web_fetcher import SafeWebFetcher
-from app.unified_agent.planner import OwnerScopedAssistantPlannerFactory
-from app.unified_agent.supervisor import UnifiedAgentSupervisor
 
 logger = logging.getLogger(__name__)
 install_secret_redaction()
@@ -283,39 +260,6 @@ async def lifespan(application: FastAPI):
     original_error: BaseException | None = None
     try:
         application.state.agent_persistence = persistence
-        # 三类 registry 必须在单线程启动阶段一次性创建。同步 FastAPI 依赖只读取这些
-        # 实例，避免多个首请求在线程池中同时构造出不同 registry 和不同会话锁。
-        application.state.conversation_service = OwnerScopedConversationServices(
-            settings,
-            persistence=persistence,
-        )
-        application.state.task_conversation_service = OwnerScopedTaskConversationServices(
-            settings,
-            persistence=persistence,
-        )
-        application.state.knowledge_conversation_service = OwnerScopedKnowledgeServices(
-            settings,
-            persistence=persistence,
-        )
-        application.state.teaching_conversation_service = OwnerScopedTeachingServices(
-            settings,
-            persistence=persistence,
-        )
-        unified_java = JavaBackendClient(settings)
-        application.state.unified_agent_service = UnifiedAgentSupervisor(
-            unified_java,
-            model_name=settings.model_name,
-            persistence=persistence,
-            knowledge_services=application.state.knowledge_conversation_service,
-            # Task 28：多步 Planner 按 owner 解析模型凭据；不可用时 Supervisor
-            # 自动回落到已验证的确定性关键词层。
-            planner_provider=OwnerScopedAssistantPlannerFactory(
-                settings, unified_java
-            ).for_owner,
-            # Task 29：持续 SSE 的连接队列上限与心跳间隔。
-            event_queue_size=settings.agent_event_stream_queue_size,
-            event_heartbeat_seconds=settings.agent_event_stream_heartbeat_seconds,
-        )
         scheduler = AsyncIOScheduler(timezone="UTC")
         scheduler.add_job(
             run_nightly_adjustment_job,
@@ -374,14 +318,7 @@ async def lifespan(application: FastAPI):
             await drain_pending_usage_reports()
         except Exception as exc:
             cleanup_errors.append(exc)
-        for state_name in (
-            "conversation_service",
-            "task_conversation_service",
-            "knowledge_conversation_service",
-            "teaching_conversation_service",
-            "unified_agent_service",
-            "agent_persistence",
-        ):
+        for state_name in ("agent_persistence",):
             if hasattr(application.state, state_name):
                 delattr(application.state, state_name)
         try:
@@ -442,14 +379,9 @@ async def request_correlation(request: Request, call_next):
 
 
 app.include_router(model_status_router)
-app.include_router(conversations_router)
-app.include_router(task_conversations_router)
 app.include_router(plan_adjustments_router)
-app.include_router(knowledge_conversations_router)
-app.include_router(teaching_conversations_router)
 app.include_router(quiz_generation_router)
 app.include_router(artifact_reviews_router)
-app.include_router(unified_assistant_router)
 
 
 @app.get("/metrics", include_in_schema=False)

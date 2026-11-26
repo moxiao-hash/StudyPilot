@@ -2,8 +2,6 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios
 import { describe, expect, it, vi } from 'vitest'
 import { http, describeError } from '@/services/http'
 import { HttpAgentGateway } from '@/services/planned/httpGateway'
-import { buildPlanRevisionMessage } from '@/services/planned/planRevision'
-import type { PlanDraft } from '@/types/agent'
 import gatewaySelectorSource from '@/services/planned/index.ts?raw'
 import appShellSource from '@/components/AppShell.vue?raw'
 
@@ -12,14 +10,12 @@ function config(): InternalAxiosRequestConfig {
 }
 
 describe('阶段 8 真实 Agent HTTP 门面', () => {
-  it('未显式指定 mock 时默认使用真实 HTTP 门面', () => {
-    expect(gatewaySelectorSource).toContain(
-      "import.meta.env.VITE_AGENT_GATEWAY === 'mock' ? 'mock' : 'http'",
-    )
+  it('默认且仅使用真实 HTTP 门面', () => {
+    expect(gatewaySelectorSource).toContain("gatewayMode = 'http'")
   })
 
-  it('真实门面模式不会在导航中误标 Mock', () => {
-    expect(appShellSource).toContain("item.mock && gatewayMode === 'mock'")
+  it('导航中不包含 Mock 标记', () => {
+    expect(appShellSource).not.toContain('nav-mock')
   })
 
   it('三类会话都能通过 GET 恢复，并使用 120 秒超时', async () => {
@@ -127,36 +123,5 @@ describe('Agent 错误呈现', () => {
     })
 
     expect(describeError(error)).toBe('模型请求达到限额（请在 8 秒后重试）')
-  })
-})
-
-describe('计划草稿结构化修订', () => {
-  const original: PlanDraft = {
-    title: 'Java 学习计划',
-    startDate: '2026-07-29',
-    endDate: '2026-08-04',
-    tasks: [
-      {
-        title: '学习依赖注入',
-        scheduledDate: '2026-07-29',
-        estimatedMinutes: 60,
-      },
-    ],
-  }
-
-  it('只把真实变更生成为确定性的自然语言消息', () => {
-    const edited: PlanDraft = structuredClone(original)
-    edited.title = 'Spring AI 学习计划'
-    edited.tasks[0]!.estimatedMinutes = 90
-
-    expect(buildPlanRevisionMessage(original, edited)).toBe(
-      '请按以下明确修改重新生成完整计划草案：\n' +
-      '1. 将计划标题从“Java 学习计划”改为“Spring AI 学习计划”。\n' +
-      '2. 将第 1 个任务“学习依赖注入”的预计时长从 60 分钟改为 90 分钟。',
-    )
-  })
-
-  it('没有修改时不生成修订消息', () => {
-    expect(buildPlanRevisionMessage(original, structuredClone(original))).toBeNull()
   })
 })

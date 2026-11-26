@@ -414,7 +414,37 @@ public class RoadmapQueryService {
                 state.getCompletionStatus().name(),
                 state.isDiagnosticMastered(),
                 displayStatus(state).name(),
-                state.getRowVersion());
+                state.getRowVersion(),
+                videoResources(node.getVideoResourcesJson(), node.getId()));
+    }
+
+    private List<RoadmapNodeResponse.VideoResource> videoResources(String json, String nodeId) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode value = objectMapper.readTree(json);
+            if (value == null || !value.isArray()) {
+                throw invalidNodeMetadata(nodeId, "videoResources");
+            }
+            List<RoadmapNodeResponse.VideoResource> result = new ArrayList<>();
+            for (JsonNode item : value) {
+                Integer durationSeconds = item.hasNonNull("durationSeconds")
+                        ? item.get("durationSeconds").asInt()
+                        : null;
+                result.add(new RoadmapNodeResponse.VideoResource(
+                        item.path("bvid").asText(),
+                        item.path("page").asInt(),
+                        item.path("title").asText(),
+                        durationSeconds));
+            }
+            return List.copyOf(result);
+        } catch (RuntimeException exception) {
+            if (exception instanceof IllegalStateException) {
+                throw exception;
+            }
+            throw invalidNodeMetadata(nodeId, "videoResources", exception);
+        }
     }
 
     private List<String> stringList(String json, String nodeId, String field) {

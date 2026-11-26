@@ -1,6 +1,4 @@
 package com.moxiao.studypilot.roadmap.api;
-
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodeJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapQuizGenerationJobJpaRepository;
@@ -34,7 +32,6 @@ class RoadmapLearningLoopPersistenceTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbcTemplate;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
     @Autowired RoadmapCatalogImporter catalogImporter;
     @Autowired RoadmapTemplateJpaRepository templateRepository;
     @Autowired RoadmapNodeJpaRepository nodeRepository;
@@ -47,7 +44,6 @@ class RoadmapLearningLoopPersistenceTest {
     void importCatalogAndResolveNodes() {
         jdbcTemplate.update("DELETE FROM roadmap_quiz_generation_jobs");
         jdbcTemplate.update("DELETE FROM roadmap_node_check_ins");
-        courseCatalogImporter.importCatalog();
         catalogImporter.importCatalog();
         String templateId = templateRepository.findByRoadmapCodeAndTemplateVersion(
                 "studypilot-java-ai", 2).orElseThrow().getId();

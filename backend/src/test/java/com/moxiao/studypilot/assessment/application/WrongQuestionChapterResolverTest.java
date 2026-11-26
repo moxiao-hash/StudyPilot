@@ -25,7 +25,7 @@ class WrongQuestionChapterResolverTest {
     @Test
     void roadmapNodeQuizUsesItsModuleAsChapter() {
         WrongQuestionChapterResolver resolver = new WrongQuestionChapterResolver(
-                nodeRepository, moduleRepository, null, null, null);
+                nodeRepository, moduleRepository, null);
         QuizEntity quiz = new QuizEntity(
                 "quiz", "owner", null, null, null, "node", "enrollment", "state",
                 null, "template", RoadmapQuizPurpose.NODE, "变量测验", "model", Instant.now());

@@ -32,7 +32,6 @@ from app.schemas.learning import (
     PlanAdjustment,
 )
 from app.search.models import WebSearchOutcome
-from app.unified_agent.models import ToolDescriptor
 
 
 class JavaBackendError(RuntimeError):
@@ -102,20 +101,6 @@ class JavaBackendClient:
                 status_code=502,
             )
         return SecretStr(api_key)
-
-    async def get_lesson_context(
-        self,
-        owner_id: str,
-        lesson_id: str,
-    ) -> dict[str, Any]:
-        """读取当前课时和用户进度；检查题答案已由 Java 在公共 DTO 中裁剪。"""
-
-        response = await self._request(
-            "GET",
-            f"/internal/teaching/lessons/{lesson_id}/context",
-            params={"ownerId": owner_id},
-        )
-        return response.json()
 
     async def create_quiz(self, payload: dict[str, Any]) -> dict[str, Any]:
         """保存 Python 已完成结构校验的测验；Java 仍会执行领域校验。"""
@@ -645,13 +630,6 @@ class JavaBackendClient:
             body["id"],
             tuple(result["id"] for result in body["results"]),
         )
-
-    async def get_agent_tool_catalog(self) -> list[ToolDescriptor]:
-        """读取 Java 发布的唯一可信工具目录。"""
-
-        response = await self._request("GET", "/internal/agent-tools/catalog")
-        payload = response.json()
-        return TypeAdapter(list[ToolDescriptor]).validate_python(payload)
 
     async def invoke_agent_tool(
         self,

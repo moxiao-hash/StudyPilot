@@ -119,7 +119,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { learningApi } from '@/services/current/learning'
-import { agentGateway, gatewayMode } from '@/services/planned'
+import { agentGateway } from '@/services/planned'
 import { describeError } from '@/services/http'
 import { useToastStore } from '@/stores/toast'
 import { formatDateTime, formatMinutes, todayString, addDays } from '@/utils/datetime'
@@ -251,11 +251,7 @@ async function onGenerateQuiz(task: LearningTask) {
   quizGenTaskId.value = task.id
   try {
     const { quizId } = await agentGateway.generateQuiz(task.id, 'AUTO')
-    if (gatewayMode === 'mock') {
-      toast.info(`Mock 模式：测验已模拟生成（${quizId}），联调后将自动跳转作答页`)
-    } else {
-      void router.push(`/quizzes/${quizId}`)
-    }
+    void router.push(`/quizzes/${quizId}`)
   } catch (e) {
     toast.error(describeError(e))
   } finally {

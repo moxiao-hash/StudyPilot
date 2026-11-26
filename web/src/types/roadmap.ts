@@ -7,6 +7,13 @@ export type RoadmapDisplayStatus =
   | 'REVIEW_REQUIRED'
   | 'COMPLETED'
 
+export interface RoadmapVideoResource {
+  bvid: string
+  page: number
+  title: string
+  durationSeconds?: number | null
+}
+
 export interface RoadmapNode {
   id: string
   code: string
@@ -37,6 +44,7 @@ export interface RoadmapNode {
   diagnosticMastered: boolean
   displayStatus: RoadmapDisplayStatus
   version: number
+  videoResources?: RoadmapVideoResource[]
 }
 
 export interface RoadmapQuizGeneration {

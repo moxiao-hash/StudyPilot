@@ -1,6 +1,4 @@
 package com.moxiao.studypilot.roadmap.api;
-
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.RoadmapScheduleRefreshProcessor;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,13 +32,11 @@ class RoadmapScheduleWorkflowTest {
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbcTemplate;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
     @Autowired RoadmapCatalogImporter roadmapCatalogImporter;
     @Autowired RoadmapScheduleRefreshProcessor refreshProcessor;
 
     @BeforeEach
     void importCatalog() {
-        courseCatalogImporter.importCatalog();
         roadmapCatalogImporter.importCatalog();
     }
 

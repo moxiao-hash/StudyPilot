@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from './auth'
 import { useUiActionAdapterStore } from './uiActionAdapter'
-import {
-  getOwnerConversationStorageKey,
-} from '@/modules/assistant/ownerUiActionLifecycle'
 import { TOKEN_EXPIRES_KEY, TOKEN_STORAGE_KEY } from '@/services/http'
 import { authApi } from '@/services/current/auth'
 import type { User } from '@/types/api'
@@ -39,18 +36,14 @@ describe('useAuthStore owner isolation and cleanup', () => {
     vi.clearAllMocks()
   })
 
-  it('logout clears token/expiry, old owner lifecycle, conversation id, lastSeq, and live adapters while preserving unrelated storage and another owner lifecycle', async () => {
+  it('logout clears token/expiry, conversation id, lastSeq, and live adapters while preserving unrelated storage', async () => {
     const auth = useAuthStore()
     const adapterStore = useUiActionAdapterStore()
 
     // Setup active session for user A
     auth.applySession('token-a', '2026-09-17T00:00:00Z', userA)
 
-    // Setup owner A & owner B lifecycles, cursors, unrelated storage, and live adapters
-    const keyUserA = getOwnerConversationStorageKey('user-a', 'conv-1')
-    const keyUserB = getOwnerConversationStorageKey('user-b', 'conv-2')
-    sessionStorage.setItem(keyUserA, JSON.stringify({ ownerId: 'user-a', records: [] }))
-    sessionStorage.setItem(keyUserB, JSON.stringify({ ownerId: 'user-b', records: [] }))
+    // Setup cursors, unrelated storage, and live adapters
     sessionStorage.setItem('studypilot.assistantConversationId', 'conv-1')
     sessionStorage.setItem('studypilot.lastSeq.conv-1', '42')
     sessionStorage.setItem('studypilot.lastSeq.conv-other', '100')
@@ -72,10 +65,6 @@ describe('useAuthStore owner isolation and cleanup', () => {
     expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull()
     expect(sessionStorage.getItem(TOKEN_EXPIRES_KEY)).toBeNull()
 
-    // Owner A lifecycle removed, owner B lifecycle preserved
-    expect(sessionStorage.getItem(keyUserA)).toBeNull()
-    expect(sessionStorage.getItem(keyUserB)).not.toBeNull()
-
     // Assistant conversation id and sequence cursors removed
     expect(sessionStorage.getItem('studypilot.assistantConversationId')).toBeNull()
     expect(sessionStorage.getItem('studypilot.lastSeq.conv-1')).toBeNull()
@@ -88,16 +77,12 @@ describe('useAuthStore owner isolation and cleanup', () => {
     expect(adapterStore.getAdaptersForRouteKey('LEARNING_GOALS').modalManager).toBeUndefined()
   })
 
-  it('switching owner A -> B clears A lifecycle/cursors/adapters before applying B, but preserves B preexisting lifecycle key', () => {
+  it('switching owner A -> B clears cursors and adapters before applying B', () => {
     const auth = useAuthStore()
     const adapterStore = useUiActionAdapterStore()
 
     auth.applySession('token-a', '2026-09-17T00:00:00Z', userA)
 
-    const keyUserA = getOwnerConversationStorageKey('user-a', 'conv-1')
-    const keyUserB = getOwnerConversationStorageKey('user-b', 'conv-2')
-    sessionStorage.setItem(keyUserA, JSON.stringify({ ownerId: 'user-a', records: [] }))
-    sessionStorage.setItem(keyUserB, JSON.stringify({ ownerId: 'user-b', records: [{ actionId: 'b-action' }] }))
     sessionStorage.setItem('studypilot.assistantConversationId', 'conv-1')
     sessionStorage.setItem('studypilot.lastSeq.conv-1', '5')
     sessionStorage.setItem('unrelated_theme', 'dark')
@@ -109,10 +94,6 @@ describe('useAuthStore owner isolation and cleanup', () => {
 
     // Switch to user B
     auth.applySession('token-b', '2026-09-17T01:00:00Z', userB)
-
-    // User A wiped, User B preserved
-    expect(sessionStorage.getItem(keyUserA)).toBeNull()
-    expect(sessionStorage.getItem(keyUserB)).toBe(JSON.stringify({ ownerId: 'user-b', records: [{ actionId: 'b-action' }] }))
 
     // Cursors wiped
     expect(sessionStorage.getItem('studypilot.assistantConversationId')).toBeNull()
@@ -136,8 +117,6 @@ describe('useAuthStore owner isolation and cleanup', () => {
     sessionStorage.setItem(TOKEN_STORAGE_KEY, 'invalid-token')
     auth.applySession('invalid-token', '2026-09-17T00:00:00Z', userA)
 
-    const keyUserA = getOwnerConversationStorageKey('user-a', 'conv-1')
-    sessionStorage.setItem(keyUserA, JSON.stringify({ ownerId: 'user-a' }))
     sessionStorage.setItem('studypilot.assistantConversationId', 'conv-1')
     sessionStorage.setItem('studypilot.lastSeq.conv-1', '10')
 
@@ -153,7 +132,6 @@ describe('useAuthStore owner isolation and cleanup', () => {
     expect(auth.accessToken).toBeNull()
     expect(auth.user).toBeNull()
 
-    expect(sessionStorage.getItem(keyUserA)).toBeNull()
     expect(sessionStorage.getItem('studypilot.assistantConversationId')).toBeNull()
     expect(sessionStorage.getItem('studypilot.lastSeq.conv-1')).toBeNull()
     expect(adapterStore.getAdaptersForRouteKey('MATERIALS').resourceManager).toBeUndefined()
@@ -181,14 +159,12 @@ describe('useAuthStore owner isolation and cleanup', () => {
     spy.mockRestore()
   })
 
-  it('normal same-owner session refresh does not clear that owner lifecycle', () => {
+  it('normal same-owner session refresh does not clear cursors or adapters', () => {
     const auth = useAuthStore()
     const adapterStore = useUiActionAdapterStore()
 
     auth.applySession('token-a1', '2026-09-17T00:00:00Z', userA)
 
-    const keyUserA = getOwnerConversationStorageKey('user-a', 'conv-1')
-    sessionStorage.setItem(keyUserA, JSON.stringify({ ownerId: 'user-a', records: [{ actionId: 'act-1' }] }))
     sessionStorage.setItem('studypilot.assistantConversationId', 'conv-1')
     sessionStorage.setItem('studypilot.lastSeq.conv-1', '12')
 
@@ -201,25 +177,18 @@ describe('useAuthStore owner isolation and cleanup', () => {
     const updatedUserA: User = { ...userA, displayName: 'User A Updated' }
     auth.applySession('token-a2', '2026-09-17T02:00:00Z', updatedUserA)
 
-    // Lifecycle, cursors, and adapters must NOT be cleared on same-owner refresh
-    expect(sessionStorage.getItem(keyUserA)).toBe(
-      JSON.stringify({ ownerId: 'user-a', records: [{ actionId: 'act-1' }] }),
-    )
+    // Cursors and adapters must NOT be cleared on same-owner refresh
     expect(sessionStorage.getItem('studypilot.assistantConversationId')).toBe('conv-1')
     expect(sessionStorage.getItem('studypilot.lastSeq.conv-1')).toBe('12')
     expect(adapterStore.getAdaptersForRouteKey('LEARNING_GOALS').focusManager).toBeDefined()
     expect(auth.user?.displayName).toBe('User A Updated')
   })
 
-  it('clearSession with no current user clears all owner lifecycles, conversation, lastSeq, and tokens while preserving unrelated storage', () => {
+  it('clearSession with no current user clears conversation, lastSeq, and tokens while preserving unrelated storage', () => {
     const auth = useAuthStore()
 
     expect(auth.user).toBeNull()
 
-    const keyUserA = getOwnerConversationStorageKey('user-a', 'conv-1')
-    const keyUserB = getOwnerConversationStorageKey('user-b', 'conv-2')
-    sessionStorage.setItem(keyUserA, JSON.stringify({ ownerId: 'user-a', records: [{ actionId: 'act-a' }] }))
-    sessionStorage.setItem(keyUserB, JSON.stringify({ ownerId: 'user-b', records: [{ actionId: 'act-b' }] }))
     sessionStorage.setItem('studypilot.assistantConversationId', 'conv-orphan')
     sessionStorage.setItem('studypilot.lastSeq.conv-orphan', '99')
     sessionStorage.setItem(TOKEN_STORAGE_KEY, 'stale-token')
@@ -227,10 +196,6 @@ describe('useAuthStore owner isolation and cleanup', () => {
     sessionStorage.setItem('unrelated_app_setting', 'keep-this-value')
 
     auth.clearSession()
-
-    // All lifecycle keys for both owners must be removed
-    expect(sessionStorage.getItem(keyUserA)).toBeNull()
-    expect(sessionStorage.getItem(keyUserB)).toBeNull()
 
     // Conversation key, sequence cursor, and auth tokens removed
     expect(sessionStorage.getItem('studypilot.assistantConversationId')).toBeNull()

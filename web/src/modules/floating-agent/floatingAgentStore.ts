@@ -71,6 +71,7 @@ interface SessionMetadata {
   configVersion: string | null
 }
 const METADATA_PREFIX = 'studypilot.m1.floatingSession.v2:'
+const PANEL_OPEN_STORAGE_KEY = 'studypilot.m1.floatingPanelOpen'
 function metadataKey(baseUrl: string) { return METADATA_PREFIX + encodeURIComponent(baseUrl) }
 function readMetadata(baseUrl: string): SessionMetadata | null {
   try {
@@ -85,6 +86,23 @@ function readMetadata(baseUrl: string): SessionMetadata | null {
   } catch (error) {
     if (error instanceof SyntaxError) throw Error('会话恢复信息损坏，请明确退出或重新选择模式')
     throw error
+  }
+}
+
+function hasRetainedSession(baseUrl = defaultBaseUrl()): boolean {
+  try {
+    return readMetadata(baseUrl)?.sessionId != null
+  } catch {
+    return false
+  }
+}
+
+function shouldAutoRestorePanel(baseUrl = defaultBaseUrl()): boolean {
+  try {
+    if (typeof sessionStorage === 'undefined') return false
+    return sessionStorage.getItem(PANEL_OPEN_STORAGE_KEY) === '1' && hasRetainedSession(baseUrl)
+  } catch {
+    return false
   }
 }
 
@@ -254,12 +272,26 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
 
   function openPanel() {
     open.value = true
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(PANEL_OPEN_STORAGE_KEY, '1')
+      }
+    } catch {
+      // ignore storage failure
+    }
   }
   function closePanel() {
     open.value = false
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(PANEL_OPEN_STORAGE_KEY)
+      }
+    } catch {
+      // ignore storage failure
+    }
   }
 
-  function applyEvent(e: FloatingAgentEvent) {
+  function applyEvent(e: FloatingAgentEvent, options?: { replay?: boolean }) {
     if (seenEventIds.value.has(e.eventId)) return
     seenEventIds.value.add(e.eventId)
     if (e.sequence > lastSequence.value) lastSequence.value = e.sequence
@@ -341,7 +373,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
         } else if (stage === 'business-mutation') {
           const toolName = typeof e.payload?.toolName === 'string' ? e.payload.toolName : ''
           const data = e.payload?.data
-          if (typeof window !== 'undefined') {
+          if (!options?.replay && typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('studypilot:business-data-changed', {
               detail: { toolName, data },
             }))
@@ -443,7 +475,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       if (event.type === 'TURN_STARTED' && userIdx < legacy.length) {
         messages.value.push({ role: 'user', content: legacy[userIdx++]! })
       }
-      applyEvent(event)
+      applyEvent(event, { replay: true })
     }
     while (userIdx < legacy.length) messages.value.push({ role: 'user', content: legacy[userIdx++]! })
     while (anchorIdx < anchored.length) messages.value.push({ role: 'user', content: anchored[anchorIdx++]!.content })
@@ -482,7 +514,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     eventStream = openEventStream({
       baseUrl,
       sessionId: sid,
-      initialFrom: 0,
+      initialFrom: lastSequence.value,
       getCursor: () => lastSequence.value,
       onEvent: (e: WireEvent) => applyEvent(e),
       onStateChange: (s) => {
@@ -779,6 +811,13 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     eventStream = null
     sessionId.value = null
     clearRetained(baseUrl)
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(PANEL_OPEN_STORAGE_KEY)
+      }
+    } catch {
+      // ignore
+    }
     newTurn()
     messages.value.splice(0, messages.value.length)
     streamFatal.value = false
@@ -1097,6 +1136,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     open,
     openPanel,
     closePanel,
+    hasRetainedSession,
+    shouldAutoRestorePanel,
     working,
     stopRequested,
     stop,

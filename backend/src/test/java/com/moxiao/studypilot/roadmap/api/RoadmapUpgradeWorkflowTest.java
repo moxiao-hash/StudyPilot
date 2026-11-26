@@ -1,6 +1,4 @@
 package com.moxiao.studypilot.roadmap.api;
-
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
 import com.moxiao.studypilot.roadmap.domain.RoadmapPublicationStatus;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.RoadmapUpgradeService;
@@ -68,7 +66,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RoadmapUpgradeWorkflowTest {
 
     @Autowired MockMvc mockMvc;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
     @Autowired RoadmapCatalogImporter roadmapCatalogImporter;
     @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbcTemplate;
@@ -369,7 +366,6 @@ class RoadmapUpgradeWorkflowTest {
     @Test
     void confirmsTheRealGranularCatalogWithoutTreatingChangedContentAsAmbiguous()
             throws Exception {
-        courseCatalogImporter.importCatalog();
         roadmapCatalogImporter.importCatalog();
         String token = register("real-catalog-upgrade");
         enroll(token, "studypilot-java-ai", 1);
@@ -530,13 +526,18 @@ class RoadmapUpgradeWorkflowTest {
     @Test
     void confirmsPersisted9a14RealCatalogPreviewAfterReclassifyingUniqueNonEquivalentMapping()
             throws Exception {
-        courseCatalogImporter.importCatalog();
         roadmapCatalogImporter.importCatalog();
         String token = register("persisted-9a14-preview");
         JsonNode enrollment = enroll(token, "studypilot-java-ai", 1);
         String v1TemplateId = templateRepository.findByRoadmapCodeAndTemplateVersion(
                 "studypilot-java-ai", 1).orElseThrow().getId();
+        String v2TemplateId = templateRepository.findByRoadmapCodeAndTemplateVersion(
+                "studypilot-java-ai", 2).orElseThrow().getId();
         RoadmapNodeEntity oldRest = node(v1TemplateId, "spring-mvc-rest");
+        RoadmapNodeEntity newRestPreview = node(v2TemplateId, "spring-mvc-rest");
+        String previewLessonId = "lesson-rest-preview-" + System.nanoTime();
+        mapLesson(previewLessonId, v1TemplateId, oldRest.getId());
+        mapLesson(previewLessonId, v2TemplateId, newRestPreview.getId());
         jdbcTemplate.update("""
                 UPDATE user_roadmap_nodes
                 SET availability_status = 'AVAILABLE', learning_status = 'IN_PROGRESS',

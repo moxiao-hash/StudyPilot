@@ -463,6 +463,10 @@ onMounted(() => {
     window.addEventListener('resize', onWindowResize)
     window.addEventListener('studypilot:business-data-changed', onBusinessDataChanged)
   }
+  if (store.shouldAutoRestorePanel()) {
+    store.openPanel()
+    void store.initSession()
+  }
 })
 
 try {

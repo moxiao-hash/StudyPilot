@@ -37,7 +37,7 @@
       <!-- 明确的错误状态：API 失败时不伪造成空状态，提供重试按钮 -->
       <div v-else-if="artifactsError" class="error-state" data-testid="workspace-results-error">
         <p class="error-text">加载评测结果失败：{{ artifactsError }}</p>
-        <button type="button" class="btn btn-secondary" @click="loadArtifacts">重试加载</button>
+        <button type="button" class="btn btn-secondary" @click="loadArtifacts()">重试加载</button>
       </div>
 
       <!-- 真实的 200 空列表状态 -->
@@ -93,6 +93,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useBusinessDataRefresh } from '@/composables/useBusinessDataRefresh'
 import { roadmapApi } from '@/services/roadmap'
 import { describeError } from '@/services/http'
 import { useToastStore } from '@/stores/toast'
@@ -112,27 +113,33 @@ onMounted(async () => {
   await Promise.all([loadWorkspaces(), loadArtifacts()])
 })
 
-async function loadWorkspaces() {
-  loading.value = true
+useBusinessDataRefresh(() => Promise.all([loadWorkspaces(true), loadArtifacts(true)]))
+
+async function loadWorkspaces(silent = false) {
+  if (!silent) loading.value = true
   try {
     workspaces.value = await roadmapApi.listWorkspaces()
   } catch (error) {
-    toast.error(describeError(error))
+    if (!silent) toast.error(describeError(error))
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
-async function loadArtifacts() {
-  loadingArtifacts.value = true
-  artifactsError.value = null
+async function loadArtifacts(silent = false) {
+  if (!silent) {
+    loadingArtifacts.value = true
+    artifactsError.value = null
+  }
   try {
     artifacts.value = await roadmapApi.listArtifacts()
   } catch (error: unknown) {
-    const errorMsg = (error as Error)?.message || describeError(error)
-    artifactsError.value = errorMsg
+    if (!silent) {
+      const errorMsg = (error as Error)?.message || describeError(error)
+      artifactsError.value = errorMsg
+    }
   } finally {
-    loadingArtifacts.value = false
+    if (!silent) loadingArtifacts.value = false
   }
 }
 

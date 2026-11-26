@@ -1,6 +1,4 @@
 package com.moxiao.studypilot.agent.tool;
-
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,13 +56,11 @@ class AgentRoadmapProjectionTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
     @Autowired RoadmapCatalogImporter roadmapCatalogImporter;
     @Autowired JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     void setUp() {
-        courseCatalogImporter.importCatalog();
         roadmapCatalogImporter.importCatalog();
     }
 

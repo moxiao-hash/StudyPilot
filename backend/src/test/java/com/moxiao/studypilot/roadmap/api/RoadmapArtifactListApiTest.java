@@ -1,6 +1,4 @@
 package com.moxiao.studypilot.roadmap.api;
-
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.ArtifactReviewAiClient;
 import com.moxiao.studypilot.roadmap.application.ArtifactRunnerEvidenceVerifier;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
@@ -53,7 +51,6 @@ class RoadmapArtifactListApiTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
     @Autowired RoadmapCatalogImporter roadmapCatalogImporter;
     @Autowired RoadmapArtifactJpaRepository artifactRepository;
     @Autowired RoadmapArtifactReviewJpaRepository reviewRepository;
@@ -66,7 +63,6 @@ class RoadmapArtifactListApiTest {
     @BeforeEach
     void setUp() {
         reset(evidenceVerifier, aiClient);
-        courseCatalogImporter.importCatalog();
         roadmapCatalogImporter.importCatalog();
     }
 

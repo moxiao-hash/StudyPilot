@@ -156,6 +156,8 @@ public final class AgentToolOutputSchemas {
             "id", str(), "name", str(), "rootPath", str(), "status", str(), "createdAt", str());
 
     // ---------- Roadmap ----------
+    private static final Spec VIDEO_RESOURCE = object(
+            "bvid", str(), "page", integer(), "title", str(), "durationSeconds", integerN());
     private static final Spec NODE = object(
             "id", str(), "code", str(), "order", integer(), "title", str(),
             "objectives", array(str()), "highFrequency", array(str()),
@@ -164,7 +166,8 @@ public final class AgentToolOutputSchemas {
             "required", bool(), "prerequisiteCodes", array(str()),
             "availabilityStatus", str(), "learningStatus", str(), "checkInStatus", str(),
             "quizStatus", str(), "artifactStatus", str(), "completionStatus", str(),
-            "diagnosticMastered", bool(), "displayStatus", str(), "version", integer());
+            "diagnosticMastered", bool(), "displayStatus", str(), "version", integer(),
+            "videoResources", array(VIDEO_RESOURCE));
     private static final Spec MODULE_SUMMARY = object(
             "id", str(), "code", str(), "order", integer(), "title", str(),
             "description", strN(), "completedRequiredNodes", integer(),
@@ -299,54 +302,6 @@ public final class AgentToolOutputSchemas {
             "commandTokens", array(str()), "stdoutSummary", strN(), "stderrSummary", strN(),
             "success", bool(), "durationMillis", integer(), "executedAt", str());
 
-    // ---------- Developer ----------
-    private static final Spec FILE_ENTRY = object(
-            "relativePath", str(), "name", str(), "directory", bool(), "sizeBytes", integer());
-    private static final Spec FILE_TREE = object(
-            "workspaceId", str(), "rootPath", str(), "entries", array(FILE_ENTRY));
-    private static final Spec FILE_READ = object(
-            "workspaceId", str(), "relativePath", str(), "content", str(),
-            "sizeBytes", integer(), "truncated", bool());
-    private static final Spec MATCH_ENTRY = object(
-            "relativePath", str(), "lineNumber", integer(), "lineContent", str());
-    private static final Spec CODE_SEARCH = object(
-            "workspaceId", str(), "query", str(), "matches", array(MATCH_ENTRY));
-    private static final Spec GIT_STATUS = object(
-            "workspaceId", str(), "gitRepository", bool(), "branch", strN(),
-            "currentCommit", strN(), "clean", bool(), "modifiedFiles", array(str()),
-            "untrackedFiles", array(str()));
-    private static final Spec GIT_TEXT = object(
-            "workspaceId", str(), "content", str(), "truncated", bool());
-    private static final Spec PATCH_PREVIEW = object(
-            "workspaceId", str(), "targetFile", str(), "unifiedDiff", str(),
-            "expectedSha256", str(), "resultSha256", strN(), "conflict", bool(),
-            "conflictReason", strN(), "affectedLines", array(str()), "safeToApply", bool());
-    private static final Spec TEST_RECOMMENDATION = object(
-            "workspaceId", str(), "templates", array(str()),
-            "executions", array(object("templateType", str(), "workingDirectory", str())),
-            "requiresDependencyPreparation", bool(), "reasons", array(str()));
-    private static final Spec COMMIT_PREVIEW = object(
-            "workspaceId", str(), "branch", str(), "expectedHead", str(),
-            "changeFingerprint", str(), "paths", array(str()), "message", str());
-    private static final Spec PUSH_PREVIEW = object(
-            "workspaceId", str(), "remoteName", str(), "remoteUrlDigest", str(), "branch", str(),
-            "expectedHead", str(), "expectedRemoteRef", str(), "expectedRemoteRefCommit", str(),
-            "aheadCount", integer(), "timeoutSeconds", integer());
-    private static final Spec INTERFACE_FALLBACK = object(
-            "channel", str(), "actionKey", str(), "targetKey", str(),
-            "fallbackRequired", bool(), "reason", str());
-    /** Task 33：本地界面兜底动作的真实执行结果，失败路径不产生该结构。 */
-    private static final Spec LOCAL_INTERFACE_EXECUTION = object(
-            "channel", str(), "actionKey", str(), "targetKey", str(),
-            "localAdapterInvoked", bool(), "adapter", strN(), "targetDigest", strN(),
-            "receiptStatus", strN(), "startedAt", strN(), "finishedAt", strN(), "message", str());
-    private static final Spec COMMIT_RESULT = object(
-            "workspaceId", str(), "commitId", str(), "message", str(),
-            "paths", array(str()), "committedAt", str());
-    private static final Spec PUSH_RESULT = object(
-            "workspaceId", str(), "remoteName", str(), "branch", str(),
-            "pushedCommit", str(), "pushedAt", str());
-
     // ---------- Context / navigation ----------
     private static final Spec NAVIGATION = object(
             "routeKey", str(), "params", map(str()));
@@ -393,22 +348,11 @@ public final class AgentToolOutputSchemas {
         object("artifacts.get", ARTIFACT);
         object("artifacts.evaluate", ARTIFACT);
         object("runner.execution.preview", RUNNER_PREVIEW);
-        object("developer.file_tree.get", FILE_TREE);
-        object("developer.file.read", FILE_READ);
-        object("developer.code.search", CODE_SEARCH);
-        object("developer.git.status", GIT_STATUS);
-        object("developer.git.diff", GIT_TEXT);
-        object("developer.git.log", GIT_TEXT);
-        object("developer.patch.preview", PATCH_PREVIEW);
-        object("developer.tests.recommend", TEST_RECOMMENDATION);
-        object("developer.git.commit.preview", COMMIT_PREVIEW);
-        object("developer.git.push.preview", PUSH_PREVIEW);
-        object("developer.interface_fallback.preview", INTERFACE_FALLBACK);
         object("governance.health.get", HEALTH);
         array("learning.tasks.list", TASK);
         object("assessment.wrong_questions.summary", WRONG_SUMMARY);
 
-        // 写入与本地执行工具（20）
+        // 写入与本地执行工具（17）
         object("roadmap.enroll", ENROLLMENT);
         object("roadmap.upgrade", UPGRADE);
         object("learning.goal.create", GOAL);
@@ -425,10 +369,6 @@ public final class AgentToolOutputSchemas {
         object("artifacts.submit", ARTIFACT);
         object("runner.check.run", RUNNER_RESULT);
         object("runner.dependencies.prepare", RUNNER_RESULT);
-        object("developer.patch.apply", PATCH_PREVIEW);
-        object("developer.git.commit", COMMIT_RESULT);
-        object("developer.git.push", PUSH_RESULT);
-        object("developer.interface_fallback.execute", LOCAL_INTERFACE_EXECUTION);
         object("assessment.node_quiz.retry", NODE_QUIZ);
 
         // 导航解析工具（1）

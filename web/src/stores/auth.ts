@@ -3,13 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { authApi } from '@/services/current/auth'
 import { TOKEN_EXPIRES_KEY, TOKEN_STORAGE_KEY } from '@/services/http'
 import type { User } from '@/types/api'
-import { clearAllOwnerUiActionLifecycles, clearOwnerUiActionLifecycle } from '@/modules/assistant/ownerUiActionLifecycle'
 import { useUiActionAdapterStore } from './uiActionAdapter'
 
 const ASSISTANT_CONVERSATION_KEY = 'studypilot.assistantConversationId'
 const LAST_SEQ_PREFIX = 'studypilot.lastSeq.'
 
-function clearOwnerIsolationState(previousOwnerId?: string | null): void {
+function clearOwnerIsolationState(): void {
   // 1. Reset live adapter store registrations so no page executor/draft adapter survives
   try {
     const adapterStore = useUiActionAdapterStore()
@@ -24,22 +23,7 @@ function clearOwnerIsolationState(previousOwnerId?: string | null): void {
 
   const storage = window.sessionStorage
 
-  // 2. Clear exact previous owner's lifecycle records if known, otherwise clear all owner lifecycles
-  if (previousOwnerId) {
-    try {
-      clearOwnerUiActionLifecycle(storage, previousOwnerId)
-    } catch {
-      // Storage enumeration/removal exceptions must not prevent auth cleanup
-    }
-  } else {
-    try {
-      clearAllOwnerUiActionLifecycles(storage)
-    } catch {
-      // Storage enumeration/removal exceptions must not prevent auth cleanup
-    }
-  }
-
-  // 3. Remove unscoped conversation ID and all sequence cursors (studypilot.lastSeq.*)
+  // 2. Remove unscoped conversation ID and all sequence cursors (studypilot.lastSeq.*)
   try {
     storage.removeItem(ASSISTANT_CONVERSATION_KEY)
   } catch {
@@ -97,7 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
     const isDifferentOwner = previousOwnerId && previousOwnerId !== u.id
 
     if (isDifferentOwner) {
-      clearOwnerIsolationState(previousOwnerId)
+      clearOwnerIsolationState()
       void clearFloatingSession()
     }
 
@@ -140,8 +124,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function clearSession() {
-    const previousOwnerId = user.value?.id
-    clearOwnerIsolationState(previousOwnerId)
+    clearOwnerIsolationState()
     void clearFloatingSession()
 
     accessToken.value = null

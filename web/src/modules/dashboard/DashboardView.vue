@@ -14,28 +14,39 @@
     <ErrorState v-else-if="error" :message="error" @retry="load" />
 
     <template v-else-if="dashboard">
-      <section v-if="continueLesson" class="continue-card">
+      <section v-if="continueEntry" class="continue-card">
         <div>
-          <span class="continue-kicker">CONTINUE LEARNING</span>
-          <h2>{{ continueLesson.title }}</h2>
-          <p>{{ continueLesson.summary }}</p>
+          <span class="continue-kicker">CONTINUE LEARNING · {{ continueEntry.stageTitle }}</span>
+          <h2>{{ continueEntry.node.title }}</h2>
+          <p>{{ continueEntry.node.objectives[0] || '围绕当前节点学习目标完成打卡与测验。' }}</p>
           <div class="continue-meta">
-            <span>{{ continueLesson.estimatedMinutes }} 分钟</span>
+            <span>约 {{ continueEntry.node.estimatedMinutes + continueEntry.node.practiceMinutes }} 分钟</span>
+            <span v-if="continueEntry.node.videoResources?.length">
+              · 含 {{ continueEntry.node.videoResources.length }} 讲 B 站视频
+            </span>
             <span>·</span>
-            <span>{{ continueLesson.progress.status === 'NOT_STARTED' ? '尚未开始' : '学习中' }}</span>
+            <span>{{ continueEntry.node.learningStatus === 'IN_PROGRESS' ? '学习中' : '可开始' }}</span>
           </div>
         </div>
-        <RouterLink :to="`/lessons/${continueLesson.id}`" class="btn btn-primary">
-          {{ continueLesson.progress.status === 'NOT_STARTED' ? '开始第一课' : '继续学习' }}
+        <RouterLink :to="`/roadmap/nodes/${continueEntry.node.id}`" class="btn btn-primary">
+          {{ continueEntry.node.learningStatus === 'IN_PROGRESS' ? '继续学习' : '开始学习' }} →
         </RouterLink>
+      </section>
+      <section v-else-if="roadmapCompleted" class="continue-card completed">
+        <div>
+          <span class="continue-kicker">ROADMAP COMPLETE</span>
+          <h2>当前学习路线必修节点已完成</h2>
+          <p>已完成 {{ roadmapSummary }}，可在学习路线中复习节点或补充选修内容。</p>
+        </div>
+        <RouterLink to="/roadmap" class="btn btn-secondary">查看学习路线</RouterLink>
       </section>
       <section v-else class="continue-card completed">
         <div>
-          <span class="continue-kicker">COURSE COMPLETE</span>
-          <h2>当前开放课时已完成</h2>
-          <p>可以回到课程路线查看即将开放的 Java + AI 内容。</p>
+          <span class="continue-kicker">JAVA + AI ROADMAP</span>
+          <h2>开启 Java + AI 学习路线</h2>
+          <p>按阶段推进 Java 核心基础、AI + JavaWeb 实战、Spring Boot 与 Agent 工程闭环。</p>
         </div>
-        <RouterLink to="/courses" class="btn btn-secondary">查看课程路线</RouterLink>
+        <RouterLink to="/roadmap" class="btn btn-primary">前往学习路线</RouterLink>
       </section>
 
       <div class="grid cols-3 stat-grid">
@@ -116,18 +127,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { dashboardApi } from '@/services/current/dashboard'
-import { courseApi } from '@/services/course'
+import { roadmapApi } from '@/services/roadmap'
 import { describeError } from '@/services/http'
 import { useAuthStore } from '@/stores/auth'
 import type { Dashboard } from '@/types/api'
-import type { Lesson } from '@/types/course'
+import type { RoadmapMap, RoadmapNode } from '@/types/roadmap'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import EmptyState from '@/components/EmptyState.vue'
 
+interface ContinueNodeEntry {
+  stageTitle: string
+  node: RoadmapNode
+}
+
 const auth = useAuthStore()
 const dashboard = ref<Dashboard | null>(null)
-const continueLesson = ref<Lesson | null>(null)
+const continueEntry = ref<ContinueNodeEntry | null>(null)
+const roadmapCompleted = ref(false)
+const roadmapSummary = ref('')
 const loading = ref(true)
 const error = ref('')
 
@@ -153,16 +171,49 @@ const todayProgress = computed(() => {
   )
 })
 
+function pickContinueNode(map: RoadmapMap | null): ContinueNodeEntry | null {
+  if (!map) return null
+  let firstAvailable: ContinueNodeEntry | null = null
+  for (const stage of map.stages) {
+    for (const item of stage.nodes) {
+      if (item.completionStatus === 'COMPLETED') continue
+      if (item.learningStatus === 'IN_PROGRESS') {
+        return { stageTitle: stage.title, node: item }
+      }
+      if (!firstAvailable && item.availabilityStatus === 'AVAILABLE') {
+        firstAvailable = { stageTitle: stage.title, node: item }
+      }
+    }
+  }
+  return firstAvailable
+}
+
+async function fetchOptionalRoadmapMap(): Promise<RoadmapMap | null> {
+  try {
+    return await roadmapApi.getCurrentMap()
+  } catch (e) {
+    const status = (e as { response?: { status?: number } })?.response?.status
+    if (status === 404) return null
+    throw e
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [dashboardResult, lessonResult] = await Promise.all([
+    const [dashboardResult, mapResult] = await Promise.all([
       dashboardApi.get(),
-      courseApi.getContinueLesson(),
+      fetchOptionalRoadmapMap(),
     ])
     dashboard.value = dashboardResult
-    continueLesson.value = lessonResult
+    continueEntry.value = pickContinueNode(mapResult)
+    roadmapCompleted.value = Boolean(
+      mapResult && mapResult.totalRequiredNodes > 0 && !continueEntry.value,
+    )
+    roadmapSummary.value = mapResult
+      ? `${mapResult.completedRequiredNodes}/${mapResult.totalRequiredNodes} 个必修节点`
+      : ''
   } catch (e) {
     error.value = describeError(e)
   } finally {

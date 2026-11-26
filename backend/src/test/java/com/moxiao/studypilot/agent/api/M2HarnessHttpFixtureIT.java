@@ -1,6 +1,4 @@
 package com.moxiao.studypilot.agent.api;
-
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,9 +79,6 @@ class M2HarnessHttpFixtureIT {
     ObjectMapper objectMapper;
 
     @Autowired
-    CourseCatalogImporter courseImporter;
-
-    @Autowired
     RoadmapCatalogImporter roadmapImporter;
 
     @Test
@@ -129,7 +124,6 @@ class M2HarnessHttpFixtureIT {
         }
 
         // 5) Alice 合成路线与动态节点
-        courseImporter.importCatalog();
         roadmapImporter.importCatalog();
         HttpResponse<String> enrollment = post(
                 http, baseUrl + "/api/roadmap-enrollments", aliceToken,

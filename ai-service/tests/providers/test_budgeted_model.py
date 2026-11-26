@@ -6,22 +6,16 @@ from datetime import date
 
 import pytest
 
-from app.agent.planner import DeepSeekPlanner
-from app.agent.task_recognizer import DeepSeekTaskRecognizer
 from app.artifact_review.evaluator import DeepSeekArtifactEvaluator
 from app.assessment.evaluation import DeepSeekCodingEvaluator
 from app.assessment.generator import DeepSeekQuizGenerator
 from app.assessment.models import Difficulty, QuizSource
 from app.assessment.service import QuizMix
-from app.knowledge.answering import DeepSeekKnowledgeAnswerer
 from app.material.analysis import DeepSeekMaterialAnalyzer
 from app.material.models import MaterialChunk
 from app.providers.budget import BudgetPermit, ModelBudgetExceededError
 from app.providers.budgeted_model import BudgetedChatModel
 from app.schemas.learning import LearningTask
-from app.teaching.answering import DeepSeekTeachingAnswerer
-from app.unified_agent.planner import AssistantPlanner
-from app.unified_agent.policy_validator import PlanPolicyValidator
 
 
 class RecordingRunnable:
@@ -313,27 +307,6 @@ def _quiz_sources() -> list[QuizSource]:
     return [QuizSource(source_type="MATERIAL", title="讲义", snippet="依赖注入")]
 
 
-def _planner_state() -> dict:
-    from langchain_core.messages import AIMessage, HumanMessage
-
-    return {
-        "messages": [
-            HumanMessage(content="我想年底掌握 Java"),
-            AIMessage(content="你每周能学习多久？"),
-            HumanMessage(content="每周 10 小时"),
-        ],
-        "learning_context": {
-            "goals": [],
-            "plans": [],
-            "tasks": [],
-            "materials": [],
-            "mastery": [],
-        },
-        "goal_id": "goal-1",
-        "knowledge_context": [],
-    }
-
-
 class _FakeAdaptationContext:
     def model_dump_json(self, **_kwargs) -> str:
         return "{}"
@@ -378,42 +351,10 @@ async def test_every_model_boundary_binds_the_current_permit_output_cap():
     async def rubric(model):
         await DeepSeekArtifactEvaluator(model).evaluate({"content": "x"})
 
-    async def agent_planning(model):
-        await DeepSeekPlanner(model).generate(_planner_state())
-
-    async def unified_planning(model):
-        planner = AssistantPlanner(
-            model=model, catalog={}, validator=PlanPolicyValidator({})
-        )
-        await planner.propose(message="打开学习路线", context={}, client_context={})
-
-    async def teaching(model):
-        await DeepSeekTeachingAnswerer(
-            model, model_provider="deepseek", model_name="deepseek-flash"
-        ).answer(question="为什么用 DTO？", lesson={}, history=[])
-
-    async def knowledge_answer(model):
-        await DeepSeekKnowledgeAnswerer(
-            model, model_provider="deepseek", model_name="deepseek-flash"
-        ).answer(question="解释依赖注入", history=[], materials=[], web_results=[])
-
-    async def knowledge_stream(model):
-        answerer = DeepSeekKnowledgeAnswerer(
-            model, model_provider="deepseek", model_name="deepseek-flash"
-        )
-        [chunk async for chunk in answerer.astream(
-            question="解释依赖注入", history=[], materials=[], web_results=[]
-        )]
-
     async def adjustment(model):
         from app.agent.adjustment_service import DeepSeekAdjustmentGenerator
 
         await DeepSeekAdjustmentGenerator(model).generate(_FakeAdaptationContext())
-
-    async def task_recognition(model):
-        await DeepSeekTaskRecognizer(model).recognize(
-            message="写完了", tasks=[], reference_date=date(2026, 7, 26)
-        )
 
     cases = [
         ("material", material),
@@ -422,13 +363,7 @@ async def test_every_model_boundary_binds_the_current_permit_output_cap():
         ("node quiz", node_quiz),
         ("coding evaluation", coding),
         ("rubric", rubric),
-        ("agent planning", agent_planning),
-        ("unified planning", unified_planning),
-        ("teaching", teaching),
-        ("knowledge answering", knowledge_answer),
-        ("knowledge streaming", knowledge_stream),
         ("plan adjustment", adjustment),
-        ("task recognition", task_recognition),
     ]
 
     for name, invoke in cases:

@@ -16,7 +16,7 @@
           "moduleCode": "java-language-start",
           "moduleOrder": 1,
           "title": "Java 语言起步",
-          "description": "围绕Java 语言起步组织递进知识点，并以可验证的模块成果收束",
+          "description": "对接 2026 版 AI+Java 零基础入门至算法训练（P1–P84）：覆盖 JDK/IDEA 与 AI 辅助插件、变量与运算符、if/switch/循环、数组双指针与方法内存原理，并以力扣/牛客经典算法题收束。",
           "nodes": [
             {
               "code": "java-environment-first-program",
@@ -24,20 +24,24 @@
               "title": "JDK 环境与第一个程序",
               "objectives": [
                 "用 javac 编译含 main 方法的 HelloStudy.java，再用 java 命令从 classpath 启动",
-                "根据 JAVA_HOME 与 PATH 输出定位“javac: command not found”"
+                "根据 JAVA_HOME 与 PATH 输出定位“javac: command not found”",
+                "完成 IDEA 基本设置、AI 编程插件安装与 AI 时代高效学习法配置（配套 P1–P11）"
               ],
               "highFrequency": [
                 "JDK/JRE/JVM 分工；源文件名与 public class 一致",
-                "javac -d 与 java -cp；编译期错误和运行期错误"
+                "javac -d 与 java -cp；编译期错误和运行期错误",
+                "AI 编程插件与注释/关键字规范"
               ],
               "commonMistakes": [
                 "只安装 JRE 导致没有 javac；文件名与 public 类名不同导致编译失败",
-                "把 CLASSPATH 当作源码目录，运行时出现 ClassNotFoundException"
+                "把 CLASSPATH 当作源码目录，运行时出现 ClassNotFoundException",
+                "未配置环境变量直接执行 javac 报错"
               ],
               "searchKeywords": [
                 "JAVA_HOME javac version",
                 "java classpath ClassNotFoundException",
-                "public class 文件名一致"
+                "public class 文件名一致",
+                "IDEA AI 插件"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -55,7 +59,75 @@
               "practiceMinutes": 30,
               "difficulty": "EASY",
               "required": true,
-              "prerequisites": []
+              "prerequisites": [],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 1,
+                  "title": "阿玮寄语",
+                  "durationSeconds": 390
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 2,
+                  "title": "第1章-入门篇-01-初始Java",
+                  "durationSeconds": 394
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 3,
+                  "title": "第1章-入门篇-02-JDK的下载和安装",
+                  "durationSeconds": 434
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 4,
+                  "title": "第1章-入门篇-03-环境变量",
+                  "durationSeconds": 518
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 5,
+                  "title": "第1章-入门篇-04-JDK配置到环境变量",
+                  "durationSeconds": 290
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 6,
+                  "title": "第1章-入门篇-05-IDEA的下载和安装",
+                  "durationSeconds": 269
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 7,
+                  "title": "第1章-入门篇-06-HelloWorld",
+                  "durationSeconds": 656
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 8,
+                  "title": "第1章-入门篇-07-IDEA的基本设置和AI插件安装",
+                  "durationSeconds": 377
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 9,
+                  "title": "第1章-入门篇-08-注释",
+                  "durationSeconds": 534
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 10,
+                  "title": "第1章-入门篇-09-解释HelloWorld-关键字",
+                  "durationSeconds": 427
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 11,
+                  "title": "第1章-入门篇-10-AI时代下正确的学习方法",
+                  "durationSeconds": 780
+                }
+              ]
             },
             {
               "code": "variables-types-conversion",
@@ -63,20 +135,24 @@
               "title": "变量、类型与转换",
               "objectives": [
                 "计算 int 最大值加一并观察溢出，再改用 Math.addExact 捕获 ArithmeticException",
-                "分别演示 widening、强制 narrowing 和引用类型向下转型"
+                "分别演示 widening、强制 narrowing 和引用类型向下转型",
+                "结合《街头霸王》属性与 BMI 计算案例掌握字面量、数据类型与类型转换（配套 P12–P19, P26）"
               ],
               "highFrequency": [
                 "byte/short/int 提升；long 字面量 L；float 精度",
-                "自动装箱拆箱；instanceof 后安全转型"
+                "自动装箱拆箱；instanceof 后安全转型",
+                "计算机二进制存储规则与隐式/强转精度"
               ],
               "commonMistakes": [
                 "把 long 强转 int 后高位被截断，金额结果悄悄错误",
-                "未检查真实类型就向下转型，运行时抛出 ClassCastException"
+                "未检查真实类型就向下转型，运行时抛出 ClassCastException",
+                "字符与整数混算时忽略 ASCII 编码提升"
               ],
               "searchKeywords": [
                 "Java int 溢出 Math.addExact",
                 "Java 基本类型 类型转换 widening narrowing",
-                "ClassCastException instanceof"
+                "ClassCastException instanceof",
+                "Java 变量 BMI 案例"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -96,6 +172,62 @@
               "required": true,
               "prerequisites": [
                 "java-environment-first-program"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 12,
+                  "title": "第2章-语法篇-01-字面量",
+                  "durationSeconds": 725
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 13,
+                  "title": "第2章-语法篇-02-变量",
+                  "durationSeconds": 772
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 14,
+                  "title": "第2章-语法篇-03-变量练习-街头霸王",
+                  "durationSeconds": 558
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 15,
+                  "title": "第2章-语法篇-04-变量的注意事项",
+                  "durationSeconds": 369
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 16,
+                  "title": "第2章-语法篇-05-计算机的存储规则",
+                  "durationSeconds": 453
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 17,
+                  "title": "第2章-语法篇-06-数据类型",
+                  "durationSeconds": 650
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 18,
+                  "title": "第2章-语法篇-07-数据类型练习-计算BMI",
+                  "durationSeconds": 316
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 19,
+                  "title": "第2章-语法篇-08-标识符",
+                  "durationSeconds": 536
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 26,
+                  "title": "第2章-语法篇-15-类型转换",
+                  "durationSeconds": 875
+                }
               ]
             },
             {
@@ -104,20 +236,24 @@
               "title": "运算符与控制台输入输出",
               "objectives": [
                 "用 Scanner 读取姓名与年龄，处理 nextInt 后残留换行",
-                "写出 && 短路保护除零以及三元表达式格式化账单"
+                "写出 && 短路保护除零以及三元表达式格式化账单",
+                "通过键盘录入两数之和、数值拆分与时间转换巩固算术、自增自减、逻辑与三元运算符（配套 P20–P25, P27–P35）"
               ],
               "highFrequency": [
                 "算术/关系/逻辑运算符优先级",
-                "Scanner nextLine；printf 占位符；整数除法"
+                "Scanner nextLine；printf 占位符；整数除法",
+                "Scanner 键盘录入与字符串拼接规则"
               ],
               "commonMistakes": [
                 "用 & 代替 && 使右侧仍执行，空对象访问抛出 NullPointerException",
-                "nextInt 后直接 nextLine 读到空串；整数相除误以为保留小数"
+                "nextInt 后直接 nextLine 读到空串；整数相除误以为保留小数",
+                "混淆 += 隐式强转与普通赋值运算"
               ],
               "searchKeywords": [
                 "Java Scanner nextInt nextLine",
                 "短路与 && 除零保护",
-                "printf %.2f 格式化"
+                "printf %.2f 格式化",
+                "Java 键盘录入 数值拆分"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -137,6 +273,98 @@
               "required": true,
               "prerequisites": [
                 "variables-types-conversion"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 20,
+                  "title": "第2章-语法篇-09-键盘录入",
+                  "durationSeconds": 524
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 21,
+                  "title": "第2章-语法篇-10-键盘录入练习-两数之和",
+                  "durationSeconds": 284
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 22,
+                  "title": "第2章-语法篇-11-键盘录入练习-BMI",
+                  "durationSeconds": 138
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 23,
+                  "title": "第2章-语法篇-12-算数运算符",
+                  "durationSeconds": 363
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 24,
+                  "title": "第2章-语法篇-13-运算符练习-数值拆分",
+                  "durationSeconds": 455
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 25,
+                  "title": "第2章-语法篇-14-运算符练习-时间转换",
+                  "durationSeconds": 410
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 27,
+                  "title": "第2章-语法篇-16-字符运算",
+                  "durationSeconds": 246
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 28,
+                  "title": "第2章-语法篇-17-字符串拼接操作",
+                  "durationSeconds": 426
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 29,
+                  "title": "第2章-语法篇-18-自增自减运算符",
+                  "durationSeconds": 244
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 30,
+                  "title": "第2章-语法篇-19-赋值运算符",
+                  "durationSeconds": 107
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 31,
+                  "title": "第2章-语法篇-20-关系运算符",
+                  "durationSeconds": 416
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 32,
+                  "title": "第2章-语法篇-21-逻辑运算符",
+                  "durationSeconds": 522
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 33,
+                  "title": "第2章-语法篇-22-短路逻辑运算符",
+                  "durationSeconds": 788
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 34,
+                  "title": "第2章-语法篇-23-三元运算符",
+                  "durationSeconds": 295
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 35,
+                  "title": "第2章-语法篇-24-运算符的优先级",
+                  "durationSeconds": 82
+                }
               ]
             },
             {
@@ -145,20 +373,24 @@
               "title": "条件分支",
               "objectives": [
                 "为分数边界编写 if/else，覆盖 59、60、89、90",
-                "用 switch 表达式和 yield 映射枚举状态，确保 default 明确"
+                "用 switch 表达式和 yield 映射枚举状态，确保 default 明确",
+                "掌握 if 三种格式（游戏血条计算案例）及 switch 穿透与表达式用法（配套 P36–P42）"
               ],
               "highFrequency": [
                 "if 分支覆盖；switch 箭头标签；模式匹配",
-                "布尔条件组合；区间上下界；穷尽分支"
+                "布尔条件组合；区间上下界；穷尽分支",
+                "switch 新特性与多分支边界判断"
               ],
               "commonMistakes": [
                 "把 >= 写成 > 导致临界值 60 落入错误等级",
-                "传统 switch 漏写 break 造成 case 穿透"
+                "传统 switch 漏写 break 造成 case 穿透",
+                "if 后误加分号或遗漏 switch default 分支"
               ],
               "searchKeywords": [
                 "Java switch expression yield",
                 "if else 边界值测试",
-                "switch case fall through"
+                "switch case fall through",
+                "游戏血条计算 switch"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -178,6 +410,50 @@
               "required": true,
               "prerequisites": [
                 "operators-console-io"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 36,
+                  "title": "第3章-判断-01-if的第一种格式",
+                  "durationSeconds": 435
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 37,
+                  "title": "第3章-判断-02-练习：游戏血条计算",
+                  "durationSeconds": 438
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 38,
+                  "title": "第3章-判断-03-if语句的细节",
+                  "durationSeconds": 682
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 39,
+                  "title": "第3章-判断-04-if的第二种格式和练习",
+                  "durationSeconds": 827
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 40,
+                  "title": "第3章-判断-05-if的第三种格式和多个经典案例",
+                  "durationSeconds": 1477
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 41,
+                  "title": "第3章-选择-01-switch语句",
+                  "durationSeconds": 860
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 42,
+                  "title": "第3章-选择-02-switch的其他知识点",
+                  "durationSeconds": 2037
+                }
               ]
             },
             {
@@ -186,20 +462,24 @@
               "title": "循环与流程控制",
               "objectives": [
                 "遍历订单直到遇到取消项，并分别展示 break 与 continue",
-                "用循环不变量证明二分查找边界每轮都缩小"
+                "用循环不变量证明二分查找边界每轮都缩小",
+                "掌握 for/while/do-while、break/continue、循环嵌套及猜数字小游戏与九九乘法表（配套 P43–P55）"
               ],
               "highFrequency": [
                 "for 初始化/条件/更新；while 与 do-while",
-                "break 标签；continue；循环不变量"
+                "break 标签；continue；循环不变量",
+                "循环嵌套图形打印与条件终止控制"
               ],
               "commonMistakes": [
                 "更新表达式遗漏导致死循环并占满 CPU",
-                "在嵌套循环中 break 只退出内层，统计结果多算"
+                "在嵌套循环中 break 只退出内层，统计结果多算",
+                "死循环未设置明确 break 退出条件"
               ],
               "searchKeywords": [
                 "Java loop invariant example",
                 "break continue nested loop",
-                "off by one array loop"
+                "off by one array loop",
+                "猜数字小游戏 循环嵌套"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -219,6 +499,86 @@
               "required": true,
               "prerequisites": [
                 "conditions-if-switch"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 43,
+                  "title": "第3章-循环-01-for循环",
+                  "durationSeconds": 719
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 44,
+                  "title": "第3章-循环-02-for的4道基本练习",
+                  "durationSeconds": 1314
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 45,
+                  "title": "第3章-循环-03-for的3道算法题",
+                  "durationSeconds": 1266
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 46,
+                  "title": "第3章-循环-04-while循环",
+                  "durationSeconds": 660
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 47,
+                  "title": "第3章-循环-05-while的3道算法题",
+                  "durationSeconds": 1075
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 48,
+                  "title": "第3章-循环-06-dowhile循环",
+                  "durationSeconds": 275
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 49,
+                  "title": "第3章-循环-07-无限循环",
+                  "durationSeconds": 330
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 50,
+                  "title": "第3章-循环-08-break关键字和综合练习",
+                  "durationSeconds": 1409
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 51,
+                  "title": "第3章-循环-09-continue关键字和综合练习",
+                  "durationSeconds": 418
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 52,
+                  "title": "第3章-循环-10-练习：猜数字小游戏",
+                  "durationSeconds": 1269
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 53,
+                  "title": "第3章-循环-11-循环嵌套",
+                  "durationSeconds": 910
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 54,
+                  "title": "第3章-循环-12-练习：打印多个复杂图形",
+                  "durationSeconds": 621
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 55,
+                  "title": "第3章-循环-13-练习：打印九九乘法表",
+                  "durationSeconds": 816
+                }
               ]
             },
             {
@@ -227,20 +587,24 @@
               "title": "方法、参数与返回值",
               "objectives": [
                 "拆分价格计算方法，使用返回值而非修改全局变量",
-                "验证 Java 值传递：对象字段可变但形参重新赋值不影响调用方"
+                "验证 Java 值传递：对象字段可变但形参重新赋值不影响调用方",
+                "深入 Java 运行机制、变量与方法栈帧内存分配及数组参数传递原理（配套 P69–P78）"
               ],
               "highFrequency": [
                 "方法签名与重载解析；return 提前退出",
-                "可变参数；递归终止条件；纯函数"
+                "可变参数；递归终止条件；纯函数",
+                "JVM 栈帧方法调用与数组内存传递图"
               ],
               "commonMistakes": [
                 "误以为交换两个形参能交换调用方变量，测试仍显示原值",
-                "重载 null 参数时 String 与 Integer 同样匹配造成编译歧义"
+                "重载 null 参数时 String 与 Integer 同样匹配造成编译歧义",
+                "误以为方法内修改数组引用会影响实参地址"
               ],
               "searchKeywords": [
                 "Java pass by value object reference",
                 "method overload ambiguous null",
-                "varargs parameter rules"
+                "varargs parameter rules",
+                "Java 方法内存分配"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -260,6 +624,68 @@
               "required": true,
               "prerequisites": [
                 "loops-control"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 69,
+                  "title": "第5章-方法-01-什么是方法？",
+                  "durationSeconds": 1231
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 70,
+                  "title": "第5章-方法-02-三道方法练习",
+                  "durationSeconds": 918
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 71,
+                  "title": "第5章-方法-03-定义方法的小诀窍（重要）",
+                  "durationSeconds": 499
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 72,
+                  "title": "第5章-方法-04-方法的重载和总结",
+                  "durationSeconds": 899
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 73,
+                  "title": "第5章-方法-05-方法的作业（作业要交哦）",
+                  "durationSeconds": 1205
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 74,
+                  "title": "第6章-原理篇-01-Java的运行机制",
+                  "durationSeconds": 543
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 75,
+                  "title": "第6章-原理篇-02-内存和内存地址",
+                  "durationSeconds": 525
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 76,
+                  "title": "第6章-原理篇-03-变量和方法的内存分配",
+                  "durationSeconds": 677
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 77,
+                  "title": "第6章-原理篇-04-数组的内存分配",
+                  "durationSeconds": 421
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 78,
+                  "title": "第6章-原理篇-05-数组在方法中传递",
+                  "durationSeconds": 400
+                }
               ]
             },
             {
@@ -268,20 +694,24 @@
               "title": "数组与基础遍历",
               "objectives": [
                 "创建固定容量成绩数组，计算平均值并处理空数组",
-                "用 Arrays.sort 与 binarySearch 验证排序前后行为"
+                "用 Arrays.sort 与 binarySearch 验证排序前后行为",
+                "完成数组动静态初始化及力扣/牛客算法训练：删除数据、红包、二路归并找中位数、接雨水与大乐透（配套 P56–P68, P79–P84）"
               ],
               "highFrequency": [
                 "数组 length；零基下标；增强 for",
-                "Arrays.copyOf/sort/binarySearch；二维数组行长度"
+                "Arrays.copyOf/sort/binarySearch；二维数组行长度",
+                "快慢指针去重、二路归并中位数与接雨水双指针"
               ],
               "commonMistakes": [
                 "循环条件写成 i <= array.length 导致 ArrayIndexOutOfBoundsException",
-                "对空数组直接求和后除以 length，产生无意义结果或除零"
+                "对空数组直接求和后除以 length，产生无意义结果或除零",
+                "算法边界越界或双指针移动条件写反"
               ],
               "searchKeywords": [
                 "Java ArrayIndexOutOfBoundsException",
                 "Arrays binarySearch sorted requirement",
-                "jagged multidimensional array"
+                "jagged multidimensional array",
+                "力扣 接雨水 快慢指针"
               ],
               "artifactRequirement": {
                 "required": true,
@@ -301,6 +731,122 @@
               "required": true,
               "prerequisites": [
                 "methods-parameters-return"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 56,
+                  "title": "第4章-数组-01-什么是数组？",
+                  "durationSeconds": 205
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 57,
+                  "title": "第4章-数组-02-数组的学习内容",
+                  "durationSeconds": 117
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 58,
+                  "title": "第4章-数组-03-数组的静态初始化",
+                  "durationSeconds": 612
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 59,
+                  "title": "第4章-数组-04-数组中元素的访问",
+                  "durationSeconds": 373
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 60,
+                  "title": "第4章-数组-05-数组的遍历",
+                  "durationSeconds": 408
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 61,
+                  "title": "第4章-数组-06-数组的动态初始化",
+                  "durationSeconds": 467
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 62,
+                  "title": "第4章-数组-07-数组的常见问题",
+                  "durationSeconds": 273
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 63,
+                  "title": "第4章-数组-08-练习1：查找数据",
+                  "durationSeconds": 619
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 64,
+                  "title": "第4章-数组-09-练习2：数组中的最大值",
+                  "durationSeconds": 504
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 65,
+                  "title": "第4章-数组-10-练习3：打乱数组中的数据",
+                  "durationSeconds": 476
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 66,
+                  "title": "第4章-数组-11-练习4：去除重复元素",
+                  "durationSeconds": 732
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 67,
+                  "title": "第4章-数组-12-练习5：快慢指针",
+                  "durationSeconds": 509
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 68,
+                  "title": "第4章-数组-13-数组的作业（作业要交哦）",
+                  "durationSeconds": 232
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 79,
+                  "title": "第7章-算法训练-01-删除数据",
+                  "durationSeconds": 853
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 80,
+                  "title": "第7章-算法训练-02-红包问题",
+                  "durationSeconds": 663
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 81,
+                  "title": "第7章-算法训练-03-二路归并找中位数",
+                  "durationSeconds": 1520
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 82,
+                  "title": "第7章-算法训练-04-多数据统计",
+                  "durationSeconds": 855
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 83,
+                  "title": "第7章-算法训练-05-接雨水",
+                  "durationSeconds": 1137
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 84,
+                  "title": "第7章-算法训练-06-大乐透",
+                  "durationSeconds": 2490
+                }
               ]
             }
           ]
@@ -309,7 +855,7 @@
           "moduleCode": "java-oop-foundations",
           "moduleOrder": 2,
           "title": "Java 面向对象基础",
-          "description": "围绕Java 面向对象基础组织递进知识点，并以可验证的模块成果收束",
+          "description": "对接 2026 版 AI+Java 面向对象与高级特性（P85–P124）：深入类与对象内存模型、构造器与 this、封装与权限修饰符、static/final、继承/多态与抽象类/接口/内部类。",
           "nodes": [
             {
               "code": "classes-objects",
@@ -317,20 +863,24 @@
               "title": "类与对象",
               "objectives": [
                 "定义 Task 类并创建两个独立实例，观察字段状态互不影响",
-                "区分对象引用、对象本身与 null，画出堆中引用关系"
+                "区分对象引用、对象本身与 null，画出堆中引用关系",
+                "结合对象内存分布图理解引用传递及多个对象间引用关系（配套 P85–P87, P94–P95）"
               ],
               "highFrequency": [
                 "class 字段方法；new；对象身份",
-                "实例成员；引用别名；垃圾可达性"
+                "实例成员；引用别名；垃圾可达性",
+                "对象堆内存与引用传递图解"
               ],
               "commonMistakes": [
                 "两个变量指向同一对象时经一个引用修改，另一个也观察到变化",
-                "对 null 引用调用实例方法抛出 NullPointerException"
+                "对 null 引用调用实例方法抛出 NullPointerException",
+                "空引用调用成员方法触发 NullPointerException"
               ],
               "searchKeywords": [
                 "Java object reference aliasing",
                 "class instance field method",
-                "NullPointerException object creation"
+                "NullPointerException object creation",
+                "Java 对象内存分配"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -350,6 +900,38 @@
               "required": true,
               "prerequisites": [
                 "arrays-basic-traversal"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 85,
+                  "title": "第8章-面向对象-01-什么是面向对象？",
+                  "durationSeconds": 321
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 86,
+                  "title": "第8章-面向对象-02-类和对象",
+                  "durationSeconds": 1006
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 87,
+                  "title": "第8章-面向对象-03-面向对象中的小细节",
+                  "durationSeconds": 527
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 94,
+                  "title": "第9章-面向对象原理篇-01-Java中对象的内存分配",
+                  "durationSeconds": 828
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 95,
+                  "title": "第9章-面向对象原理篇-02-对象在方法中进行传递",
+                  "durationSeconds": 216
+                }
               ]
             },
             {
@@ -358,20 +940,24 @@
               "title": "构造器与 this",
               "objectives": [
                 "实现主构造器并用 this(...) 复用校验逻辑",
-                "记录字段初始化、实例初始化块与构造器的执行顺序"
+                "记录字段初始化、实例初始化块与构造器的执行顺序",
+                "深入 this 关键字本质与标准 JavaBean 类编写规范（配套 P90–P93, P96）"
               ],
               "highFrequency": [
                 "构造器重载；this(...)；初始化顺序",
-                "默认构造器生成条件；防御性校验"
+                "默认构造器生成条件；防御性校验",
+                "this 区分成员变量与局部变量的本质"
               ],
               "commonMistakes": [
                 "多个构造器复制赋值逻辑，新增字段后出现初始化不一致",
-                "在 this(...) 前执行语句导致编译错误：构造器委托必须是第一句"
+                "在 this(...) 前执行语句导致编译错误：构造器委托必须是第一句",
+                "自定义有参构造后忘记补全无参构造"
               ],
               "searchKeywords": [
                 "Java constructor this delegation",
                 "initialization order instance block",
-                "default constructor generation"
+                "default constructor generation",
+                "this 关键字本质"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -391,6 +977,38 @@
               "required": true,
               "prerequisites": [
                 "classes-objects"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 90,
+                  "title": "第8章-面向对象-06-就近原则和this关键字",
+                  "durationSeconds": 617
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 91,
+                  "title": "第8章-面向对象-07-构造方法",
+                  "durationSeconds": 662
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 92,
+                  "title": "第8章-面向对象-08-构造方法的注意事项",
+                  "durationSeconds": 216
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 93,
+                  "title": "第8章-面向对象-09-面向对象小结",
+                  "durationSeconds": 689
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 96,
+                  "title": "第9章-面向对象原理篇-03-this关键字的本质",
+                  "durationSeconds": 359
+                }
               ]
             },
             {
@@ -399,20 +1017,24 @@
               "title": "封装与访问控制",
               "objectives": [
                 "把余额字段设为 private，只通过校验过的 deposit/withdraw 修改",
-                "用跨包测试比较 public、protected、包可见与 private"
+                "用跨包测试比较 public、protected、包可见与 private",
+                "结合学生数据安全案例与四大权限修饰符设计高内聚封装类（配套 P88–P89, P113）"
               ],
               "highFrequency": [
                 "private 封装不变量；访问器最小化",
-                "protected 跨包继承；不可变快照；防御性复制"
+                "protected 跨包继承；不可变快照；防御性复制",
+                "public/protected/默认/private 访问范围"
               ],
               "commonMistakes": [
                 "暴露可变 List getter 后调用者清空内部集合，类不变量被破坏",
-                "setter 接受负数使余额进入非法状态"
+                "setter 接受负数使余额进入非法状态",
+                "字段暴露为 public 导致校验逻辑被绕过"
               ],
               "searchKeywords": [
                 "Java defensive copy mutable list",
                 "protected access different package",
-                "private field invariant"
+                "private field invariant",
+                "Java 权限修饰符"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -432,6 +1054,26 @@
               "required": true,
               "prerequisites": [
                 "constructors-this"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 88,
+                  "title": "第8章-面向对象-04-面向对象中数据安全的问题",
+                  "durationSeconds": 971
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 89,
+                  "title": "第8章-面向对象-05-数据安全的练习：学生",
+                  "durationSeconds": 625
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 113,
+                  "title": "第11章-面向对象高级-10-Java中的权限修饰符",
+                  "durationSeconds": 519
+                }
               ]
             },
             {
@@ -440,20 +1082,24 @@
               "title": "静态成员与常量",
               "objectives": [
                 "用 static final 定义税率并由多个实例共享读取",
-                "验证静态初始化块只在类首次初始化时运行一次"
+                "验证静态初始化块只在类首次初始化时运行一次",
+                "掌握 static 静态变量内存图、工具类静态方法设计与 final 常量规范（配套 P97–P101）"
               ],
               "highFrequency": [
                 "static 类成员；static final 常量",
-                "类加载初始化；实例成员访问限制；常量内联"
+                "类加载初始化；实例成员访问限制；常量内联",
+                "静态工具类方法与 final 不可变修饰"
               ],
               "commonMistakes": [
                 "把可变 ArrayList 声明为 public static final，引用虽不能换但内容可被篡改",
-                "从 static 方法直接访问实例字段导致编译失败"
+                "从 static 方法直接访问实例字段导致编译失败",
+                "在静态方法中直接访问非静态实例成员"
               ],
               "searchKeywords": [
                 "Java static initialization order",
                 "public static final mutable object",
-                "constant variable inlining"
+                "constant variable inlining",
+                "static 内存图 工具类"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -473,6 +1119,38 @@
               "required": true,
               "prerequisites": [
                 "encapsulation-access"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 97,
+                  "title": "第10章-面向对象进阶-01-static修饰成员变量",
+                  "durationSeconds": 949
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 98,
+                  "title": "第10章-面向对象进阶-02-static静态变量的内存图",
+                  "durationSeconds": 485
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 99,
+                  "title": "第10章-面向对象进阶-03-static修饰成员方法（工具类）",
+                  "durationSeconds": 796
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 100,
+                  "title": "第10章-面向对象进阶-04-static关键字的注意事项",
+                  "durationSeconds": 654
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 101,
+                  "title": "第10章-面向对象进阶-05-final关键字",
+                  "durationSeconds": 1018
+                }
               ]
             },
             {
@@ -481,20 +1159,24 @@
               "title": "继承与方法重写",
               "objectives": [
                 "让 SavingsAccount 重写 calculateInterest，并用 @Override 让编译器校验签名",
-                "通过 super 调用父类实现，再追加子类审计逻辑"
+                "通过 super 调用父类实现，再追加子类审计逻辑",
+                "掌握继承层次设计、成员变量/方法/构造方法继承特点与重写规则（配套 P104–P112）"
               ],
               "highFrequency": [
                 "extends 与 is-a；方法重写；super",
-                "协变返回类型；final 方法；里氏替换"
+                "协变返回类型；final 方法；里氏替换",
+                "子类能继承的父类成员与重写方法表"
               ],
               "commonMistakes": [
                 "参数类型稍有不同实际形成重载，父类引用仍调用旧实现",
-                "子类收紧前置条件，替换父类后合法输入被拒绝"
+                "子类收紧前置条件，替换父类后合法输入被拒绝",
+                "子类构造方法未显式或隐式调用 super()"
               ],
               "searchKeywords": [
                 "Java Override overload difference",
                 "Liskov substitution violation",
-                "super method call order"
+                "super method call order",
+                "Java 继承内存与重写"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -514,6 +1196,62 @@
               "required": true,
               "prerequisites": [
                 "static-constants-members"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 104,
+                  "title": "第11章-面向对象高级-01-什么是继承？",
+                  "durationSeconds": 886
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 105,
+                  "title": "第11章-面向对象高级-02-如何设计一个复杂的继承结构",
+                  "durationSeconds": 1090
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 106,
+                  "title": "第11章-面向对象高级-03-继承的特点",
+                  "durationSeconds": 386
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 107,
+                  "title": "第11章-面向对象高级-04-继承中成员变量的特点",
+                  "durationSeconds": 738
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 108,
+                  "title": "第11章-面向对象高级-05-继承中成员方法的特点",
+                  "durationSeconds": 2306
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 109,
+                  "title": "第11章-面向对象高级-06-继承中构造方法的特点",
+                  "durationSeconds": 1516
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 110,
+                  "title": "第11章-面向对象高级-07-带有继承结构的标准javabean类",
+                  "durationSeconds": 1368
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 111,
+                  "title": "第11章-面向对象高级-08-继承的作业",
+                  "durationSeconds": 1692
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 112,
+                  "title": "第11章-面向对象高级-09-子类到底能继承父类的哪些内容？",
+                  "durationSeconds": 2323
+                }
               ]
             },
             {
@@ -522,20 +1260,24 @@
               "title": "多态",
               "objectives": [
                 "用 List<Shape> 调用各子类 area，验证动态绑定选择实际类型实现",
-                "移除 instanceof 分支，改由接口方法承载变化"
+                "移除 instanceof 分支，改由接口方法承载变化",
+                "结合多态综合练习掌握编译看左边、运行看右边的动态绑定及弊端解决方案（配套 P114–P116）"
               ],
               "highFrequency": [
                 "动态绑定；向上转型；虚方法调用",
-                "instanceof 模式变量；多态集合；组合"
+                "instanceof 模式变量；多态集合；组合",
+                "多态解耦与 instanceof 模式匹配强转"
               ],
               "commonMistakes": [
                 "向下转型到错误子类抛出 ClassCastException",
-                "用一串 instanceof 判断类型，新增子类时必须修改中央分支"
+                "用一串 instanceof 判断类型，新增子类时必须修改中央分支",
+                "直接用父类引用调用子类特有方法未转型"
               ],
               "searchKeywords": [
                 "Java dynamic dispatch polymorphism",
                 "instanceof pattern matching",
-                "ClassCastException downcast"
+                "ClassCastException downcast",
+                "Java 多态综合练习"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -555,6 +1297,26 @@
               "required": true,
               "prerequisites": [
                 "inheritance-overriding"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 114,
+                  "title": "第11章-面向对象高级-11-什么是多态？",
+                  "durationSeconds": 1195
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 115,
+                  "title": "第11章-面向对象高级-12-多态调用成员的特点和弊端以及解决方案",
+                  "durationSeconds": 1169
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 116,
+                  "title": "第11章-面向对象高级-13-多态的综合练习",
+                  "durationSeconds": 956
+                }
               ]
             },
             {
@@ -563,20 +1325,24 @@
               "title": "抽象类与接口",
               "objectives": [
                 "用接口定义通知端口，并提供邮件与短信两个实现",
-                "比较抽象类共享状态与接口多实现能力，选择支付策略边界"
+                "比较抽象类共享状态与接口多实现能力，选择支付策略边界",
+                "掌握抽象类、接口 JDK8/9 新特性及成员/静态/匿名内部类实战（配套 P117–P124）"
               ],
               "highFrequency": [
                 "abstract template method；interface contract",
-                "default 方法冲突；接口隔离；依赖倒置"
+                "default 方法冲突；接口隔离；依赖倒置",
+                "接口默认/私有方法与匿名内部类简化回调"
               ],
               "commonMistakes": [
                 "抽象类仍可有构造器，却被误认为能直接 new 实例",
-                "两个接口提供同签名 default 方法时未显式覆盖，编译冲突"
+                "两个接口提供同签名 default 方法时未显式覆盖，编译冲突",
+                "忘记抽象类不能直接 new 实例化"
               ],
               "searchKeywords": [
                 "Java interface default method conflict",
                 "abstract class constructor",
-                "dependency inversion interface"
+                "dependency inversion interface",
+                "Java 内部类 匿名内部类"
               ],
               "artifactRequirement": {
                 "required": true,
@@ -596,6 +1362,56 @@
               "required": true,
               "prerequisites": [
                 "polymorphism"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 117,
+                  "title": "第11章-面向对象高级-14-抽象类和抽象方法",
+                  "durationSeconds": 1761
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 118,
+                  "title": "第11章-面向对象高级-15-接口和接口中的成员？",
+                  "durationSeconds": 1798
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 119,
+                  "title": "第11章-面向对象高级-16-接口和抽象类的综合案例",
+                  "durationSeconds": 1427
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 120,
+                  "title": "第11章-面向对象高级-17-接口在JDK8和9的新特性",
+                  "durationSeconds": 1673
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 121,
+                  "title": "第11章-面向对象高级-18-内部类",
+                  "durationSeconds": 326
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 122,
+                  "title": "第11章-面向对象高级-19-成员内部类",
+                  "durationSeconds": 2514
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 123,
+                  "title": "第11章-面向对象高级-20-静态内部类和匿名内部类",
+                  "durationSeconds": 988
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 124,
+                  "title": "第11章-面向对象高级-21-匿名内部类",
+                  "durationSeconds": 884
+                }
               ]
             }
           ]
@@ -604,7 +1420,7 @@
           "moduleCode": "java-core-collections",
           "moduleOrder": 3,
           "title": "Java 核心类库与集合",
-          "description": "围绕Java 核心类库与集合组织递进知识点，并以可验证的模块成果收束",
+          "description": "对接 2026 版 AI+Java 常见 API 与集合入门（P102–P103、P125–P134、P146–P149）：覆盖 String/StringBuilder 字符串算法、枚举/Math/包装类/BigInteger/BigDecimal、Object 契约与 ArrayList/Map/泛型体系。",
           "nodes": [
             {
               "code": "string-content-comparison",
@@ -612,20 +1428,24 @@
               "title": "字符串与内容比较",
               "objectives": [
                 "分别用 == 与 equals 比较常量池字符串和 new String",
-                "用 StringBuilder 重写循环拼接并测量临时对象差异"
+                "用 StringBuilder 重写循环拼接并测量临时对象差异",
+                "完成 String 常用方法、StringBuilder 及字符串计算（难）等 4 道算法题（配套 P125–P132）"
               ],
               "highFrequency": [
                 "reference equality ==；content equality equals",
-                "String pool/intern；immutability；StringBuilder"
+                "String pool/intern；immutability；StringBuilder",
+                "StringBuilder 高效拼接与字符串算法解析"
               ],
               "commonMistakes": [
                 "用 == 比较请求参数，内容相同仍进入错误分支",
-                "对可能为 null 的变量直接调用 equals 抛出 NPE"
+                "对可能为 null 的变量直接调用 equals 抛出 NPE",
+                "高频循环拼接字符串未使用 StringBuilder"
               ],
               "searchKeywords": [
                 "String equals versus ==",
                 "String pool new String intern",
-                "Objects.equals null safe"
+                "Objects.equals null safe",
+                "StringBuilder 字符串算法"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -645,6 +1465,56 @@
               "required": true,
               "prerequisites": [
                 "abstract-classes-interfaces"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 125,
+                  "title": "第12章-常见API-01-API和API帮助文档",
+                  "durationSeconds": 1411
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 126,
+                  "title": "第12章-常见API-02-字符串的概述",
+                  "durationSeconds": 1342
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 127,
+                  "title": "第12章-常见API-03-字符串的比较、遍历和两个小练习",
+                  "durationSeconds": 2593
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 128,
+                  "title": "第12章-常见API-04-字符串的截取、替换和其他常见方法",
+                  "durationSeconds": 2150
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 129,
+                  "title": "第12章-常见API-05-StringBuilder",
+                  "durationSeconds": 601
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 130,
+                  "title": "第12章-常见API-06-字符串的四个算法小练习",
+                  "durationSeconds": 1907
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 131,
+                  "title": "第12章-常见API-07-算法练习-字符串计算（难）",
+                  "durationSeconds": 1862
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 132,
+                  "title": "第12章-常见API-08-字符串的作业",
+                  "durationSeconds": 1208
+                }
               ]
             },
             {
@@ -653,20 +1523,24 @@
               "title": "包装类型、枚举与日期时间",
               "objectives": [
                 "用 enum 表达订单状态并拒绝未知字符串",
-                "把带时区时间解析为 Instant，避免服务器默认时区改变结果"
+                "把带时区时间解析为 Instant，避免服务器默认时区改变结果",
+                "掌握枚举、Math 类算法题、包装类与 BigInteger/BigDecimal 高精度计算（配套 P102–P103, P146, P148–P149）"
               ],
               "highFrequency": [
                 "Integer 缓存与拆箱；enum 穷尽性",
-                "LocalDate/Instant/ZonedDateTime；DateTimeFormatter"
+                "LocalDate/Instant/ZonedDateTime；DateTimeFormatter",
+                "枚举注意事项与 BigDecimal 精确小数运算"
               ],
               "commonMistakes": [
                 "用 == 比较超出缓存范围的 Integer，数值相同却返回 false",
-                "用 LocalDateTime 表示跨时区时刻，部署到其他时区后偏移"
+                "用 LocalDateTime 表示跨时区时刻，部署到其他时区后偏移",
+                "用 double 代替 BigDecimal 处理高精度金额"
               ],
               "searchKeywords": [
                 "Integer cache == equals",
                 "Java Instant ZonedDateTime timezone",
-                "enum valueOf invalid input"
+                "enum valueOf invalid input",
+                "BigInteger BigDecimal 枚举"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -686,6 +1560,38 @@
               "required": true,
               "prerequisites": [
                 "string-content-comparison"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 102,
+                  "title": "第10章-面向对象进阶-06-枚举",
+                  "durationSeconds": 750
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 103,
+                  "title": "第10章-面向对象进阶-07-枚举的注意事项",
+                  "durationSeconds": 675
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 146,
+                  "title": "第14章-01-Math类和两道算法题",
+                  "durationSeconds": 2391
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 148,
+                  "title": "第14章-03-包装类",
+                  "durationSeconds": 1832
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 149,
+                  "title": "第14章-04-BigInteger和BigDecimal",
+                  "durationSeconds": 2820
+                }
               ]
             },
             {
@@ -694,20 +1600,24 @@
               "title": "Object 核心契约",
               "objectives": [
                 "为值对象同时实现 equals 和 hashCode，并验证 HashSet 去重",
-                "让 toString 输出诊断字段但隐藏密码与 token"
+                "让 toString 输出诊断字段但隐藏密码与 token",
+                "结合 System 类与 Object 类核心契约理解深浅对比与对象比较（配套 P147）"
               ],
               "highFrequency": [
                 "equals 自反对称传递；hashCode 一致性",
-                "getClass 与 instanceof；toString 脱敏"
+                "getClass 与 instanceof；toString 脱敏",
+                "System 工具类与 Object 类通用契约"
               ],
               "commonMistakes": [
                 "只重写 equals 未重写 hashCode，HashSet 中出现逻辑重复对象",
-                "toString 打印凭据导致敏感信息进入日志"
+                "toString 打印凭据导致敏感信息进入日志",
+                "重写 equals 时忽略类型检查与 hashCode"
               ],
               "searchKeywords": [
                 "Java equals hashCode contract",
                 "HashSet duplicate equals hashCode",
-                "toString redact secrets"
+                "toString redact secrets",
+                "System类 Object类"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -727,6 +1637,14 @@
               "required": true,
               "prerequisites": [
                 "wrappers-enums-datetime"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 147,
+                  "title": "第14章-02-System类和Object类",
+                  "durationSeconds": 2565
+                }
               ]
             },
             {
@@ -735,20 +1653,24 @@
               "title": "List 与迭代",
               "objectives": [
                 "用 Iterator.remove 安全删除过期元素，并保留遍历顺序",
-                "比较 ArrayList 随机访问与 LinkedList 中间插入成本"
+                "比较 ArrayList 随机访问与 LinkedList 中间插入成本",
+                "掌握 ArrayList 集合增删改查与集合遍历删除综合练习（配套 P133–P134）"
               ],
               "highFrequency": [
                 "ArrayList 扩容；LinkedList 节点",
-                "Iterator/ListIterator；subList 视图"
+                "Iterator/ListIterator；subList 视图",
+                "ArrayList 扩容与按条件删除元素"
               ],
               "commonMistakes": [
                 "增强 for 中直接 list.remove 触发 ConcurrentModificationException",
-                "把 LinkedList 当随机访问表逐下标读取，算法退化为 O(n²)"
+                "把 LinkedList 当随机访问表逐下标读取，算法退化为 O(n²)",
+                "正序遍历删除元素导致索引前移漏删"
               ],
               "searchKeywords": [
                 "Java Iterator remove",
                 "ArrayList vs LinkedList complexity",
-                "ConcurrentModificationException"
+                "ConcurrentModificationException",
+                "ArrayList 集合练习"
               ],
               "artifactRequirement": {
                 "required": false,
@@ -768,6 +1690,20 @@
               "required": true,
               "prerequisites": [
                 "object-equals-hashcode-tostring"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 133,
+                  "title": "第12章-常见API-09-ArrayList集合",
+                  "durationSeconds": 2148
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 134,
+                  "title": "第12章-常见API-10-ArrayList练习",
+                  "durationSeconds": 1148
+                }
               ]
             },
             {
@@ -858,7 +1794,7 @@
           "moduleCode": "java-modern-engineering",
           "moduleOrder": 4,
           "title": "现代 Java 与工程实践",
-          "description": "围绕现代 Java 与工程实践组织递进知识点，并以可验证的模块成果收束",
+          "description": "对接 2026 版 AI+Java 综合项目与工程质量实践（P135–P145）：从异常处理、NIO、Lambda/Stream 到回合制文字战斗系统全流程开发与 record/sealed/Maven/JUnit/Checkstyle 规范。",
           "nodes": [
             {
               "code": "exceptions-custom",
@@ -1030,20 +1966,24 @@
               "title": "现代 Java 建模与工程质量实践",
               "objectives": [
                 "用 record 定义不可变命令，用 sealed interface 限定所有结果类型",
-                "配置 Maven Surefire、JUnit 5 和 Checkstyle，使 mvn verify 同时执行测试与规范检查"
+                "配置 Maven Surefire、JUnit 5 和 Checkstyle，使 mvn verify 同时执行测试与规范检查",
+                "结合第13章回合制文字战斗系统实战（主页面/注册/验证码登录/角色继承与战斗结算）与现代 Java 工程质量实践（配套 P135–P145）"
               ],
               "highFrequency": [
                 "record 紧凑构造器；sealed permits 穷尽分支",
-                "Maven lifecycle；JUnit 参数化测试；Checkstyle gate"
+                "Maven lifecycle；JUnit 参数化测试；Checkstyle gate",
+                "多角色继承实战、回合战斗状态机与现代 Java 建模"
               ],
               "commonMistakes": [
                 "record 的可变集合字段未防御复制，外部仍能改变内部内容",
-                "只运行 mvn test 未进入 verify，Checkstyle 违规被漏过"
+                "只运行 mvn test 未进入 verify，Checkstyle 违规被漏过",
+                "项目模块职责混杂导致状态流转难测试"
               ],
               "searchKeywords": [
                 "Java record defensive copy",
                 "sealed switch exhaustive permits",
-                "mvn verify JUnit Checkstyle"
+                "mvn verify JUnit Checkstyle",
+                "文字战斗系统 面向对象实战"
               ],
               "artifactRequirement": {
                 "required": true,
@@ -1063,6 +2003,74 @@
               "required": true,
               "prerequisites": [
                 "stream-optional"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 135,
+                  "title": "第13章-01-项目介绍和主页面搭建",
+                  "durationSeconds": 1617
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 136,
+                  "title": "第13章-02-用户类和注册的业务",
+                  "durationSeconds": 2706
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 137,
+                  "title": "第13章-03-验证码和登录业务的完整实现",
+                  "durationSeconds": 1708
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 138,
+                  "title": "第13章-04-准备工作（编写游戏角色的继承结构）",
+                  "durationSeconds": 1845
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 139,
+                  "title": "第13章-05-准备工作（创建敌我双方的角色）",
+                  "durationSeconds": 1948
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 140,
+                  "title": "第13章-06-战斗前（增强属性，选择敌人，打印血条）",
+                  "durationSeconds": 2029
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 141,
+                  "title": "第13章-07-战斗中（我方回合）",
+                  "durationSeconds": 1474
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 142,
+                  "title": "第13章-08-战斗中（敌方回合）",
+                  "durationSeconds": 1333
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 143,
+                  "title": "第13章-09-战斗结算（恢复血量，增加属性，是否继续）",
+                  "durationSeconds": 864
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 144,
+                  "title": "第13章-10-游戏最终结算",
+                  "durationSeconds": 451
+                },
+                {
+                  "bvid": "BV1TJxCzSEEZ",
+                  "page": 145,
+                  "title": "第13章-11-阶段项目的作业",
+                  "durationSeconds": 377
+                }
               ]
             }
           ]
@@ -1121,6 +2129,62 @@
               "required": true,
               "prerequisites": [
                 "record-sealed-maven-junit-checkstyle"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 40,
+                  "title": "40. Web基础-课程安排",
+                  "durationSeconds": 562
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 41,
+                  "title": "41. Web基础-SpringBootWeb入门-入门程序",
+                  "durationSeconds": 1696
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 42,
+                  "title": "42. Web基础-SpringBootWeb入门-入门解析",
+                  "durationSeconds": 692
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 46,
+                  "title": "46. Web基础-SpringBootWeb案例",
+                  "durationSeconds": 2322
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 47,
+                  "title": "47. Web基础-分层解耦-三层架构",
+                  "durationSeconds": 1348
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 143,
+                  "title": "143. 原理篇-SpringBoot原理-起步依赖原理",
+                  "durationSeconds": 242
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 144,
+                  "title": "144. 原理篇-SpringBoot原理-自动配置-两种方案",
+                  "durationSeconds": 2067
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 145,
+                  "title": "145. 原理篇-SpringBoot原理-自动配置-源码跟踪",
+                  "durationSeconds": 1350
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 146,
+                  "title": "146. 原理篇-SpringBoot原理-自动配置-源码跟踪(@Conditional)",
+                  "durationSeconds": 1087
+                }
               ]
             },
             {
@@ -1163,6 +2227,26 @@
               "required": true,
               "prerequisites": [
                 "spring-boot-layering"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 48,
+                  "title": "48. Web基础-分层解耦-IOC与DI入门",
+                  "durationSeconds": 1097
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 49,
+                  "title": "49. Web基础-分层解耦-IOC&DI详解",
+                  "durationSeconds": 2513
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 142,
+                  "title": "142. 原理篇-Bean管理",
+                  "durationSeconds": 2372
+                }
               ]
             },
             {
@@ -1205,6 +2289,56 @@
               "required": true,
               "prerequisites": [
                 "spring-ioc-di"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 43,
+                  "title": "43. Web基础-HTTP协议-概述",
+                  "durationSeconds": 611
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 44,
+                  "title": "44. Web基础-HTTP协议-请求协议",
+                  "durationSeconds": 1239
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 45,
+                  "title": "45. Web基础-HTTP协议-响应协议",
+                  "durationSeconds": 1541
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 74,
+                  "title": "74. 准备工作-开发规范-开发模式",
+                  "durationSeconds": 1131
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 75,
+                  "title": "75. 准备工作-开发规范-Restful",
+                  "durationSeconds": 1262
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 76,
+                  "title": "76. 准备工作-工程搭建",
+                  "durationSeconds": 1345
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 77,
+                  "title": "77. 部门管理-列表查询-接口开发",
+                  "durationSeconds": 1838
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 78,
+                  "title": "78. 部门管理-列表查询-结果封装",
+                  "durationSeconds": 635
+                }
               ]
             },
             {
@@ -1246,6 +2380,68 @@
               "required": true,
               "prerequisites": [
                 "spring-mvc-rest"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 79,
+                  "title": "79. 部门管理-列表查询-前后端联调测试",
+                  "durationSeconds": 1404
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 80,
+                  "title": "80. 部门管理-删除部门-接口开发",
+                  "durationSeconds": 1925
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 81,
+                  "title": "81. 部门管理-新增部门-接口开发",
+                  "durationSeconds": 1267
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 82,
+                  "title": "82. 部门管理-修改部门-查询回显",
+                  "durationSeconds": 1166
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 83,
+                  "title": "83. 部门管理-修改部门-修改数据",
+                  "durationSeconds": 1258
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 110,
+                  "title": "110. 员工管理-删除员工-请求参数接收",
+                  "durationSeconds": 1010
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 111,
+                  "title": "111. 员工管理-删除员工-逻辑实现",
+                  "durationSeconds": 809
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 112,
+                  "title": "112. 员工管理-修改员工-查询回显",
+                  "durationSeconds": 1896
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 113,
+                  "title": "113. 员工管理-修改员工-修改数据",
+                  "durationSeconds": 1329
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 114,
+                  "title": "114. 员工管理-修改员工-程序优化(动态更新)",
+                  "durationSeconds": 760
+                }
               ]
             },
             {
@@ -1288,6 +2484,14 @@
               "required": true,
               "prerequisites": [
                 "spring-dto-validation"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 115,
+                  "title": "115. 全局异常处理器",
+                  "durationSeconds": 1583
+                }
               ]
             },
             {
@@ -1330,6 +2534,38 @@
               "required": true,
               "prerequisites": [
                 "spring-validation-errors"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 73,
+                  "title": "73. SpringBoot项目配置文件",
+                  "durationSeconds": 1400
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 84,
+                  "title": "84. 日志技术-Logback入门程序",
+                  "durationSeconds": 1282
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 85,
+                  "title": "85. 日志技术-Logback配置文件&日志级别",
+                  "durationSeconds": 1859
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 109,
+                  "title": "109. 文件上传-阿里云OSS-程序优化(@Value&@ConfigurationProperties)",
+                  "durationSeconds": 1278
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 141,
+                  "title": "141. 原理篇-SpringBoot配置优先级",
+                  "durationSeconds": 1333
+                }
               ]
             },
             {
@@ -1371,6 +2607,38 @@
               "required": true,
               "prerequisites": [
                 "spring-config-logging"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 104,
+                  "title": "104. 文件上传-介绍",
+                  "durationSeconds": 1565
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 105,
+                  "title": "105. 文件上传-本地存储",
+                  "durationSeconds": 1188
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 106,
+                  "title": "106. 文件上传-阿里云OSS-准备工作",
+                  "durationSeconds": 1586
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 107,
+                  "title": "107. 文件上传-阿里云OSS-入门程序",
+                  "durationSeconds": 951
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 108,
+                  "title": "108. 文件上传-阿里云OSS-案例集成",
+                  "durationSeconds": 1278
+                }
               ]
             },
             {
@@ -1453,6 +2721,62 @@
               "required": true,
               "prerequisites": [
                 "spring-scheduling"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 31,
+                  "title": "31. Maven-课程介绍",
+                  "durationSeconds": 1055
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 32,
+                  "title": "32. Maven-概述-介绍&安装",
+                  "durationSeconds": 1315
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 33,
+                  "title": "33. Maven-IDEA集成",
+                  "durationSeconds": 1438
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 34,
+                  "title": "34. Maven-依赖管理",
+                  "durationSeconds": 1578
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 35,
+                  "title": "35. 单元测试-概述&入门",
+                  "durationSeconds": 1389
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 36,
+                  "title": "36. 单元测试-断言&常见注解",
+                  "durationSeconds": 1655
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 37,
+                  "title": "37. 单元测试-企业开发规范&AI生成生成单元测试",
+                  "durationSeconds": 1711
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 38,
+                  "title": "38. 单元测试-Maven依赖范围",
+                  "durationSeconds": 612
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 39,
+                  "title": "39. Maven-常见问题解决方案",
+                  "durationSeconds": 338
+                }
               ]
             },
             {
@@ -1494,6 +2818,86 @@
               "required": true,
               "prerequisites": [
                 "spring-testing-slices"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 93,
+                  "title": "93. 员工管理-准备工作",
+                  "durationSeconds": 749
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 94,
+                  "title": "94. 员工管理-分页查询-原理分析",
+                  "durationSeconds": 1387
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 95,
+                  "title": "95. 员工管理-分页查询-代码实现",
+                  "durationSeconds": 1976
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 96,
+                  "title": "96. 员工管理-分页查询-PageHelper分页插件",
+                  "durationSeconds": 1833
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 97,
+                  "title": "97. 员工管理-条件分页查询-基本实现",
+                  "durationSeconds": 2038
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 98,
+                  "title": "98. 员工管理-条件分页查询-程序优化",
+                  "durationSeconds": 2195
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 99,
+                  "title": "99. 员工管理-新增员工-保存员工基本信息",
+                  "durationSeconds": 1816
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 100,
+                  "title": "100. 员工管理-新增员工-批量保存员工工作经历",
+                  "durationSeconds": 1945
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 116,
+                  "title": "116. 员工信息统计-职位统计-分析",
+                  "durationSeconds": 1128
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 117,
+                  "title": "117. 员工信息统计-职位统计-实现",
+                  "durationSeconds": 1225
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 118,
+                  "title": "118. 员工信息统计-性别统计",
+                  "durationSeconds": 940
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 119,
+                  "title": "119. 项目实战-需求说明",
+                  "durationSeconds": 539
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 152,
+                  "title": "152. Web后端开发-总结",
+                  "durationSeconds": 399
+                }
               ]
             }
           ]
@@ -1552,6 +2956,50 @@
               "required": true,
               "prerequisites": [
                 "spring-module-project"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 50,
+                  "title": "50. MySQL-课程介绍",
+                  "durationSeconds": 810
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 51,
+                  "title": "51. MySQL-概述-安装&数据模型",
+                  "durationSeconds": 1626
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 52,
+                  "title": "52. MySQL-SQL-DDL-数据库操作&图形化工具",
+                  "durationSeconds": 1848
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 53,
+                  "title": "53. MySQL-SQL-DDL-表操作-创建表",
+                  "durationSeconds": 1827
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 54,
+                  "title": "54. MySQL-SQL-DDL-表操作-数据类型",
+                  "durationSeconds": 1225
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 55,
+                  "title": "55. MySQL-SQL-DDL-表操作-设计表案例",
+                  "durationSeconds": 1606
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 56,
+                  "title": "56. MySQL-SQL-DDL-表操作-查询-修改-删除",
+                  "durationSeconds": 942
+                }
               ]
             },
             {
@@ -1594,6 +3042,80 @@
               "required": true,
               "prerequisites": [
                 "mysql-schema-types"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 57,
+                  "title": "57. MySQL-SQL-DML-insert&update&delete",
+                  "durationSeconds": 1820
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 58,
+                  "title": "58. MySQL-SQL-DQL-基本查询",
+                  "durationSeconds": 1123
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 59,
+                  "title": "59. MySQL-SQL-DQL-条件查询",
+                  "durationSeconds": 1286
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 60,
+                  "title": "60. MySQL-SQL-DQL-分组查询",
+                  "durationSeconds": 1408
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 61,
+                  "title": "61. MySQL-SQL-DQL-排序查询&分页查询",
+                  "durationSeconds": 1199
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 86,
+                  "title": "86. 多表关系-一对多",
+                  "durationSeconds": 1993
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 87,
+                  "title": "87. 多表关系-一对一&多对多",
+                  "durationSeconds": 989
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 88,
+                  "title": "88. 多表关系-多表设计案例",
+                  "durationSeconds": 1097
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 89,
+                  "title": "89. 多表查询-概述",
+                  "durationSeconds": 824
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 90,
+                  "title": "90. 多表查询-内连接&外连接",
+                  "durationSeconds": 1619
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 91,
+                  "title": "91. 多表查询-子查询",
+                  "durationSeconds": 1635
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 92,
+                  "title": "92. 多表查询-案例",
+                  "durationSeconds": 1320
+                }
               ]
             },
             {
@@ -1676,6 +3198,26 @@
               "required": true,
               "prerequisites": [
                 "mysql-index-basics"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 101,
+                  "title": "101. 事务管理-介绍与操作",
+                  "durationSeconds": 1176
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 102,
+                  "title": "102. 事务管理-Spring事务管理-介绍",
+                  "durationSeconds": 952
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 103,
+                  "title": "103. 事务管理-Spring事务管理-进阶&事务四大特性",
+                  "durationSeconds": 2336
+                }
               ]
             },
             {
@@ -1767,6 +3309,32 @@
               "required": true,
               "prerequisites": [
                 "mysql-index-transaction"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 62,
+                  "title": "62. JDBC-入门程序",
+                  "durationSeconds": 1370
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 63,
+                  "title": "63. JDBC-执行DQL语句",
+                  "durationSeconds": 1269
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 64,
+                  "title": "64. JDBC-预编译SQL",
+                  "durationSeconds": 1311
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 67,
+                  "title": "67. Mybatis-数据库连接池",
+                  "durationSeconds": 941
+                }
               ]
             },
             {
@@ -1809,6 +3377,50 @@
               "required": true,
               "prerequisites": [
                 "jdbc-transactions"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 65,
+                  "title": "65. Mybatis-入门程序",
+                  "durationSeconds": 1573
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 66,
+                  "title": "66. Mybatis-辅助配置&JDBC VS Mybatis",
+                  "durationSeconds": 951
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 68,
+                  "title": "68. Mybatis-增删改查-删除操作",
+                  "durationSeconds": 967
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 69,
+                  "title": "69. Mybatis-增删改查-新增操作",
+                  "durationSeconds": 552
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 70,
+                  "title": "70. Mybatis-增删改查-更新操作",
+                  "durationSeconds": 404
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 71,
+                  "title": "71. Mybatis-增删改查-查询操作",
+                  "durationSeconds": 1249
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 72,
+                  "title": "72. Mybatis-XML映射配置",
+                  "durationSeconds": 1733
+                }
               ]
             },
             {
@@ -1935,6 +3547,32 @@
               "required": true,
               "prerequisites": [
                 "jpa-core"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 66,
+                  "title": "66. Mybatis-辅助配置&JDBC VS Mybatis",
+                  "durationSeconds": 951
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 96,
+                  "title": "96. 员工管理-分页查询-PageHelper分页插件",
+                  "durationSeconds": 1833
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 97,
+                  "title": "97. 员工管理-条件分页查询-基本实现",
+                  "durationSeconds": 2038
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 98,
+                  "title": "98. 员工管理-条件分页查询-程序优化",
+                  "durationSeconds": 2195
+                }
               ]
             }
           ]
@@ -2118,6 +3756,86 @@
               "required": true,
               "prerequisites": [
                 "spring-security-authentication"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 120,
+                  "title": "120. 登录认证-登录功能-实现",
+                  "durationSeconds": 1611
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 121,
+                  "title": "121. 登录认证-登录校验-会话技术-介绍",
+                  "durationSeconds": 796
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 122,
+                  "title": "122. 登录认证-登录校验-会话技术-Cookie",
+                  "durationSeconds": 1139
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 123,
+                  "title": "123. 登录认证-登录校验-会话技术-Session",
+                  "durationSeconds": 900
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 124,
+                  "title": "124. 登录认证-登录校验-会话技术-令牌方案",
+                  "durationSeconds": 305
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 125,
+                  "title": "125. 登录认证-登录校验-JWT-生成与校验",
+                  "durationSeconds": 1693
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 126,
+                  "title": "126. 登录认证-登录校验-JWT-登录成功后下发令牌",
+                  "durationSeconds": 767
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 127,
+                  "title": "127. 登录认证-登录校验-Filter-入门",
+                  "durationSeconds": 1272
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 128,
+                  "title": "128. 登录认证-登录校验-Filter-令牌校验Filter",
+                  "durationSeconds": 1670
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 129,
+                  "title": "129. 登录认证-登录校验-Filter-详解",
+                  "durationSeconds": 1197
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 130,
+                  "title": "130. 登录认证-登录校验-Interceptor-入门",
+                  "durationSeconds": 1146
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 131,
+                  "title": "131. 登录认证-登录校验-Interceptor-令牌校验Interceptor",
+                  "durationSeconds": 714
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 132,
+                  "title": "132. 登录认证-登录校验-Interceptor-详解",
+                  "durationSeconds": 1174
+                }
               ]
             },
             {
@@ -2251,6 +3969,56 @@
               "required": true,
               "prerequisites": [
                 "api-docs-integration-test"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 133,
+                  "title": "133. SpringAOP-基础-AOP入门程序",
+                  "durationSeconds": 1698
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 134,
+                  "title": "134. SpringAOP-基础-核心概念",
+                  "durationSeconds": 1054
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 135,
+                  "title": "135. SpringAOP-进阶-通知类型",
+                  "durationSeconds": 1324
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 136,
+                  "title": "136. SpringAOP-进阶-通知顺序",
+                  "durationSeconds": 543
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 137,
+                  "title": "137. SpringAOP-进阶-切入点表达式",
+                  "durationSeconds": 1711
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 138,
+                  "title": "138. SpringAOP-进阶-连接点JoinPoint",
+                  "durationSeconds": 657
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 139,
+                  "title": "139. SpringAOP-案例-记录操作日志",
+                  "durationSeconds": 1667
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 140,
+                  "title": "140. SpringAOP-案例-获取当前登录员工",
+                  "durationSeconds": 1862
+                }
               ]
             },
             {
@@ -2293,6 +4061,26 @@
               "required": true,
               "prerequisites": [
                 "idempotency-concurrency-audit"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 84,
+                  "title": "84. 日志技术-Logback入门程序",
+                  "durationSeconds": 1282
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 85,
+                  "title": "85. 日志技术-Logback配置文件&日志级别",
+                  "durationSeconds": 1859
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 139,
+                  "title": "139. SpringAOP-案例-记录操作日志",
+                  "durationSeconds": 1667
+                }
               ]
             },
             {
@@ -2375,6 +4163,44 @@
               "required": true,
               "prerequisites": [
                 "performance-profiling"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 147,
+                  "title": "147. 原理篇-SpringBoot原理-自动配置-自定义starter",
+                  "durationSeconds": 2224
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 148,
+                  "title": "148. Maven高级-分模块设计与开发",
+                  "durationSeconds": 1546
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 149,
+                  "title": "149. Maven高级-继承",
+                  "durationSeconds": 2242
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 150,
+                  "title": "150. Maven高级-聚合",
+                  "durationSeconds": 805
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 151,
+                  "title": "151. Maven高级-私服",
+                  "durationSeconds": 1773
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 152,
+                  "title": "152. Web后端开发-总结",
+                  "durationSeconds": 399
+                }
               ]
             }
           ]
@@ -2434,6 +4260,146 @@
               "required": true,
               "prerequisites": [
                 "backend-quality-gate"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 1,
+                  "title": "01.Web开发-导学视频",
+                  "durationSeconds": 1355
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 2,
+                  "title": "02.Web前端开发初识",
+                  "durationSeconds": 795
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 3,
+                  "title": "03.HTML-CSS-入门程序",
+                  "durationSeconds": 1586
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 4,
+                  "title": "04. HTML-CSS-VsCode开发工具",
+                  "durationSeconds": 1891
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 17,
+                  "title": "17. JS-课程介绍",
+                  "durationSeconds": 367
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 18,
+                  "title": "18. JS-核心语法-引入方式",
+                  "durationSeconds": 627
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 19,
+                  "title": "19. JS-核心语法-变量&数据类型",
+                  "durationSeconds": 1352
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 20,
+                  "title": "20. JS-核心语法-函数",
+                  "durationSeconds": 738
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 21,
+                  "title": "21. JS-核心语法-自定义对象&JSON",
+                  "durationSeconds": 1261
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 22,
+                  "title": "22. JS-核心语法-DOM",
+                  "durationSeconds": 1127
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 23,
+                  "title": "23. JS-事件监听-语法&常见事件",
+                  "durationSeconds": 1863
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 24,
+                  "title": "24. JS-事件监听-常见事件(优化-JS模块化)",
+                  "durationSeconds": 794
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 25,
+                  "title": "25. Vue-快速入门",
+                  "durationSeconds": 1570
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 26,
+                  "title": "26. Vue-常用指令-v-for",
+                  "durationSeconds": 1508
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 27,
+                  "title": "27. Vue-常用指令-v-bind&v-if&v-show",
+                  "durationSeconds": 1177
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 28,
+                  "title": "28. Vue-常用指令-v-model与v-on",
+                  "durationSeconds": 1533
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 153,
+                  "title": "153. Vue工程化-介绍&环境准备",
+                  "durationSeconds": 1083
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 154,
+                  "title": "154. Vue工程化-vue项目介绍&开发流程",
+                  "durationSeconds": 2204
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 155,
+                  "title": "155. Vue工程化-API风格&案例",
+                  "durationSeconds": 2449
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 156,
+                  "title": "156. ElementPlus-快速入门",
+                  "durationSeconds": 1351
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 157,
+                  "title": "157. ElementPlus-常见组件-表格组件&分页组件",
+                  "durationSeconds": 1908
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 158,
+                  "title": "158. ElementPlus-常见组件-对话框组件&表单组件",
+                  "durationSeconds": 1719
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 159,
+                  "title": "159. ElementPlus-案例",
+                  "durationSeconds": 2322
+                }
               ]
             },
             {
@@ -2476,6 +4442,26 @@
               "required": true,
               "prerequisites": [
                 "vue-ts-basics"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 160,
+                  "title": "160. Tlias案例-准备工作",
+                  "durationSeconds": 1432
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 161,
+                  "title": "161. Tlias案例-整体布局-动态菜单(VueRouter)",
+                  "durationSeconds": 2586
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 162,
+                  "title": "162. Tlias案例-整体布局-动态菜单(VueRouter-嵌套路由)",
+                  "durationSeconds": 1311
+                }
               ]
             },
             {
@@ -2517,6 +4503,104 @@
               "required": true,
               "prerequisites": [
                 "vue-router-pinia"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 12,
+                  "title": "12. HTML-CSS-常见标签和样式-表单标签",
+                  "durationSeconds": 1077
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 13,
+                  "title": "13. HTML-CSS-常见标签和样式-表单项标签",
+                  "durationSeconds": 1057
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 14,
+                  "title": "14. HTML-CSS-常见标签和样式-tlias案例-搜索表单区域",
+                  "durationSeconds": 1021
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 15,
+                  "title": "15. HTML-CSS-常见标签和样式-tlias案例-底部版权区域",
+                  "durationSeconds": 1559
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 165,
+                  "title": "165. Tlias案例-部门管理-新增部门",
+                  "durationSeconds": 3065
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 166,
+                  "title": "166. Tlias案例-部门管理-修改&删除部门",
+                  "durationSeconds": 1752
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 167,
+                  "title": "167. Tlias案例-员工管理-列表查询-页面布局(搜索栏)",
+                  "durationSeconds": 1272
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 168,
+                  "title": "168. Tlias案例-员工管理-列表查询-页面布局(搜索栏-watch侦听)",
+                  "durationSeconds": 1613
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 169,
+                  "title": "169. Tlias案例-员工管理-列表查询-页面布局(表格)",
+                  "durationSeconds": 1473
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 170,
+                  "title": "170. Tlias案例-员工管理-列表查询-页面交互",
+                  "durationSeconds": 1158
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 171,
+                  "title": "171. Tlias案例-员工管理-新增员工-页面布局(引入)",
+                  "durationSeconds": 1124
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 172,
+                  "title": "172. Tlias案例-员工管理-新增员工-页面布局(展示优化)",
+                  "durationSeconds": 1552
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 173,
+                  "title": "173. Tlias案例-员工管理-新增员工-页面交互(工作经历)",
+                  "durationSeconds": 1801
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 174,
+                  "title": "174. Tlias案例-员工管理-新增员工-页面交互(保存员工)",
+                  "durationSeconds": 1948
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 175,
+                  "title": "175. Tlias案例-员工管理-修改员工-修改数据",
+                  "durationSeconds": 1327
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 176,
+                  "title": "176. Tlias案例-员工管理-删除员工-批量删除",
+                  "durationSeconds": 1485
+                }
               ]
             },
             {
@@ -2559,6 +4643,56 @@
               "required": true,
               "prerequisites": [
                 "frontend-form-validation"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 29,
+                  "title": "29. Ajax-入门",
+                  "durationSeconds": 1523
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 30,
+                  "title": "30. Ajax-案例",
+                  "durationSeconds": 1483
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 163,
+                  "title": "163. Tlias案例-部门管理-列表查询",
+                  "durationSeconds": 2042
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 164,
+                  "title": "164. Tlias案例-部门管理-列表查询-程序优化",
+                  "durationSeconds": 2132
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 177,
+                  "title": "177. Tlias案例-登录-登录功能实现",
+                  "durationSeconds": 1320
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 178,
+                  "title": "178. Tlias案例-登录-携带令牌访问服务端",
+                  "durationSeconds": 1496
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 179,
+                  "title": "179. Tlias案例-登录-响应401跳转登录页面",
+                  "durationSeconds": 783
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 180,
+                  "title": "180. Tlias案例-退出-功能实现",
+                  "durationSeconds": 912
+                }
               ]
             },
             {
@@ -2641,6 +4775,62 @@
               "required": true,
               "prerequisites": [
                 "git-workflow"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 182,
+                  "title": "182. Linux-概述-介绍&系统安装",
+                  "durationSeconds": 1669
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 183,
+                  "title": "183. Linux-概述-远程连接&目录结构",
+                  "durationSeconds": 865
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 184,
+                  "title": "184. Linux-常用命令-目录&文件操作命令",
+                  "durationSeconds": 2243
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 185,
+                  "title": "185. Linux-常用命令-拷贝移动&打包压缩命令",
+                  "durationSeconds": 1471
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 186,
+                  "title": "186. Linux-常用命令-文本编辑&查找命令",
+                  "durationSeconds": 1602
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 187,
+                  "title": "187. Linux-软件安装-JDK安装",
+                  "durationSeconds": 966
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 188,
+                  "title": "188. Linux-软件安装-MySQL安装&防火墙",
+                  "durationSeconds": 2065
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 189,
+                  "title": "189. Linux-软件安装-Nginx安装",
+                  "durationSeconds": 740
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 190,
+                  "title": "190. Linux-项目部署",
+                  "durationSeconds": 2089
+                }
               ]
             },
             {
@@ -2683,6 +4873,50 @@
               "required": true,
               "prerequisites": [
                 "linux-nginx"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 191,
+                  "title": "191. Docker-入门-MySQL安装",
+                  "durationSeconds": 1683
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 192,
+                  "title": "192. Docker-入门-命令解读",
+                  "durationSeconds": 685
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 193,
+                  "title": "193. Docker-核心-常见命令",
+                  "durationSeconds": 1727
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 194,
+                  "title": "194. Docker-核心-数据卷挂载",
+                  "durationSeconds": 1501
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 195,
+                  "title": "195. Docker-核心-本地目录挂载",
+                  "durationSeconds": 1404
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 196,
+                  "title": "196. Docker-核心-自定义镜像",
+                  "durationSeconds": 1909
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 197,
+                  "title": "197. Docker-核心-网络",
+                  "durationSeconds": 966
+                }
               ]
             },
             {
@@ -2724,6 +4958,32 @@
               "required": true,
               "prerequisites": [
                 "docker-delivery"
+              ],
+              "videoResources": [
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 181,
+                  "title": "181. Tlias案例-打包部署",
+                  "durationSeconds": 1223
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 198,
+                  "title": "198. Docker-部署-服务端&前端部署",
+                  "durationSeconds": 1912
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 199,
+                  "title": "199. Docker-部署-DockerCompose",
+                  "durationSeconds": 1801
+                },
+                {
+                  "bvid": "BV1yGydYEE3H",
+                  "page": 200,
+                  "title": "200. Web开发-完结",
+                  "durationSeconds": 139
+                }
               ]
             }
           ]

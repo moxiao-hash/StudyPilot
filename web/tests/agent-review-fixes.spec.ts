@@ -1,9 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AgentExecution } from '@/types/api'
-import type { PlanAdjustment, PlanConversation } from '@/types/agent'
+import type { PlanAdjustment } from '@/types/agent'
 
 const agentOpsApiMock = vi.hoisted(() => ({
   listExecutions: vi.fn(),
@@ -14,28 +13,19 @@ const agentOpsApiMock = vi.hoisted(() => ({
 }))
 
 const plannedMock = vi.hoisted(() => ({
-  createPlanConversation: vi.fn(),
-  sendPlanMessage: vi.fn(),
-  confirmPlan: vi.fn(),
   analyzePlanAdjustment: vi.fn(),
   getPlanAdjustment: vi.fn(),
   confirmPlanAdjustment: vi.fn(),
 }))
 
-const learningApiMock = vi.hoisted(() => ({
-  listGoals: vi.fn(),
-}))
-
 vi.mock('@/services/current/agentOps', () => ({ agentOpsApi: agentOpsApiMock }))
-vi.mock('@/services/current/learning', () => ({ learningApi: learningApiMock }))
 vi.mock('@/services/planned', () => ({
   agentGateway: plannedMock,
-  gatewayMode: 'mock',
+  gatewayMode: 'http',
 }))
 
 import ActivityView from '@/modules/agent/ActivityView.vue'
 import PlanAdjustmentPanel from '@/modules/agent/PlanAdjustmentPanel.vue'
-import PlanChatView from '@/modules/agent/PlanChatView.vue'
 
 function waitingExecution(): AgentExecution {
   return {
@@ -55,20 +45,6 @@ function waitingExecution(): AgentExecution {
     latencyMs: null,
     estimatedCost: null,
     createdAt: '2026-07-28T08:00:00Z',
-  }
-}
-
-function planConversation(reply: string): PlanConversation {
-  return {
-    conversationId: 'conversation-1',
-    goalId: 'goal-1',
-    status: 'COLLECTING',
-    reply,
-    draft: null,
-    savedPlanId: null,
-    error: null,
-    citations: [],
-    warnings: [],
   }
 }
 
@@ -139,50 +115,5 @@ describe('PlanAdjustmentPanel 复习任务契约', () => {
     expect(wrapper.text()).toContain('30 分钟')
     expect(wrapper.text()).toContain('2026-07-29')
     expect(wrapper.text()).not.toContain('undefined')
-  })
-})
-
-describe('PlanChatView 后台等待', () => {
-  beforeEach(() => {
-    learningApiMock.listGoals.mockResolvedValue([{
-      id: 'goal-1',
-      title: '学习 Java',
-      targetDate: '2026-12-31',
-      weeklyStudyHours: 10,
-      status: 'DRAFT',
-    }])
-    plannedMock.createPlanConversation.mockResolvedValue(planConversation('请描述学习时间'))
-  })
-
-  it('转入后台等待后禁止重复发送，并在原请求返回时同步回复', async () => {
-    let resolveMessage!: (value: PlanConversation) => void
-    plannedMock.sendPlanMessage.mockReturnValueOnce(
-      new Promise<PlanConversation>((resolve) => { resolveMessage = resolve }),
-    )
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', component: PlanChatView }],
-    })
-    await router.push('/')
-    await router.isReady()
-    const wrapper = mount(PlanChatView, {
-      global: { plugins: [createPinia(), router] },
-    })
-    await flushPromises()
-    await wrapper.get('button.btn-primary').trigger('click')
-    await flushPromises()
-
-    const input = wrapper.get('input.input')
-    await input.setValue('每周学习十小时')
-    await wrapper.get('form.chat-input').trigger('submit.prevent')
-    await wrapper.get('button.btn-secondary').trigger('click')
-
-    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('后台处理中')
-
-    resolveMessage(planConversation('还需要你的开始日期'))
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('还需要你的开始日期')
   })
 })

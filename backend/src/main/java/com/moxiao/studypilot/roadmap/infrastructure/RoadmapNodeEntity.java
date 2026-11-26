@@ -63,6 +63,9 @@ public class RoadmapNodeEntity {
     @Column(name = "required_node", nullable = false)
     private boolean requiredNode;
 
+    @Column(name = "video_resources_json", columnDefinition = "LONGTEXT")
+    private String videoResourcesJson = "[]";
+
     protected RoadmapNodeEntity() {
     }
 
@@ -147,4 +150,8 @@ public class RoadmapNodeEntity {
     public int getPracticeMinutes() { return practiceMinutes; }
     public String getDifficulty() { return difficulty; }
     public boolean isRequiredNode() { return requiredNode; }
+    public String getVideoResourcesJson() { return videoResourcesJson == null ? "[]" : videoResourcesJson; }
+    public void setVideoResourcesJson(String videoResourcesJson) {
+        this.videoResourcesJson = videoResourcesJson == null ? "[]" : videoResourcesJson;
+    }
 }

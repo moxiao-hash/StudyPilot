@@ -48,9 +48,6 @@ class M3ScheduleAndExtendedReadToolsTest {
     private RoadmapScheduleItemJpaRepository scheduleItemRepository;
 
     @Autowired
-    private com.moxiao.studypilot.course.application.CourseCatalogImporter courseImporter;
-
-    @Autowired
     private com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter roadmapImporter;
 
     @Test
@@ -86,7 +83,7 @@ class M3ScheduleAndExtendedReadToolsTest {
         );
 
         // Placeholder rubric evaluation and write tools must stay forbidden (403)
-        for (String forbidden : List.of("artifacts.evaluate", "schedule.refresh", "learning.task.update", "developer.file.read")) {
+        for (String forbidden : List.of("artifacts.evaluate", "schedule.refresh", "learning.task.update")) {
             mockMvc.perform(post("/api/harness/business/tools/" + forbidden + "/invoke")
                             .header("Authorization", bearer(alice.token()))
                             .contentType(MediaType.APPLICATION_JSON)
@@ -349,7 +346,6 @@ class M3ScheduleAndExtendedReadToolsTest {
     }
 
     private void enrollV2(String token) throws Exception {
-        courseImporter.importCatalog();
         roadmapImporter.importCatalog();
         mockMvc.perform(post("/api/roadmap-enrollments")
                         .header("Authorization", bearer(token))

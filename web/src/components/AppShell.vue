@@ -18,7 +18,6 @@
           >
             <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
             <span>{{ item.label }}</span>
-            <span v-if="item.mock && gatewayMode === 'mock'" class="nav-mock">Mock</span>
           </RouterLink>
         </template>
       </nav>
@@ -59,7 +58,6 @@
 import { computed, defineAsyncComponent, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { gatewayMode } from '@/services/planned'
 
 const route = useRoute()
 const router = useRouter()
@@ -87,7 +85,6 @@ interface NavItem {
   to: string
   icon: string
   label: string
-  mock?: boolean
   exact?: boolean
 }
 
@@ -220,16 +217,6 @@ async function onLogout() {
   text-align: center;
 }
 
-.nav-mock {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 700;
-  background: rgba(217, 119, 6, 0.25);
-  color: #fbbf24;
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
 .sidebar-footer {
   padding: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
@@ -299,8 +286,7 @@ async function onLogout() {
   }
   .brand-name,
   .nav-group-title,
-  .nav-item span:not(.nav-icon):not(.nav-mock),
-  .nav-mock {
+  .nav-item span:not(.nav-icon) {
     display: none;
   }
   .nav-item {

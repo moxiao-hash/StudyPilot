@@ -24,6 +24,14 @@ public record RoadmapNodeResponse(
         String completionStatus,
         boolean diagnosticMastered,
         String displayStatus,
-        long version
+        long version,
+        List<VideoResource> videoResources
 ) {
+    public record VideoResource(
+            String bvid,
+            int page,
+            String title,
+            Integer durationSeconds
+    ) {
+    }
 }

@@ -24,7 +24,7 @@ class AgentToolCoverageTest {
     @Autowired
     private List<AgentToolHandler> handlers;
 
-    /** Task 27 矩阵 §3.1 的 43 个只读工具。 */
+    /** 精简后只读工具（32 个）。 */
     private static final Set<String> READ_TOOLS = Set.of(
             "learning.context.get",
             "learning.goals.list",
@@ -55,23 +55,12 @@ class AgentToolCoverageTest {
             "artifacts.get",
             "artifacts.evaluate",
             "runner.execution.preview",
-            "developer.file_tree.get",
-            "developer.file.read",
-            "developer.code.search",
-            "developer.git.status",
-            "developer.git.diff",
-            "developer.git.log",
-            "developer.patch.preview",
-            "developer.tests.recommend",
-            "developer.git.commit.preview",
-            "developer.git.push.preview",
-            "developer.interface_fallback.preview",
             "governance.health.get",
             "learning.tasks.list",
             "assessment.wrong_questions.summary"
     );
 
-    /** Task 27/33 矩阵 §3.2 的 21 个写入/本地执行工具。 */
+    /** 精简后写入/本地执行工具（17 个）。 */
     private static final Set<String> WRITE_TOOLS = Set.of(
             "roadmap.enroll",
             "roadmap.upgrade",
@@ -89,11 +78,7 @@ class AgentToolCoverageTest {
             "artifacts.submit",
             "runner.check.run",
             "runner.dependencies.prepare",
-            "developer.patch.apply",
-            "developer.git.commit",
-            "developer.git.push",
-            "assessment.node_quiz.retry",
-            "developer.interface_fallback.execute"
+            "assessment.node_quiz.retry"
     );
 
     /** 页面能力矩阵 §2 声明的风险级别（HIGH 必须专用确认）。 */
@@ -105,10 +90,6 @@ class AgentToolCoverageTest {
             Map.entry("workspaces.register", AgentToolRiskLevel.HIGH),
             Map.entry("artifacts.submit", AgentToolRiskLevel.HIGH),
             Map.entry("runner.dependencies.prepare", AgentToolRiskLevel.HIGH),
-            Map.entry("developer.patch.apply", AgentToolRiskLevel.HIGH),
-            Map.entry("developer.git.commit", AgentToolRiskLevel.HIGH),
-            Map.entry("developer.git.push", AgentToolRiskLevel.HIGH),
-            Map.entry("developer.interface_fallback.execute", AgentToolRiskLevel.HIGH),
             Map.entry("learning.goal.create", AgentToolRiskLevel.LOW),
             Map.entry("learning.plan.create", AgentToolRiskLevel.LOW),
             Map.entry("schedule.refresh", AgentToolRiskLevel.LOW),
@@ -140,9 +121,9 @@ class AgentToolCoverageTest {
 
     @Test
     void frozenCatalogContainsEveryProductionToolExactlyOnce() {
-        assertEquals(65, registry.catalog().size());
-        assertEquals(65, names().size());
-        assertEquals(65, READ_TOOLS.size() + WRITE_TOOLS.size() + 1);
+        assertEquals(50, registry.catalog().size());
+        assertEquals(50, names().size());
+        assertEquals(50, READ_TOOLS.size() + WRITE_TOOLS.size() + 1);
         assertTrue(names().contains("navigation.resolve"));
     }
 

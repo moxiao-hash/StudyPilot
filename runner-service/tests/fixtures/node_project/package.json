@@ -1,7 +1,0 @@
-{
-  "name": "studypilot-runner-node-fixture",
-  "private": true,
-  "scripts": {
-    "test": "node --test"
-  }
-}

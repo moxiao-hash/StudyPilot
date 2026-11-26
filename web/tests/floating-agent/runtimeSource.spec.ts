@@ -2,7 +2,6 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import FloatingAgentHost from '@/modules/floating-agent/FloatingAgentHost.vue'
-import OfficialApiSettings from '@/modules/floating-agent/OfficialApiSettings.vue'
 import { useFloatingAgentStore } from '@/modules/floating-agent/floatingAgentStore'
 import * as client from '@/modules/floating-agent/floatingAgentClient'
 
@@ -25,28 +24,6 @@ describe('runtime provenance UI boundary', () => {
     expect(wrapper.find('[data-testid="runtime-source-banner"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="runtime-source-settings"]').exists()).toBe(false)
     expect(wrapper.find('.panel-tag').exists()).toBe(false)
-  })
-
-  it.each([
-    ['fake-wire', 'engineering-test', '工程测试 · Fake Wire'],
-    ['official', 'awaiting-key', '官方接线 · 等待 Key'],
-    ['official', 'configured', '官方接线 · 尚未确认请求'],
-    ['official', 'request-confirmed', '官方请求已确认'],
-    ['official', 'request-failed', '官方请求失败'],
-  ])('shows the same honest source in panel and settings: %s %s', async (transport, status, label) => {
-    const store = useFloatingAgentStore()
-    store.openPanel(); store.runtimeMode = 'deepseek-official'; store.keyConfigured = true
-    store.sessionId = 'session-source-01'; store.configVersion = 'config-source-01'
-    store.runtimeSource = source(transport, status) as client.RuntimeSource
-    const settings = mount(OfficialApiSettings)
-    expect(settings.find('[data-testid="runtime-source-settings"]').text()).toContain(label)
-    // 纯聊天壳不再承担来源展示
-    const wrapper = mount(FloatingAgentHost)
-    expect(wrapper.find('[data-testid="runtime-source-banner"]').exists()).toBe(false)
-    if (transport === 'fake-wire') {
-      expect(settings.text()).toContain('不代表真实模型能力')
-      expect(settings.text()).not.toContain('官方请求已确认')
-    }
   })
 
   it('refreshes session evidence after TURN_FINISHED without accepting generic settings confirmation', async () => {

@@ -34,15 +34,20 @@
 
     <template v-else-if="roadmap">
       <header class="roadmap-hero">
-        <div>
-          <p class="roadmap-kicker">{{ roadmap.roadmapCode }} · V{{ roadmap.templateVersion }}</p>
+        <div class="roadmap-hero__main">
+          <p class="roadmap-kicker roadmap-kicker--light">{{ roadmap.roadmapCode }} · V{{ roadmap.templateVersion }}</p>
           <h1>{{ roadmap.title }}</h1>
           <p class="roadmap-hero__description">{{ roadmap.description }}</p>
+          <div class="roadmap-hero__stats">
+            <span>{{ roadmap.stages.length }} 个学习阶段</span>
+            <span>{{ totalModuleCount || roadmap.totalRequiredNodes }} {{ totalModuleCount ? '个模块' : '个必修节点' }}</span>
+            <span v-if="totalVideoCount > 0">含 {{ totalVideoCount }} 讲配套视频</span>
+          </div>
         </div>
         <aside class="roadmap-progress" aria-label="路线必修进度">
           <strong>{{ progressPercent }}%</strong>
           <span>已完成 {{ roadmap.completedRequiredNodes }} / {{ roadmap.totalRequiredNodes }} 个必修节点</span>
-          <div class="progress-track" aria-hidden="true">
+          <div class="progress-track progress-track--dark" aria-hidden="true">
             <div class="progress-fill" :style="{ width: `${progressPercent}%` }" />
           </div>
         </aside>
@@ -160,6 +165,13 @@ const progressPercent = computed(() => {
   if (!roadmap.value?.totalRequiredNodes) return 0
   return Math.round(roadmap.value.completedRequiredNodes / roadmap.value.totalRequiredNodes * 100)
 })
+const totalModuleCount = computed(() =>
+  (roadmap.value?.stages ?? []).reduce((sum, stage) => sum + (stage.modules?.length ?? 0), 0))
+const totalVideoCount = computed(() =>
+  (roadmap.value?.stages ?? []).reduce(
+    (sum, stage) => sum + stage.nodes.reduce((nSum, n) => nSum + (n.videoResources?.length ?? 0), 0),
+    0,
+  ))
 
 function isNotFound(value: unknown) {
   return (value as { response?: { status?: number } })?.response?.status === 404
@@ -285,20 +297,42 @@ onUnmounted(() => {
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
+.roadmap-kicker--light { color: #a5b4fc; }
 .roadmap-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 38px;
-  align-items: end;
-  margin-bottom: 30px;
-  padding: 10px 0 25px;
-  border-bottom: 1px solid var(--color-border);
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 34px;
+  align-items: center;
+  margin-bottom: 28px;
+  padding: 28px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 90% 10%, rgba(99, 102, 241, 0.28), transparent 42%), #171b29;
+  color: #fff;
 }
-.roadmap-hero h1 { max-width: 700px; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.035em; }
-.roadmap-hero__description { max-width: 680px; margin: 12px 0 0; color: var(--color-text-secondary); font-size: 15px; }
-.roadmap-progress { display: grid; gap: 6px; }
-.roadmap-progress strong { font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
-.roadmap-progress span { color: var(--color-text-secondary); font-size: 12px; }
+.roadmap-hero h1 { max-width: 700px; color: #fff; font-size: clamp(26px, 3.8vw, 38px); letter-spacing: -0.03em; }
+.roadmap-hero__description { max-width: 680px; margin: 10px 0 0; color: #cbd5e1; font-size: 14.5px; line-height: 1.65; }
+.roadmap-hero__stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.roadmap-hero__stats span {
+  padding: 4px 10px;
+  border: 1px solid #30374d;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.roadmap-progress {
+  display: grid;
+  gap: 8px;
+  padding: 18px 20px;
+  border: 1px solid #30374d;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.roadmap-progress strong { font-size: 28px; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
+.roadmap-progress span { color: #cbd5e1; font-size: 12.5px; }
+.progress-track--dark { background: rgba(255, 255, 255, 0.14); }
+.progress-track--dark .progress-fill { background: #818cf8; }
 .roadmap-toolbar {
   display: flex;
   align-items: center;

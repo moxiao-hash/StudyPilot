@@ -74,7 +74,6 @@
 
       <!-- 自适应调整 -->
       <div v-if="adjustmentOpen" class="card">
-        <MockBanner />
         <PlanAdjustmentPanel :plan-id="plan.id" @applied="load" />
       </div>
 
@@ -136,6 +135,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { useBusinessDataRefresh } from '@/composables/useBusinessDataRefresh'
 import { learningApi } from '@/services/current/learning'
 import { describeError } from '@/services/http'
 import { useToastStore } from '@/stores/toast'
@@ -147,7 +147,6 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
-import MockBanner from '@/components/MockBanner.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TaskList from '@/components/TaskList.vue'
 import PlanAdjustmentPanel from '@/modules/agent/PlanAdjustmentPanel.vue'
@@ -289,7 +288,8 @@ async function onCreateTask() {
   }
 }
 
-onMounted(load)
+onMounted(() => load())
+useBusinessDataRefresh(() => load())
 </script>
 
 <style scoped>

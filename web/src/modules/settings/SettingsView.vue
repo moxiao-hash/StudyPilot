@@ -142,6 +142,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { AxiosError } from 'axios'
+import { useBusinessDataRefresh } from '@/composables/useBusinessDataRefresh'
 import { settingsApi } from '@/services/current/dashboard'
 import { assistantApi } from '@/services/current/assistant'
 import { describeError, getApiError } from '@/services/http'
@@ -246,9 +247,11 @@ async function onSave() {
   }
 }
 
-async function load() {
-  loading.value = true
-  error.value = ''
+async function load(silent = false) {
+  if (!silent) {
+    loading.value = true
+    error.value = ''
+  }
   try {
     settings.value = await settingsApi.get()
   } catch (e) {
@@ -256,18 +259,20 @@ async function load() {
     // 因此 404 应转换成可编辑的默认表单，而不是不可恢复的错误页。
     if (e instanceof AxiosError && e.response?.status === 404) {
       settings.value = defaultSettings()
-    } else {
+    } else if (!silent) {
       error.value = describeError(e)
     }
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
-  await loadAutomation()
+  await loadAutomation(silent)
 }
 
-async function loadAutomation() {
-  automationLoading.value = true
-  automationError.value = ''
+async function loadAutomation(silent = false) {
+  if (!silent) {
+    automationLoading.value = true
+    automationError.value = ''
+  }
   try {
     const [rules, state] = await Promise.all([
       assistantApi.listAutomationRules(),
@@ -276,9 +281,9 @@ async function loadAutomation() {
     automationRules.value = rules
     automationSettings.value = state
   } catch (e) {
-    automationError.value = describeError(e)
+    if (!silent) automationError.value = describeError(e)
   } finally {
-    automationLoading.value = false
+    if (!silent) automationLoading.value = false
   }
 }
 
@@ -346,7 +351,8 @@ async function addRule() {
   }
 }
 
-onMounted(load)
+onMounted(() => load())
+useBusinessDataRefresh(() => load(true))
 </script>
 
 <style scoped>

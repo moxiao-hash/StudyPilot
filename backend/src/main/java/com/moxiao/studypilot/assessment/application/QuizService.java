@@ -34,9 +34,6 @@ import com.moxiao.studypilot.roadmap.infrastructure.UserRoadmapJpaRepository;
 import com.moxiao.studypilot.roadmap.application.RoadmapQuizProgressService;
 import com.moxiao.studypilot.roadmap.application.RoadmapStageGraduationService;
 import com.moxiao.studypilot.roadmap.application.RoadmapDiagnosticService;
-import com.moxiao.studypilot.course.infrastructure.LessonJpaRepository;
-import com.moxiao.studypilot.course.infrastructure.LessonProgressEntity;
-import com.moxiao.studypilot.course.infrastructure.LessonProgressJpaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,8 +59,6 @@ public class QuizService {
     private final CodingEvaluationJobJpaRepository codingJobRepository;
     private final LearningTaskJpaRepository learningTaskRepository;
     private final ReviewTaskCandidateService reviewTaskCandidateService;
-    private final LessonJpaRepository lessonRepository;
-    private final LessonProgressJpaRepository lessonProgressRepository;
     private final UserRoadmapJpaRepository userRoadmapRepository;
     private final RoadmapStageJpaRepository roadmapStageRepository;
     private final UserRoadmapNodeJpaRepository userRoadmapNodeRepository;
@@ -85,8 +80,6 @@ public class QuizService {
             CodingEvaluationJobJpaRepository codingJobRepository,
             LearningTaskJpaRepository learningTaskRepository,
             ReviewTaskCandidateService reviewTaskCandidateService,
-            LessonJpaRepository lessonRepository,
-            LessonProgressJpaRepository lessonProgressRepository,
             UserRoadmapJpaRepository userRoadmapRepository,
             RoadmapStageJpaRepository roadmapStageRepository,
             UserRoadmapNodeJpaRepository userRoadmapNodeRepository,
@@ -107,8 +100,6 @@ public class QuizService {
         this.codingJobRepository = codingJobRepository;
         this.learningTaskRepository = learningTaskRepository;
         this.reviewTaskCandidateService = reviewTaskCandidateService;
-        this.lessonRepository = lessonRepository;
-        this.lessonProgressRepository = lessonProgressRepository;
         this.userRoadmapRepository = userRoadmapRepository;
         this.roadmapStageRepository = roadmapStageRepository;
         this.userRoadmapNodeRepository = userRoadmapNodeRepository;
@@ -153,10 +144,6 @@ public class QuizService {
                     throw new IllegalArgumentException("节点测验每道题必须提供唯一 questionSignature");
                 }
             }
-        }
-        if (request.lessonId() != null
-                && !lessonRepository.existsById(request.lessonId())) {
-            throw new ResourceNotFoundException("课时不存在");
         }
         String quizId = UUID.randomUUID().toString();
         QuizEntity quiz = quizRepository.save(new QuizEntity(
@@ -452,7 +439,6 @@ public class QuizService {
             reviewTaskCandidateService.createCandidates(
                     bundle.quiz(), attemptId, Set.of()
             );
-            markLessonQuizPassed(bundle.quiz(), objectiveScore, now);
             if (bundle.quiz().getPurpose() == RoadmapQuizPurpose.NODE) {
                 roadmapQuizProgressService.recordResult(bundle.quiz(), objectiveScore, now);
             }
@@ -543,7 +529,6 @@ public class QuizService {
                         .findFirst().orElseThrow().getKnowledgePoint())
                 .collect(java.util.stream.Collectors.toSet());
         reviewTaskCandidateService.createCandidates(quiz, attempt.getId(), weakCodingPoints);
-        markLessonQuizPassed(quiz, finalScore, now);
         if (quiz.getPurpose() == RoadmapQuizPurpose.NODE) {
             roadmapQuizProgressService.recordResult(quiz, finalScore, now);
         }
@@ -821,22 +806,6 @@ public class QuizService {
                                     quiz.getOwnerId(), point, taskScore, task.getId(), now
                             ));
                 });
-    }
-
-    private void markLessonQuizPassed(QuizEntity quiz, double score, Instant now) {
-        if (quiz.getLessonId() == null || score < 60) {
-            return;
-        }
-        LessonProgressEntity progress = lessonProgressRepository
-                .findByOwnerIdAndLessonId(quiz.getOwnerId(), quiz.getLessonId())
-                .orElseGet(() -> new LessonProgressEntity(
-                        UUID.randomUUID().toString(),
-                        quiz.getOwnerId(),
-                        quiz.getLessonId(),
-                        now
-                ));
-        progress.markQuizPassed(now);
-        lessonProgressRepository.save(progress);
     }
 
     private void recordTaskMastery(

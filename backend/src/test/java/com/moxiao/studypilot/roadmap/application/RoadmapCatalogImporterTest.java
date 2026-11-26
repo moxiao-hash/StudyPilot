@@ -1,9 +1,7 @@
 package com.moxiao.studypilot.roadmap.application;
 
 import com.moxiao.studypilot.roadmap.domain.RoadmapPublicationStatus;
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
-import com.moxiao.studypilot.course.infrastructure.LessonJpaRepository;
-import com.moxiao.studypilot.roadmap.infrastructure.LegacyLessonRoadmapMappingJpaRepository;
+import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodeEntity;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodeJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodePrerequisiteJpaRepository;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapModuleJpaRepository;
@@ -24,24 +22,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RoadmapCatalogImporterTest {
 
     @Autowired RoadmapCatalogImporter importer;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
-    @Autowired LessonJpaRepository lessonRepository;
     @Autowired RoadmapTemplateJpaRepository templateRepository;
     @Autowired RoadmapStageJpaRepository stageRepository;
     @Autowired RoadmapNodeJpaRepository nodeRepository;
     @Autowired RoadmapNodePrerequisiteJpaRepository prerequisiteRepository;
     @Autowired RoadmapModuleJpaRepository moduleRepository;
-    @Autowired LegacyLessonRoadmapMappingJpaRepository legacyMappingRepository;
 
     @BeforeEach
     void cleanCatalog() {
-        legacyMappingRepository.deleteAll();
         prerequisiteRepository.deleteAll();
         nodeRepository.deleteAll();
         moduleRepository.deleteAll();
         stageRepository.deleteAll();
         templateRepository.deleteAll();
-        courseCatalogImporter.importCatalog();
     }
 
     @Test
@@ -60,11 +53,6 @@ class RoadmapCatalogImporterTest {
         assertThat(moduleRepository.count()).isEqualTo(24);
         assertThat(nodeRepository.count()).isEqualTo(nodesAfterFirstImport).isEqualTo(189);
         assertThat(prerequisiteRepository.count()).isEqualTo(prerequisitesAfterFirstImport).isGreaterThan(79);
-        assertThat(legacyMappingRepository.count()).isEqualTo(2);
-        assertThat(legacyMappingRepository.findByLessonIdAndTemplateId(
-                "lesson-rest-controller", "studypilot-java-ai-v1"))
-                .get().satisfies(mapping -> assertThat(mapping.getNodeId())
-                        .isEqualTo("studypilot-java-ai-v1-spring-mvc-rest"));
 
         RoadmapTemplateEntity template = templateRepository
                 .findByRoadmapCodeAndTemplateVersion("studypilot-java-ai", 1)
@@ -72,39 +60,34 @@ class RoadmapCatalogImporterTest {
         assertThat(template.getPublicationStatus()).isEqualTo(RoadmapPublicationStatus.PUBLISHED);
         assertThat(template.getTitle()).isEqualTo("StudyPilot Java + AI 学习路线");
         assertThat(templateRepository.findByRoadmapCodeAndTemplateVersion("studypilot-java-ai", 2)).isPresent();
-        assertThat(nodeRepository.findAllByTemplateIdOrderByStageIdAscNodeOrderAsc("studypilot-java-ai-v2"))
-                .hasSize(125).allSatisfy(node -> assertThat(node.getModuleId()).isNotBlank());
-    }
+        var v2Nodes = nodeRepository.findAllByTemplateIdOrderByStageIdAscNodeOrderAsc("studypilot-java-ai-v2");
+        assertThat(v2Nodes).hasSize(125).allSatisfy(node -> assertThat(node.getModuleId()).isNotBlank());
 
-    @Test
-    void rejectsMissingLegacyLessonWithoutChangingPublishedTemplate() {
-        courseCatalogImporter.importCatalog();
-        lessonRepository.deleteById("lesson-rest-controller");
-
-        assertThatThrownBy(() -> importer.importCatalog())
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("旧课时不存在: lesson-rest-controller");
-
-        assertThat(templateRepository.count()).isZero();
-        assertThat(legacyMappingRepository.count()).isZero();
-    }
-
-    @Test
-    void rejectsMissingMappedNodeWithoutMutatingImmutableTemplate() {
-        importer.importCatalog();
-        RoadmapTemplateEntity before = templateRepository.findById("studypilot-java-ai-v1").orElseThrow();
-        String checksum = before.getContentChecksum();
-        legacyMappingRepository.deleteAll();
-        nodeRepository.deleteById("studypilot-java-ai-v1-spring-mvc-rest");
-
-        assertThatThrownBy(() -> importer.importCatalog())
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("路线节点不存在: spring-mvc-rest");
-
-        RoadmapTemplateEntity after = templateRepository.findById("studypilot-java-ai-v1").orElseThrow();
-        assertThat(after.getContentChecksum()).isEqualTo(checksum);
-        assertThat(after.getTitle()).isEqualTo(before.getTitle());
-        assertThat(legacyMappingRepository.count()).isZero();
+        RoadmapNodeEntity introNode = v2Nodes.stream()
+                .filter(node -> "java-environment-first-program".equals(node.getNodeCode()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(introNode.getVideoResourcesJson()).contains("BV1TJxCzSEEZ").contains("\"page\":1");
+        RoadmapNodeEntity arrayNode = v2Nodes.stream()
+                .filter(node -> "arrays-basic-traversal".equals(node.getNodeCode()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(arrayNode.getVideoResourcesJson()).contains("BV1TJxCzSEEZ").contains("\"page\":83");
+        RoadmapNodeEntity iocNode = v2Nodes.stream()
+                .filter(node -> "spring-ioc-di".equals(node.getNodeCode()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(iocNode.getVideoResourcesJson()).contains("BV1yGydYEE3H").contains("\"page\":48");
+        RoadmapNodeEntity jwtNode = v2Nodes.stream()
+                .filter(node -> "auth-jwt-security".equals(node.getNodeCode()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(jwtNode.getVideoResourcesJson()).contains("BV1yGydYEE3H").contains("\"page\":125");
+        RoadmapNodeEntity dockerNode = v2Nodes.stream()
+                .filter(node -> "docker-delivery".equals(node.getNodeCode()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(dockerNode.getVideoResourcesJson()).contains("BV1yGydYEE3H").contains("\"page\":191");
     }
 
     @Test

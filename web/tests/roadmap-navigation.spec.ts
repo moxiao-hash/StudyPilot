@@ -1,24 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, shallowMount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { http } from '@/services/http'
 import { roadmapApi } from '@/services/roadmap'
-import { courseApi } from '@/services/course'
 import router from '@/app/router'
 import AppShell from '@/components/AppShell.vue'
 import RoadmapView from '@/modules/roadmap/RoadmapView.vue'
 import StageView from '@/modules/roadmap/StageView.vue'
 import ModuleView from '@/modules/roadmap/ModuleView.vue'
 import NodeView from '@/modules/roadmap/NodeView.vue'
-import CourseCatalogView from '@/modules/course/CourseCatalogView.vue'
-import CourseDetailView from '@/modules/course/CourseDetailView.vue'
-import LessonView from '@/modules/course/LessonView.vue'
-import LegacyRoadmapBanner from '@/modules/course/components/LegacyRoadmapBanner.vue'
 import appShellSource from '@/components/AppShell.vue?raw'
-import courseCatalogSource from '@/modules/course/CourseCatalogView.vue?raw'
-import courseDetailSource from '@/modules/course/CourseDetailView.vue?raw'
-import lessonSource from '@/modules/course/LessonView.vue?raw'
 import type {
   RoadmapEnrollment,
   RoadmapMap,
@@ -239,17 +231,13 @@ describe('production roadmap routes', () => {
   })
 
   it.each([
-    ['/courses', 'courses', undefined, undefined],
-    ['/courses/java-ai', 'course-detail', 'slug', 'java-ai'],
-    ['/lessons/lesson-1', 'lesson', 'lessonId', 'lesson-1'],
-  ] as const)('keeps legacy route %s reachable with its original identity', (path, name, param, value) => {
+    '/courses',
+    '/courses/java-ai',
+    '/lessons/lesson-1',
+  ])('redirects retired course path %s cleanly to /roadmap', (path) => {
     const resolved = router.resolve(path)
 
-    expect(resolved.name).toBe(name)
-    expect(resolved.meta.legacy).toBe(true)
-    expect(resolved.meta.public).toBeUndefined()
-    expect(resolved.matched.at(-1)?.name).toBe(name)
-    if (param) expect(resolved.params[param]).toBe(value)
+    expect(resolved.matched.at(-1)?.redirect).toEqual({ name: 'roadmap' })
   })
 })
 
@@ -306,73 +294,5 @@ describe('roadmap-first navigation', () => {
   it('keeps the navigation declaration free of hidden course and duplicate today entries', () => {
     expect(appShellSource.match(/to: '\/today'/g)).toHaveLength(1)
     expect(appShellSource).not.toContain("to: '/courses'")
-  })
-})
-
-describe('legacy course entry guidance', () => {
-  const legacySources = [courseCatalogSource, courseDetailSource, lessonSource]
-
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
-  it('reuses the legacy roadmap banner in all three views without removing their APIs', () => {
-    legacySources.forEach((source) => {
-      expect(source).toContain('<LegacyRoadmapBanner />')
-      expect(source).not.toContain('.legacy-roadmap-banner')
-    })
-    expect(courseCatalogSource).toContain('courseApi.listCourses()')
-    expect(courseDetailSource).toContain('courseApi.getCourse(')
-    expect(lessonSource).toContain('courseApi.updateProgress(')
-    expect(lessonSource).toContain('courseApi.submitCheckpoint(')
-    expect(lessonSource).toContain('courseApi.generateLessonQuiz(')
-  })
-
-  it('exposes one visible status message linking to the current roadmap', async () => {
-    const bannerRouter = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/roadmap', component: { template: '<div />' } }],
-    })
-    await bannerRouter.push('/roadmap')
-    await bannerRouter.isReady()
-
-    const wrapper = mount(LegacyRoadmapBanner, {
-      global: { plugins: [bannerRouter] },
-    })
-
-    expect(wrapper.get('[role="status"]').isVisible()).toBe(true)
-    expect(wrapper.text()).toContain('旧版课程入口')
-    expect(wrapper.text()).toContain('现有课程与学习记录仍可使用')
-    expect(wrapper.get('a').text()).toBe('前往 Java + AI 学习路线 →')
-    expect(wrapper.get('a').attributes('href')).toBe('/roadmap')
-  })
-
-  it.each([
-    ['/courses', '/courses', CourseCatalogView, 'listCourses', undefined],
-    ['/courses/:slug', '/courses/java-ai', CourseDetailView, 'getCourse', 'java-ai'],
-    ['/lessons/:lessonId', '/lessons/lesson-1', LessonView, 'getLesson', 'lesson-1'],
-  ] as const)('shows the roadmap status banner on %s', async (routePath, path, view, apiMethod, id) => {
-    vi.spyOn(courseApi, apiMethod).mockReturnValue(new Promise(() => undefined) as never)
-    const legacyRouter = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: routePath, component: view },
-        { path: '/roadmap', component: { template: '<div />' } },
-      ],
-    })
-    await legacyRouter.push(path)
-    await legacyRouter.isReady()
-
-    const wrapper = shallowMount(view, {
-      global: {
-        plugins: [createPinia(), legacyRouter],
-        stubs: { RouterLink: false },
-      },
-    })
-    await flushPromises()
-
-    expect(wrapper.findComponent(LegacyRoadmapBanner).exists()).toBe(true)
-    if (id) expect(courseApi[apiMethod]).toHaveBeenCalledExactlyOnceWith(id)
-    else expect(courseApi[apiMethod]).toHaveBeenCalledExactlyOnceWith()
   })
 })

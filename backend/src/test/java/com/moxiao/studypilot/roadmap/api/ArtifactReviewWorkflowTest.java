@@ -1,7 +1,6 @@
 package com.moxiao.studypilot.roadmap.api;
 
 import com.moxiao.studypilot.agent.application.AgentGatewayException;
-import com.moxiao.studypilot.course.application.CourseCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.ArtifactReviewAiClient;
 import com.moxiao.studypilot.roadmap.application.ArtifactRunnerEvidenceVerifier;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
@@ -45,7 +44,6 @@ class ArtifactReviewWorkflowTest {
 
     @Autowired MockMvc mockMvc;
     @Autowired ObjectMapper objectMapper;
-    @Autowired CourseCatalogImporter courseCatalogImporter;
     @Autowired RoadmapCatalogImporter roadmapCatalogImporter;
     @Autowired ArtifactReviewPreviewJpaRepository previewRepository;
 
@@ -57,7 +55,6 @@ class ArtifactReviewWorkflowTest {
     @BeforeEach
     void setUp() {
         reset(evidenceVerifier, aiClient);
-        courseCatalogImporter.importCatalog();
         roadmapCatalogImporter.importCatalog();
     }
 

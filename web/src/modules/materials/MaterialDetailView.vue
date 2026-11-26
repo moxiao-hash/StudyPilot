@@ -112,6 +112,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { materialsApi } from '@/services/current/materials'
 import { describeError } from '@/services/http'
+import { useBusinessDataRefresh } from '@/composables/useBusinessDataRefresh'
 import { usePolling } from '@/composables/usePolling'
 import {
   materialCategoryLabels,
@@ -172,6 +173,7 @@ async function load() {
 }
 
 onMounted(load)
+useBusinessDataRefresh(() => load())
 </script>
 
 <style scoped>

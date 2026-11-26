@@ -31,8 +31,15 @@ export const inject = ['studyPilotControl', 'systemPrompt', 'tools', 'agents']
 // JSON includes source/identity framing, so this deliberately overestimates the
 // wire history. The extra 16KB accommodates summary instructions and tool framing.
 const COMPACTION_TRIGGER_BYTES = 32_000
+// Custom OpenAI-compatible providers allow up to 256KB request payloads
+// (`official_transport.mjs` `maxBodyBytes`). Leave 64KB headroom so Turn 2+ with
+// M5 tool schemas (~41KB baseline) does not force premature compaction.
+const CUSTOM_PROVIDER_COMPACTION_TRIGGER_BYTES = 192_000
 
-export function registerCompactionBudgetPolicy(ctx) {
+export function registerCompactionBudgetPolicy(ctx, config = {}) {
+  const triggerBytes = config?.customProvider === true
+    ? CUSTOM_PROVIDER_COMPACTION_TRIGGER_BYTES
+    : COMPACTION_TRIGGER_BYTES
   ctx.on('agent/pre-step', async ({ agent, messages, signal }, next) => {
     signal.throwIfAborted()
     const header = agent.session.requestHeader()
@@ -40,12 +47,21 @@ export function registerCompactionBudgetPolicy(ctx) {
       const bytes = Buffer.byteLength(JSON.stringify({
         header, messages: [...agent.session.deriveMessages(), ...messages],
       }), 'utf8')
-      if (bytes >= COMPACTION_TRIGGER_BYTES) {
+      if (bytes >= triggerBytes) {
         const compaction = ctx.get('compaction')
         if (compaction === undefined) throw Error('native compaction unavailable at transport pressure')
         // This is local transport pressure, not a claimed provider rejection.
         // Reuse the native balanced overflow range and its durable transaction.
-        await compaction.compactIfNeeded(agent, 'context-overflow', signal)
+        try {
+          await compaction.compactIfNeeded(agent, 'context-overflow', signal)
+        } catch (error) {
+          signal.throwIfAborted()
+          emit({
+            type: 'log',
+            level: 'warn',
+            message: `transport pre-step compaction failed: ${error instanceof Error ? error.message : String(error)}; continuing the turn`,
+          })
+        }
         signal.throwIfAborted()
       }
     }
@@ -805,7 +821,7 @@ async function main(ctx, config = {}) {
 export function apply(ctx, config) {
   registerRuntimeContext(ctx, config)
   if (config.transport === 'official' || config.transport === 'fake-wire') {
-    registerCompactionBudgetPolicy(ctx)
+    registerCompactionBudgetPolicy(ctx, config)
   }
   const ready = ctx.get('appReady')
   const start = () => {
