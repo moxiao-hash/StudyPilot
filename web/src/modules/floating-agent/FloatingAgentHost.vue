@@ -234,7 +234,7 @@
             class="chat-composer"
             data-testid="chat-composer"
             rows="1"
-            placeholder="输入消息…（支持粘贴截图或拖拽文件）"
+            placeholder="输入消息，支持粘贴或拖拽附件"
             aria-label="输入消息"
             @input="onComposerInput"
             @keydown.enter="onComposerEnter"
@@ -699,8 +699,15 @@ function onTriggerClick() {
 
 function resizeComposer(el: HTMLTextAreaElement | null) {
   if (!el) return
-  el.style.height = 'auto'
-  el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+  if (!el.value) {
+    el.style.height = '36px'
+    el.style.overflowY = 'hidden'
+    return
+  }
+  el.style.height = '36px'
+  const next = Math.min(Math.max(el.scrollHeight, 36), 120)
+  el.style.height = `${next}px`
+  el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden'
 }
 
 function onComposerInput(event: Event) {
@@ -1078,19 +1085,22 @@ onBeforeUnmount(() => {
 }
 
 .chat-composer {
+  box-sizing: border-box;
   min-width: 0;
   width: 0;
   flex: 1;
-  max-height: 132px;
-  padding: 8px 12px;
+  height: 36px;
+  min-height: 36px;
+  max-height: 120px;
+  padding: 7px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   font-size: 13px;
   font-family: inherit;
-  line-height: 1.45;
+  line-height: 20px;
   outline: none;
   resize: none;
-  overflow-y: auto;
+  overflow-y: hidden;
   overscroll-behavior: contain;
 }
 
@@ -1099,12 +1109,18 @@ onBeforeUnmount(() => {
 .btn-send,
 .btn-steer,
 .btn-stop {
+  box-sizing: border-box;
   flex: 0 0 auto;
-  padding: 8px 14px;
+  height: 36px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
 }
 
@@ -1118,9 +1134,10 @@ onBeforeUnmount(() => {
 }
 
 .btn-attach {
+  box-sizing: border-box;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   background: #f8fafc;
