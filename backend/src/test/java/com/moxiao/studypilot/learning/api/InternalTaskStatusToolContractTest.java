@@ -190,6 +190,47 @@ class InternalTaskStatusToolContractTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void agentCanRevertCompletedTaskBackToTodo() throws Exception {
+        Registration owner = registerUser("revert-todo-owner");
+        String taskId = createConfirmedTask(owner, "恢复为待完成任务");
+
+        changeTaskStatus(taskId, """
+                {
+                  "ownerId": "%s",
+                  "idempotencyKey": "task-action:complete-before-revert:%d",
+                  "expectedVersion": 1,
+                  "status": "COMPLETED",
+                  "actualMinutes": 15,
+                  "reason": "先完成任务"
+                }
+                """.formatted(owner.userId(), System.nanoTime()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.version").value(2));
+
+        changeTaskStatus(taskId, """
+                {
+                  "ownerId": "%s",
+                  "idempotencyKey": "task-action:revert-todo:%d",
+                  "expectedVersion": 2,
+                  "status": "TODO",
+                  "reason": "用户要求恢复为待完成"
+                }
+                """.formatted(owner.userId(), System.nanoTime()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TODO"))
+                .andExpect(jsonPath("$.version").value(3))
+                .andExpect(jsonPath("$.completedAt").isEmpty())
+                .andExpect(jsonPath("$.actualMinutes").isEmpty());
+
+        mockMvc.perform(get("/api/learning-tasks/{taskId}/history", taskId)
+                        .header("Authorization", "Bearer " + owner.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].fromStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$[0].toStatus").value("TODO"));
+    }
+
     private org.springframework.test.web.servlet.ResultActions changeTaskStatus(
             String taskId,
             String request

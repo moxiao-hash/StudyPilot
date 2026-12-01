@@ -28,9 +28,6 @@ public record InternalChangeTaskStatusRequest(
     public InternalChangeTaskStatusRequest {
         idempotencyKey = idempotencyKey == null ? null : idempotencyKey.trim();
         reason = reason == null ? null : reason.trim();
-        if (status == LearningTaskStatus.TODO) {
-            throw new IllegalArgumentException("Agent 任务操作不支持把任务改回 TODO");
-        }
         if (status == LearningTaskStatus.DEFERRED && scheduledDate == null) {
             throw new IllegalArgumentException("延期任务必须提供新的安排日期");
         }
