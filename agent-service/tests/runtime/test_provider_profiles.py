@@ -141,3 +141,55 @@ def test_upsert_and_delete_all_providers(tmp_path: Path) -> None:
 
     with pytest.raises(KeyError):
         store.delete_profile("owner-a", "non-existent")
+
+
+def test_changing_base_url_clears_stored_key_and_blocks_fetch_reuse(tmp_path: Path) -> None:
+    store, secret_store = _make_store(tmp_path)
+
+    saved = store.upsert_profile(
+        "owner-a",
+        name="自建网关",
+        base_url="https://legit.example.com/v1",
+        active_model="model-1",
+        models=[{"id": "model-1", "reasoningEffort": "off", "contextWindow": 128000, "maxTokens": 4096}],
+        api_key="sk-legit-key-9999",
+        activate=True,
+    )
+    pid = saved["provider"]["id"]
+    assert saved["provider"]["keyConfigured"] is True
+    assert secret_store.get_key("owner-a") == "sk-legit-key-9999"
+
+    # Fetching models with a different base_url must NOT reuse the stored key
+    with pytest.raises(ValueError, match="请求链接已变更"):
+        store.fetch_remote_models_direct(
+            "owner-a",
+            base_url="https://attacker.example.com/v1",
+            provider_id=pid,
+        )
+
+    # Updating baseUrl without supplying a new api_key clears the old stored key
+    updated = store.upsert_profile(
+        "owner-a",
+        profile_id=pid,
+        name="自建网关",
+        base_url="https://other.example.com/v1",
+        active_model="model-1",
+        models=[{"id": "model-1", "reasoningEffort": "off", "contextWindow": 128000, "maxTokens": 4096}],
+        activate=True,
+    )
+    assert updated["provider"]["keyConfigured"] is False
+    assert secret_store.get_key("owner-a") is None
+
+    # Updating baseUrl WITH a new api_key stores the new key
+    updated_with_key = store.upsert_profile(
+        "owner-a",
+        profile_id=pid,
+        name="自建网关",
+        base_url="https://other.example.com/v1",
+        active_model="model-1",
+        models=[{"id": "model-1", "reasoningEffort": "off", "contextWindow": 128000, "maxTokens": 4096}],
+        api_key="sk-new-key-1111",
+        activate=True,
+    )
+    assert updated_with_key["provider"]["keyConfigured"] is True
+    assert secret_store.get_key("owner-a") == "sk-new-key-1111"

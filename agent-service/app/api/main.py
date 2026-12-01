@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -17,6 +18,7 @@ import secrets
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
@@ -184,6 +186,7 @@ def create_app(
     task_action_fixture: bool = False,
     official_task_preview: bool = False,
     internal_service_token: str | None = None,
+    require_business_auth: bool = False,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -541,6 +544,42 @@ def create_app(
 
         return worker
 
+    verified_business_tokens: dict[str, tuple[float, str]] = {}
+    business_auth_lock = threading.Lock()
+
+    def _assert_business_session(request: Request) -> None:
+        token = (request.headers.get("x-studypilot-business-token") or "").strip()
+        if not token:
+            auth_header = (request.headers.get("authorization") or "").strip()
+            if auth_header.lower().startswith("bearer "):
+                token = auth_header[7:].strip()
+        if not token:
+            raise HTTPException(401, "请先登录 StudyPilot 账号后再访问 AI 助手与模型配置")
+
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now = time.monotonic()
+        with business_auth_lock:
+            cached = verified_business_tokens.get(digest)
+            if cached is not None and cached[0] > now:
+                return
+
+        try:
+            identity = business_client.identity(token)
+        except BusinessAuthError as exc:
+            with business_auth_lock:
+                verified_business_tokens.pop(digest, None)
+            raise HTTPException(401, "StudyPilot 登录会话无效或已过期，请重新登录") from exc
+        except BusinessClientError as exc:
+            raise HTTPException(503, "无法验证 StudyPilot 登录状态，请确认业务后端在线") from exc
+
+        owner_id = str(identity.get("ownerId") or "")
+        with business_auth_lock:
+            if len(verified_business_tokens) > 256:
+                expired = [k for k, v in verified_business_tokens.items() if v[0] <= now]
+                for k in expired:
+                    verified_business_tokens.pop(k, None)
+            verified_business_tokens[digest] = (now + 15.0, owner_id)
+
     def _assert_official_access(request: Request) -> None:
         if not access.enabled:
             raise HTTPException(403, "official development trial is disabled")
@@ -551,6 +590,8 @@ def create_app(
             raise HTTPException(403, "unapproved or missing Origin")
         if request.headers.get("host") not in access.allowed_hosts:
             raise HTTPException(403, "unapproved or missing Host")
+        if require_business_auth:
+            _assert_business_session(request)
         # 集中访问分支：
         if access.access_mode == "local-direct":
             # 直连模式：经由精确 Origin/Host/回环 peer 校验，无需 Bearer 控制令牌

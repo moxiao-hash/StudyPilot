@@ -300,6 +300,7 @@ class ProviderProfileStore:
             bucket = self._ensure_owner(owner)
             pid = (profile_id or "").strip() or f"provider-{secrets.token_hex(4)}"
             existing = next((p for p in bucket["profiles"] if p["id"] == pid), None)
+            base_url_changed = existing is not None and existing.get("baseUrl") != clean_url
             record = {
                 "id": pid,
                 "name": clean_name,
@@ -317,6 +318,8 @@ class ProviderProfileStore:
                 self._clear_provider_key(owner, pid)
             elif api_key is not None and api_key.strip():
                 self._set_provider_key(owner, pid, api_key)
+            elif base_url_changed:
+                self._clear_provider_key(owner, pid)
 
             if activate or not bucket.get("activeProviderId") or (existing is None and len(bucket["profiles"]) == 1):
                 bucket["activeProviderId"] = pid
@@ -375,20 +378,27 @@ class ProviderProfileStore:
     ) -> dict:
         resolved_url = (base_url or "").strip()
         resolved_key = (api_key or "").strip()
+        url_matches_saved = True
         with self._lock:
             bucket = self._ensure_owner(owner)
             if provider_id:
                 target = next((p for p in bucket["profiles"] if p["id"] == provider_id), None)
                 if target is not None:
-                    if not resolved_url:
+                    if resolved_url:
+                        normalized = normalize_https_base_url(resolved_url)
+                        url_matches_saved = (normalized == target["baseUrl"])
+                    else:
                         resolved_url = target["baseUrl"]
-                    if not resolved_key:
+                        url_matches_saved = True
+                    if not resolved_key and url_matches_saved:
                         resolved_key = self._get_provider_key(owner, provider_id) or ""
                         if not resolved_key and bucket["activeProviderId"] == provider_id:
                             resolved_key = self._secret_store.get_key(owner) or ""
 
         clean_url = normalize_https_base_url(resolved_url)
         if not resolved_key:
+            if not url_matches_saved:
+                raise ValueError("请求链接已变更，请重新填写 API Key 后再获取模型列表")
             raise ValueError("请先填写或保存 API Key，再自动获取模型列表")
 
         # Try OpenAI-compatible /v1/models first when base_url doesn't end with /v1, then /models

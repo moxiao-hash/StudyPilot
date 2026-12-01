@@ -273,7 +273,10 @@ export async function getKeyStatus(baseUrl: string): Promise<KeyStatusResult> {
     const body = await Promise.race([
       (async () => {
         const resp = await fetch(`${baseUrl}/settings/key`, {
-          headers: authHeaders(baseUrl), signal: controller.signal, redirect: 'error', credentials: 'omit',
+          headers: { ...authHeaders(baseUrl), ...businessHeaders(baseUrl) },
+          signal: controller.signal,
+          redirect: 'error',
+          credentials: 'omit',
         })
         return parseEnvelope(resp)
       })(),
@@ -303,7 +306,10 @@ export async function submitKey(baseUrl: string, key: string): Promise<void> {
 /** 撤销本地开发临时 API Key 并清空。 */
 export async function clearKey(baseUrl: string): Promise<void> {
   const resp = await fetch(`${baseUrl}/settings/key`, {
-    method: 'DELETE', headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
+    method: 'DELETE',
+    headers: { ...authHeaders(baseUrl), ...businessHeaders(baseUrl) },
+    redirect: 'error',
+    credentials: 'omit',
   })
   await parseEnvelope(resp)
 }
@@ -335,7 +341,9 @@ export interface ProviderListResponse {
 
 export async function listModelProviders(baseUrl: string): Promise<ProviderListResponse> {
   const resp = await fetch(`${baseUrl}/settings/providers`, {
-    headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
+    headers: { ...authHeaders(baseUrl), ...businessHeaders(baseUrl) },
+    redirect: 'error',
+    credentials: 'omit',
   })
   const body = await parseEnvelope(resp)
   if (body.accessMode === 'local-direct') setDirectMode(baseUrl, true)
@@ -370,7 +378,10 @@ export async function activateModelProvider(baseUrl: string, providerId: string)
 
 export async function deleteModelProvider(baseUrl: string, providerId: string): Promise<ProviderListResponse> {
   const resp = await fetch(`${baseUrl}/settings/providers/${encodeURIComponent(providerId)}`, {
-    method: 'DELETE', headers: authHeaders(baseUrl), redirect: 'error', credentials: 'omit',
+    method: 'DELETE',
+    headers: { ...authHeaders(baseUrl), ...businessHeaders(baseUrl) },
+    redirect: 'error',
+    credentials: 'omit',
   })
   return (await parseEnvelope(resp)) as unknown as ProviderListResponse
 }

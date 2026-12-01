@@ -46,6 +46,11 @@ def main() -> None:
     ledger_path = runtime_dir / "official-live-ledger.json"
     budget_manager = TrialBudgetManager(file_path=ledger_path, bootstrap=not ledger_path.exists())
 
+    require_business_auth = (
+        os.environ.get("AGENT_REQUIRE_BUSINESS_AUTH", "1").strip().lower()
+        not in ("0", "false", "no")
+    )
+
     app = create_app(
         state_dir=runtime_dir / "agent-state",
         integration={
@@ -68,6 +73,7 @@ def main() -> None:
         business_binding_manager=binding_manager,
         task_action_fixture=False,
         official_task_preview=True,
+        require_business_auth=require_business_auth,
     )
 
     host = os.environ.get("AGENT_HOST") or "127.0.0.1"
