@@ -8,17 +8,23 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import mimetypes
 import os
+import re
 import secrets
+import subprocess
+import tempfile
 import threading
+import urllib.parse
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 from decimal import Decimal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from app.integration.worker import ControlWorker, WorkerOpError, build_worker_command
 from app.runtime.config import OfficialTrialAccess, is_loopback_host
@@ -1235,6 +1241,189 @@ def create_app(
         manager.mark_worker_started(sid, worker.pid or 0, worker.ready_info)
         return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid, "configVersion": rec.config_version, "runtimeSource": _runtime_source(manager.get(sid))}))
 
+    MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
+    ATTACHMENTS_ROOT = Path(
+        os.environ.get("STUDYPILOT_AGENT_ATTACHMENTS_DIR")
+        or (Path(__file__).resolve().parents[2] / ".runtime" / "attachments")
+    )
+    SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+    IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+    TEXT_EXTS = {
+        ".txt", ".md", ".markdown", ".java", ".py", ".ts", ".tsx", ".js", ".jsx",
+        ".vue", ".json", ".xml", ".yml", ".yaml", ".sql", ".csv", ".log", ".html",
+        ".css", ".sh", ".properties", ".conf", ".ini", ".toml", ".c", ".cpp", ".h",
+        ".hpp", ".go", ".rs", ".kt", ".gradle",
+    }
+
+    def _safe_id(value: str, label: str) -> str:
+        if not SAFE_ID_RE.match(value or ""):
+            raise HTTPException(status_code=400, detail=f"invalid {label}")
+        return value
+
+    def _sanitize_filename(raw_name: str) -> str:
+        decoded = urllib.parse.unquote(raw_name or "").strip()
+        base = Path(decoded.replace("\\", "/")).name
+        cleaned = re.sub(r"[\x00-\x1f/\\<>:\"|?*]", "_", base).strip(" .")
+        return (cleaned or "attachment")[:180]
+
+    def _format_bytes(size: int) -> str:
+        if size < 1024:
+            return f"{size} B"
+        if size < 1024 * 1024:
+            return f"{size / 1024:.1f} KB"
+        return f"{size / (1024 * 1024):.1f} MB"
+
+    def _build_llm_image_sidecar(raw_path: Path, content_type: str, sidecar_path: Path) -> None:
+        max_raw_bytes = 4 * 1024 * 1024
+        mime = content_type if content_type.startswith("image/") else "image/png"
+        data: bytes | None = None
+        if raw_path.stat().st_size <= max_raw_bytes and mime in {"image/png", "image/jpeg", "image/webp", "image/gif"}:
+            data = raw_path.read_bytes()
+        elif Path("/usr/bin/sips").exists():
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+            try:
+                proc = subprocess.run(
+                    ["/usr/bin/sips", "-Z", "1600", "-s", "format", "jpeg", "-s", "formatOptions", "82", str(raw_path), "--out", str(tmp_path)],
+                    capture_output=True,
+                    timeout=20,
+                    check=False,
+                )
+                if proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0:
+                    data = tmp_path.read_bytes()
+                    mime = "image/jpeg"
+            finally:
+                tmp_path.unlink(missing_ok=True)
+        if data is None and raw_path.stat().st_size <= 15 * 1024 * 1024:
+            data = raw_path.read_bytes()
+        if data is None:
+            return
+        b64 = base64.b64encode(data).decode("ascii")
+        sidecar_path.write_text(
+            json.dumps({"dataUrl": f"data:{mime};base64,{b64}", "contentType": mime}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def _extract_text_preview(raw_path: Path, content_type: str, ext: str) -> str | None:
+        if not (content_type.startswith("text/") or ext in TEXT_EXTS):
+            return None
+        try:
+            with raw_path.open("rb") as fh:
+                chunk = fh.read(256 * 1024)
+            text = chunk.decode("utf-8", errors="replace").strip()
+            if not text:
+                return None
+            if len(text) > 16000:
+                return text[:16000] + "\n... (内容过长已截断)"
+            return text
+        except OSError:
+            return None
+
+    @app.post("/agent/v1/sessions/{sid}/attachments")
+    async def upload_attachment(sid: str, request: Request) -> JSONResponse:
+        rid = _new_rid()
+        _authorize_session(sid, request, {}, require_key=False)
+        safe_sid = _safe_id(sid, "sessionId")
+        rec = manager.get(sid)
+        if rec is None:
+            return _err_response(rid, NotFound(f"unknown session {sid}"))
+
+        content_length_raw = request.headers.get("content-length")
+        if content_length_raw:
+            try:
+                if int(content_length_raw) > MAX_ATTACHMENT_BYTES:
+                    return JSONResponse(
+                        _envelope(rid, "REJECTED", error={"code": "PAYLOAD_TOO_LARGE", "message": "单个文件不能超过 100MB"}),
+                        status_code=413,
+                    )
+            except ValueError:
+                pass
+
+        raw_name = request.query_params.get("filename") or request.headers.get("x-attachment-filename") or "attachment"
+        filename = _sanitize_filename(raw_name)
+        ext = Path(filename).suffix.lower()
+        raw_ct = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        guessed_ct, _ = mimetypes.guess_type(filename)
+        content_type = raw_ct if raw_ct and raw_ct != "application/octet-stream" else (guessed_ct or "application/octet-stream")
+        is_image = content_type.startswith("image/") or ext in IMAGE_EXTS
+        if is_image and not content_type.startswith("image/"):
+            content_type = guessed_ct or "image/png"
+
+        attachment_id = f"att_{secrets.token_hex(12)}"
+        session_dir = ATTACHMENTS_ROOT / safe_sid
+        session_dir.mkdir(parents=True, exist_ok=True)
+        stored_name = f"{attachment_id}__{filename}"
+        file_path = session_dir / stored_name
+
+        total_bytes = 0
+        try:
+            with file_path.open("wb") as out_fh:
+                async for chunk in request.stream():
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_ATTACHMENT_BYTES:
+                        raise ValueError("PAYLOAD_TOO_LARGE")
+                    out_fh.write(chunk)
+        except ValueError as exc:
+            file_path.unlink(missing_ok=True)
+            if str(exc) == "PAYLOAD_TOO_LARGE":
+                return JSONResponse(
+                    _envelope(rid, "REJECTED", error={"code": "PAYLOAD_TOO_LARGE", "message": "单个文件不能超过 100MB"}),
+                    status_code=413,
+                )
+            raise
+
+        if total_bytes == 0:
+            file_path.unlink(missing_ok=True)
+            return JSONResponse(
+                _envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": "不能上传空文件"}),
+                status_code=400,
+            )
+
+        extracted_text = None
+        if is_image:
+            _build_llm_image_sidecar(file_path, content_type, session_dir / f"{attachment_id}.llm.json")
+        else:
+            extracted_text = _extract_text_preview(file_path, content_type, ext)
+
+        meta = {
+            "attachmentId": attachment_id,
+            "filename": filename,
+            "contentType": content_type,
+            "sizeBytes": total_bytes,
+            "isImage": is_image,
+            "storedName": stored_name,
+            "extractedText": extracted_text,
+        }
+        (session_dir / f"{attachment_id}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+
+        return JSONResponse({
+            **_envelope(rid, "ACCEPTED"),
+            "attachment": {
+                "attachmentId": attachment_id,
+                "filename": filename,
+                "contentType": content_type,
+                "sizeBytes": total_bytes,
+                "isImage": is_image,
+                "previewUrl": f"/agent/v1/sessions/{safe_sid}/attachments/{attachment_id}",
+            },
+        })
+
+    @app.get("/agent/v1/sessions/{sid}/attachments/{attachment_id}")
+    async def get_attachment(sid: str, attachment_id: str) -> FileResponse:
+        safe_sid = _safe_id(sid, "sessionId")
+        safe_att = _safe_id(attachment_id, "attachmentId")
+        session_dir = ATTACHMENTS_ROOT / safe_sid
+        meta_path = session_dir / f"{safe_att}.meta.json"
+        if not meta_path.exists():
+            raise HTTPException(status_code=404, detail="attachment not found")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        file_path = session_dir / str(meta["storedName"])
+        if not file_path.exists():
+            raise HTTPException(status_code=404, detail="attachment file missing")
+        return FileResponse(path=file_path, media_type=meta.get("contentType") or "application/octet-stream", filename=meta.get("filename"))
+
     @app.post("/agent/v1/sessions/{sid}/prompt")
     async def prompt(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
@@ -1243,8 +1432,34 @@ def create_app(
         prompt_payload = body.get("prompt") or {}
         message_id = str(prompt_payload.get("messageId") or "")
         content = str(prompt_payload.get("content") or "")
-        if not message_id or not content:
-            return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": "prompt.messageId and prompt.content are required"}), status_code=400)
+        raw_attachments = prompt_payload.get("attachments") or []
+        if not message_id or (not content.strip() and not raw_attachments):
+            return JSONResponse(_envelope(rid, "REJECTED", error={"code": "INVALID_REQUEST", "message": "prompt.messageId and prompt.content or attachments are required"}), status_code=400)
+
+        display_content = content.strip() if content.strip() else "请查看我上传的附件。"
+        worker_parts = [display_content]
+        if isinstance(raw_attachments, list) and raw_attachments:
+            safe_sid = _safe_id(sid, "sessionId")
+            session_dir = ATTACHMENTS_ROOT / safe_sid
+            for item in raw_attachments:
+                if not isinstance(item, dict):
+                    continue
+                att_id = str(item.get("attachmentId") or "")
+                if not SAFE_ID_RE.match(att_id):
+                    continue
+                meta_path = session_dir / f"{att_id}.meta.json"
+                if not meta_path.exists():
+                    continue
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                fname = meta.get("filename") or "attachment"
+                fsize = _format_bytes(int(meta.get("sizeBytes") or 0))
+                if meta.get("isImage"):
+                    worker_parts.append(f"[图片附件: {fname} ({fsize})] [[SP_IMG:{safe_sid}/{att_id}]]")
+                elif meta.get("extractedText"):
+                    worker_parts.append(f"[文件附件: {fname} ({fsize})]\n```\n{meta['extractedText']}\n```")
+                else:
+                    worker_parts.append(f"[文件附件: {fname} ({fsize}, {meta.get('contentType', 'binary')})，二进制文件已保存]")
+        worker_content = "\n\n".join(worker_parts)
         try:
             clean_context = _sanitize_client_context(
                 body.get("clientContext") if "clientContext" in body else prompt_payload.get("clientContext")
@@ -1267,7 +1482,7 @@ def create_app(
             result = await asyncio.to_thread(worker.call, "prompt", {
                 "sessionId": sid,
                 "messageId": message_id,
-                "content": content,
+                "content": worker_content,
                 **({"clientContext": clean_context} if clean_context is not None else {}),
             })
         except WorkerOpError as exc:
@@ -1294,7 +1509,7 @@ def create_app(
         manager.record_user_message(
             sid,
             message_id=message_id,
-            content=content,
+            content=display_content,
             turn_id=turn_id,
             kind="prompt",
             client_context=clean_context,

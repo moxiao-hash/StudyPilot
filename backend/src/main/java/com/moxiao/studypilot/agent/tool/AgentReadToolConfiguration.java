@@ -187,15 +187,19 @@ public class AgentReadToolConfiguration {
         return read(mapper, "assessment.wrong_questions.list", "ASSESSMENT",
                 Map.of("status", "string", "chapterKey", "string",
                         "page", "integer", "size", "integer"), Set.of(),
-                (context, arguments) -> service.list(
-                        context.ownerId(),
-                        arguments.hasNonNull("status")
-                                ? WrongQuestionStatus.valueOf(text(arguments, "status"))
-                                : WrongQuestionStatus.ACTIVE,
-                        arguments.hasNonNull("chapterKey")
-                                ? text(arguments, "chapterKey") : null,
-                        arguments.hasNonNull("page") ? arguments.get("page").asInt() : 0,
-                        arguments.hasNonNull("size") ? arguments.get("size").asInt() : 20));
+                (context, arguments) -> {
+                    String rawStatus = arguments.hasNonNull("status")
+                            ? text(arguments, "status").trim() : "";
+                    WrongQuestionStatus status = rawStatus.isEmpty()
+                            ? WrongQuestionStatus.ACTIVE
+                            : WrongQuestionStatus.valueOf(rawStatus.toUpperCase());
+                    String chapterKey = arguments.hasNonNull("chapterKey")
+                            && !text(arguments, "chapterKey").isBlank()
+                            ? text(arguments, "chapterKey") : null;
+                    int page = arguments.hasNonNull("page") ? arguments.get("page").asInt() : 0;
+                    int size = arguments.hasNonNull("size") ? arguments.get("size").asInt() : 20;
+                    return service.list(context.ownerId(), status, chapterKey, page, size).items();
+                });
     }
 
     @Bean

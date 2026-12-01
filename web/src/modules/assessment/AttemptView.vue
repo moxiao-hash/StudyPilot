@@ -14,7 +14,10 @@
             />
           </p>
         </div>
-        <RouterLink to="/mastery" class="btn btn-secondary">查看掌握度</RouterLink>
+        <div class="row">
+          <RouterLink to="/roadmap" class="btn btn-secondary">返回学习路线</RouterLink>
+          <RouterLink to="/mastery" class="btn btn-secondary">查看掌握度</RouterLink>
+        </div>
       </div>
 
       <!-- 异步评分中 -->
@@ -62,11 +65,16 @@
             {{ result.correct ? '正确' : '错误' }}
           </span>
           <span class="tag">{{ result.knowledgePoint }}</span>
-          <span class="muted" style="font-size: 12px">评分方式：{{ result.evaluationMethod }}</span>
+          <span class="muted" style="font-size: 12px">评分方式：{{ evaluationMethodLabel(result.evaluationMethod) }}</span>
           <span v-if="result.score !== null" class="spacer" />
           <span v-if="result.score !== null" class="mono">{{ result.score }} 分</span>
         </div>
-        <h2 v-if="result.questionText" class="result-question">{{ result.questionText }}</h2>
+        <div
+          v-if="result.questionText"
+          class="result-question markdown-body"
+          data-testid="result-question"
+          v-html="renderQuestionMarkdown(result.questionText)"
+        />
         <div v-if="result.type !== 'CODING'" class="answer-comparison">
           <div class="answer-box submitted">
             <span>你的答案</span>
@@ -81,10 +89,62 @@
           <div class="answer-box submitted"><span>你的代码</span><pre class="mono">{{ result.codeAnswer }}</pre></div>
           <div class="answer-box expected"><span>参考实现</span><pre class="mono">{{ result.referenceAnswer }}</pre></div>
         </div>
-        <p v-if="result.explanation" class="explanation">{{ result.explanation }}</p>
+        <div v-if="result.explanation" class="explanation-box">
+          <div class="explanation-title">答案解析</div>
+          <div class="explanation-content markdown-body" v-html="renderQuestionMarkdown(result.explanation)" />
+        </div>
         <details v-if="result.evaluation" class="evaluation-detail">
-          <summary class="muted" style="cursor: pointer; font-size: 13px">查看 AI 评价详情</summary>
-          <pre class="mono evaluation-json">{{ prettyJson(result.evaluation) }}</pre>
+          <summary class="evaluation-summary">查看 AI 评价详情</summary>
+          <div
+            v-if="parseEvaluation(result.evaluation)"
+            class="ai-evaluation-card"
+            data-testid="ai-evaluation-card"
+          >
+            <div v-if="parseEvaluation(result.evaluation)!.dimensions.length" class="eval-dimensions">
+              <div
+                v-for="dim in parseEvaluation(result.evaluation)!.dimensions"
+                :key="dim.label"
+                class="eval-dim"
+              >
+                <div class="eval-dim__top">
+                  <span>{{ dim.label }}</span>
+                  <strong>{{ dim.score }} / {{ dim.max }}</strong>
+                </div>
+                <div class="eval-dim__track">
+                  <div
+                    class="eval-dim__fill"
+                    :style="{ width: `${Math.min(100, Math.round((dim.score / dim.max) * 100))}%` }"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div v-if="parseEvaluation(result.evaluation)!.feedback" class="eval-block">
+              <div class="eval-block__title">总体评价</div>
+              <div
+                class="eval-feedback markdown-body"
+                v-html="renderQuestionMarkdown(parseEvaluation(result.evaluation)!.feedback)"
+              />
+            </div>
+
+            <div v-if="parseEvaluation(result.evaluation)!.issues.length" class="eval-block">
+              <div class="eval-block__title">改进建议</div>
+              <ul class="eval-issues">
+                <li
+                  v-for="(issue, ii) in parseEvaluation(result.evaluation)!.issues"
+                  :key="ii"
+                  class="markdown-body"
+                  v-html="renderQuestionMarkdown(issue)"
+                />
+              </ul>
+            </div>
+
+            <div v-if="parseEvaluation(result.evaluation)!.suggestedCode" class="eval-block">
+              <div class="eval-block__title">参考优化代码</div>
+              <pre class="mono suggested-code">{{ parseEvaluation(result.evaluation)!.suggestedCode }}</pre>
+            </div>
+          </div>
+          <pre v-else class="mono evaluation-json">{{ prettyJson(result.evaluation) }}</pre>
         </details>
       </div>
 
@@ -117,18 +177,20 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { assessmentApi } from '@/services/current/assessment'
 import { describeError } from '@/services/http'
 import { usePolling } from '@/composables/usePolling'
 import { useToastStore } from '@/stores/toast'
 import { attemptStatusLabels } from '@/utils/labels'
+import { renderQuestionMarkdown } from '@/utils/questionMarkdown'
 import type { QuizAttempt } from '@/types/api'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 
 const route = useRoute()
+const router = useRouter()
 const toast = useToastStore()
 const attemptId = route.params.id as string
 
@@ -170,12 +232,61 @@ function initSelfAssess() {
   }
 }
 
+interface ParsedEvaluation {
+  dimensions: Array<{ label: string; score: number; max: number }>
+  feedback: string
+  issues: string[]
+  suggestedCode: string
+}
+
+function parseEvaluation(value: unknown): ParsedEvaluation | null {
+  let obj: Record<string, unknown> | null = null
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>
+      }
+    } catch {
+      return null
+    }
+  } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+    obj = value as Record<string, unknown>
+  }
+  if (!obj) return null
+
+  const specs: Array<[string, string, number]> = [
+    ['correctness', '正确性', 40],
+    ['completeness', '完整性', 25],
+    ['edgeCases', '边界处理', 20],
+    ['clarityEfficiency', '代码规范与清晰度', 15],
+  ]
+  const dimensions = specs
+    .filter(([key]) => typeof obj![key] === 'number')
+    .map(([key, label, max]) => ({ label, score: obj![key] as number, max }))
+
+  const feedback = typeof obj.feedback === 'string' ? obj.feedback.trim() : ''
+  const issues = Array.isArray(obj.issues)
+    ? obj.issues.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : []
+  const suggestedCode = typeof obj.suggestedCode === 'string' ? obj.suggestedCode.trim() : ''
+
+  if (!dimensions.length && !feedback && !issues.length && !suggestedCode) return null
+  return { dimensions, feedback, issues, suggestedCode }
+}
+
 function prettyJson(value: unknown): string {
   try {
     return JSON.stringify(value, null, 2)
   } catch {
     return String(value)
   }
+}
+
+function evaluationMethodLabel(method?: string): string {
+  if (method === 'AI_EVALUATED' || method === 'AI_RUBRIC') return 'AI 评分'
+  if (method === 'DETERMINISTIC') return '客观判分'
+  return method || '自动评分'
 }
 
 function formatAnswers(answers: string[] | undefined): string {
@@ -200,7 +311,8 @@ async function onSelfAssess() {
   selfAssessing.value = true
   try {
     await assessmentApi.selfAssess(attemptId, { ratings })
-    toast.success('自评已提交，掌握度已更新')
+    toast.success('自评已提交，掌握度已更新，正在返回学习路线…')
+    await router.push('/roadmap')
   } catch (e) {
     toast.error(describeError(e))
   } finally {
@@ -248,7 +360,53 @@ onMounted(load)
 
 .review-progress { display: flex; align-items: center; justify-content: space-between; }
 .review-progress p { margin: 5px 0 0; }
-.result-question { font-size: 17px; line-height: 1.55; margin: 14px 0; }
+.result-question {
+  font-size: 15px;
+  font-weight: 450;
+  line-height: 1.75;
+  color: var(--color-text);
+  margin: 12px 0 14px;
+}
+
+.markdown-body :deep(p) {
+  margin: 0.45em 0;
+}
+
+.markdown-body :deep(p:first-child) {
+  margin-top: 0;
+}
+
+.markdown-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.markdown-body :deep(code) {
+  padding: 0.14em 0.4em;
+  border-radius: 5px;
+  background: rgba(79, 70, 229, 0.08);
+  color: #312e81;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.markdown-body :deep(pre) {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid #2b3245;
+  border-radius: 10px;
+  background: #151925;
+  overflow-x: auto;
+  line-height: 1.6;
+}
+
+.markdown-body :deep(pre code) {
+  padding: 0;
+  background: transparent;
+  color: #e8ecf5;
+  font-size: 13px;
+  white-space: pre;
+}
+
 .answer-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .answer-box { border-radius: 8px; padding: 12px; }
 .answer-box span { display: block; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
@@ -260,15 +418,125 @@ onMounted(load)
   .answer-comparison { grid-template-columns: 1fr; }
 }
 
-.explanation {
-  font-size: 13px;
+.explanation-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid var(--color-border);
+}
+
+.explanation-title {
+  font-size: 12px;
+  font-weight: 700;
   color: var(--color-text-secondary);
-  margin: 0;
-  white-space: pre-wrap;
+  margin-bottom: 6px;
+}
+
+.explanation-content {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--color-text-secondary);
 }
 
 .evaluation-detail {
-  margin-top: 8px;
+  margin-top: 10px;
+}
+
+.evaluation-summary {
+  cursor: pointer;
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ai-evaluation-card {
+  display: grid;
+  gap: 14px;
+  margin-top: 10px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: #f8faff;
+}
+
+.eval-dimensions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.eval-dim {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.eval-dim__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.eval-dim__top span {
+  color: var(--color-text-secondary);
+}
+
+.eval-dim__track {
+  height: 6px;
+  border-radius: 999px;
+  background: #eceef4;
+  overflow: hidden;
+}
+
+.eval-dim__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+
+.eval-block {
+  display: grid;
+  gap: 6px;
+}
+
+.eval-block__title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.eval-feedback {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.eval-issues {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.eval-issues li + li {
+  margin-top: 4px;
+}
+
+.suggested-code {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #171b29;
+  color: #e2e8f0;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
 .evaluation-json {

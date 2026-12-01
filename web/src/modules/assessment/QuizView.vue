@@ -27,7 +27,10 @@
           <span v-if="question.language" class="tag mono">{{ question.language }}</span>
         </div>
 
-        <p class="question-text">{{ question.questionText }}</p>
+        <div
+          class="question-text markdown-body"
+          v-html="renderQuestionMarkdown(question.questionText)"
+        />
 
         <!-- 选择题 -->
         <div v-if="question.type !== 'CODING'" class="options">
@@ -57,15 +60,20 @@
         <!-- 编程题 -->
         <div v-else class="coding">
           <div class="alert alert-info" style="margin-bottom: 10px">
-            编程题仅做 AI 文本评价，不会编译或运行代码。
+            编程题仅做 AI 文本评价，不会编译或运行代码。编辑区支持 Tab 缩进、Shift+Tab 反缩进与回车自动缩进（IDEA 风格）。
           </div>
           <pre v-if="question.starterCode" class="starter-code mono">{{ question.starterCode }}</pre>
           <textarea
             class="textarea code-input mono"
-            rows="10"
+            rows="12"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
             placeholder="在此编写你的代码…"
             :value="answers.get(question.id)?.codeAnswer ?? question.starterCode ?? ''"
             @input="setCode(question.id, ($event.target as HTMLTextAreaElement).value)"
+            @keydown="onCodeKeydown($event, question.id)"
           />
         </div>
 
@@ -112,6 +120,7 @@ import { assessmentApi } from '@/services/current/assessment'
 import { describeError } from '@/services/http'
 import { useToastStore } from '@/stores/toast'
 import { difficultyLabels, questionTypeLabels } from '@/utils/labels'
+import { renderQuestionMarkdown } from '@/utils/questionMarkdown'
 import type { Difficulty, Quiz } from '@/types/api'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -174,6 +183,120 @@ function setCode(questionId: string, code: string) {
   answers.set(questionId, { selectedAnswers: existing?.selectedAnswers ?? null, codeAnswer: code })
 }
 
+const INDENT = '    '
+const PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}', '"': '"' }
+
+function applyTextEdit(
+  el: HTMLTextAreaElement,
+  questionId: string,
+  nextValue: string,
+  nextStart: number,
+  nextEnd = nextStart,
+) {
+  el.value = nextValue
+  setCode(questionId, nextValue)
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      el.setSelectionRange(nextStart, nextEnd)
+    })
+  } else {
+    el.setSelectionRange(nextStart, nextEnd)
+  }
+}
+
+function onCodeKeydown(event: KeyboardEvent, questionId: string) {
+  const el = event.target as HTMLTextAreaElement | null
+  if (!el) return
+  const value = el.value
+  const start = el.selectionStart
+  const end = el.selectionEnd
+
+  // Tab / Shift+Tab: IDEA 4-space indent & outdent
+  if (event.key === 'Tab') {
+    event.preventDefault()
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1
+    if (!event.shiftKey && start === end) {
+      const nextValue = value.slice(0, start) + INDENT + value.slice(end)
+      applyTextEdit(el, questionId, nextValue, start + INDENT.length)
+      return
+    }
+    const blockEnd = value.indexOf('\n', end)
+    const sliceEnd = blockEnd === -1 ? value.length : blockEnd
+    const block = value.slice(lineStart, sliceEnd)
+    const lines = block.split('\n')
+
+    if (!event.shiftKey) {
+      const indented = lines.map((line) => INDENT + line).join('\n')
+      const nextValue = value.slice(0, lineStart) + indented + value.slice(sliceEnd)
+      applyTextEdit(el, questionId, nextValue, start + INDENT.length, end + lines.length * INDENT.length)
+      return
+    }
+
+    let removedFirst = 0
+    let removedTotal = 0
+    const outdented = lines
+      .map((line, index) => {
+        const match = line.match(/^( {1,4}|\t)/)
+        if (!match) return line
+        const len = match[0].length
+        if (index === 0) removedFirst = len
+        removedTotal += len
+        return line.slice(len)
+      })
+      .join('\n')
+    const nextValue = value.slice(0, lineStart) + outdented + value.slice(sliceEnd)
+    applyTextEdit(
+      el,
+      questionId,
+      nextValue,
+      Math.max(lineStart, start - removedFirst),
+      Math.max(lineStart, end - removedTotal),
+    )
+    return
+  }
+
+  // Enter: preserve current line indentation (+4 after '{', split '{}' like IDEA)
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1
+    const currentLinePrefix = value.slice(lineStart, start)
+    const baseIndent = currentLinePrefix.match(/^[ \t]*/)?.[0] ?? ''
+    const trimmedBefore = currentLinePrefix.trimEnd()
+    const charAfter = value[end] ?? ''
+
+    if (trimmedBefore.endsWith('{') && charAfter === '}') {
+      const innerIndent = baseIndent + INDENT
+      const insert = `\n${innerIndent}\n${baseIndent}`
+      const nextValue = value.slice(0, start) + insert + value.slice(end)
+      applyTextEdit(el, questionId, nextValue, start + 1 + innerIndent.length)
+      return
+    }
+
+    const extraIndent = trimmedBefore.endsWith('{') ? INDENT : ''
+    const insert = `\n${baseIndent}${extraIndent}`
+    const nextValue = value.slice(0, start) + insert + value.slice(end)
+    applyTextEdit(el, questionId, nextValue, start + insert.length)
+    return
+  }
+
+  // Auto-close pairs when typing before whitespace/delimiter/end-of-line
+  if (event.key in PAIRS && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const close = PAIRS[event.key]
+    const nextChar = value[end] ?? ''
+    if (start === end && event.key === '"' && nextChar === '"') {
+      event.preventDefault()
+      el.setSelectionRange(start + 1, start + 1)
+      return
+    }
+    if (start !== end || !nextChar || /[\s)\]}.,;:]/.test(nextChar)) {
+      event.preventDefault()
+      const selected = value.slice(start, end)
+      const nextValue = value.slice(0, start) + event.key + selected + close + value.slice(end)
+      applyTextEdit(el, questionId, nextValue, start + 1, end + 1)
+    }
+  }
+}
+
 async function onSubmit() {
   if (!quiz.value || submitting.value) return
   submitting.value = true
@@ -230,8 +353,47 @@ onMounted(load)
 
 .question-text {
   font-size: 15px;
+  line-height: 1.7;
   margin: 0 0 14px;
-  white-space: pre-wrap;
+}
+
+.markdown-body :deep(p) {
+  margin: 0.45em 0;
+}
+
+.markdown-body :deep(p:first-child) {
+  margin-top: 0;
+}
+
+.markdown-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.markdown-body :deep(code) {
+  padding: 0.14em 0.4em;
+  border-radius: 5px;
+  background: rgba(79, 70, 229, 0.08);
+  color: #312e81;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.markdown-body :deep(pre) {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid #2b3245;
+  border-radius: 10px;
+  background: #151925;
+  overflow-x: auto;
+  line-height: 1.6;
+}
+
+.markdown-body :deep(pre code) {
+  padding: 0;
+  background: transparent;
+  color: #e8ecf5;
+  font-size: 13px;
+  white-space: pre;
 }
 
 .options {

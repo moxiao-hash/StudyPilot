@@ -18,6 +18,24 @@ from app.schemas.learning import LearningTask
 
 
 class DeepSeekQuizGenerator:
+    @staticmethod
+    def _is_non_retryable(exc: BaseException) -> bool:
+        name = type(exc).__name__
+        status = getattr(exc, "status_code", None)
+        return (
+            name
+            in {
+                "ModelBudgetExceededError",
+                "ModelConfigurationError",
+                "AuthenticationError",
+                "PermissionDeniedError",
+                "RateLimitError",
+                "APIConnectionError",
+                "ConnectError",
+            }
+            or status in {401, 403, 429}
+        )
+
     def __init__(self, chat_model: Any) -> None:
         self._chat_model = chat_model
         self.model_name = str(getattr(chat_model, "model_name", None) or "deepseek")[:100]
@@ -70,6 +88,8 @@ class DeepSeekQuizGenerator:
                 result = await self._model.ainvoke(messages)
                 return GeneratedQuiz.model_validate(result)
             except Exception as exc:
+                if self._is_non_retryable(exc):
+                    raise
                 if attempt == 1:
                     raise InvalidGeneratedQuizError(
                         "模型未返回合法的五题测验"
@@ -136,6 +156,8 @@ class DeepSeekQuizGenerator:
                     raise ValueError("诊断题必须是每题10分的选择题")
                 return generated
             except Exception as exc:
+                if self._is_non_retryable(exc):
+                    raise
                 if attempt == 1:
                     raise InvalidGeneratedQuizError("模型未返回合法的十题路线诊断") from exc
                 messages.append(
@@ -187,6 +209,12 @@ class DeepSeekQuizGenerator:
                     "practical=true 时，highFrequencyRef 必须从 coverageNodeId 对应"
                     "节点的 highFrequency 数组中原样选择完整条目"
                 ),
+                "difficultyCalibration": (
+                    "当节点 difficulty 为 EASY（尤其是零基础入门起步节点）时，严格贴合初学者"
+                    "视频课程进度出题：以基础概念辨析、常见入门编译/运行错误排查、关键字与注释"
+                    "规范和简单代码改错/补全为主，不要过度考察复杂终端参数组合（如 javac -d / java -cp"
+                    "多目录参数）或超出入门阶段的底层排障。"
+                ),
             },
             "outputSchema": RoadmapGeneratedQuiz.model_json_schema(),
         }
@@ -218,6 +246,8 @@ class DeepSeekQuizGenerator:
                 )
                 return generated
             except Exception as exc:
+                if self._is_non_retryable(exc):
+                    raise
                 if attempt == 1:
                     raise InvalidGeneratedQuizError("模型未返回合法的路线五题测验") from exc
                 messages.append(

@@ -67,6 +67,46 @@ class InvalidGeneratedQuizError(RuntimeError):
     pass
 
 
+def humanize_quiz_generation_error(exc: BaseException) -> str:
+    """将模型/网络/校验异常翻译为面向用户的可读中文原因（不含敏感凭据）。"""
+
+    chain: list[BaseException] = []
+    cur: BaseException | None = exc
+    while cur is not None and len(chain) < 6:
+        chain.append(cur)
+        cur = cur.__cause__ or cur.__context__
+
+    for err in chain:
+        name = type(err).__name__
+        status = getattr(err, "status_code", None)
+        msg = str(err).lower()
+        if name == "ModelConfigurationError":
+            return "尚未配置可用的 AI 模型或 API Key，请前往设置完成配置"
+        if name == "ModelBudgetExceededError":
+            return "已超出当前模型调用预算限制，请调整预算或稍后再试"
+        if name == "AuthenticationError" or status == 401 or "authentication_error" in msg:
+            return "模型 API Key 无效、已禁用或填写错误，请前往设置检查并更新 API Key"
+        if name == "PermissionDeniedError" or status == 403:
+            return "模型网关拒绝访问（权限不足或套餐受限），请检查账号权限或更换模型"
+        if name == "RateLimitError" or status == 429:
+            return "模型接口触发限流或额度不足，请稍后重试或检查账户余额"
+        if isinstance(err, TimeoutError) or "Timeout" in name:
+            return "模型服务响应超时，请稍后点击重试或更换响应更快的模型"
+        if "ConnectError" in name or "APIConnectionError" in name:
+            return "无法连接到模型服务网关，请检查网络或 Base URL 配置"
+
+    if isinstance(exc, InvalidGeneratedQuizError):
+        detail = str(exc.__cause__ or exc).strip()
+        if detail:
+            return detail[:180]
+        return "AI 返回的题目格式不符合要求，请稍后重试"
+
+    detail = str(exc).strip()
+    if detail:
+        return detail[:180]
+    return f"AI 服务调用异常（{type(exc).__name__}）"
+
+
 class AssessmentJavaBackend(Protocol):
     async def get_learning_context(self, owner_id: str) -> LearningContext: ...
 
@@ -309,7 +349,7 @@ class RoadmapQuizWorker:
                     job_id,
                     self._worker_id,
                     lease_token,
-                    f"路线测验生成失败: {type(exc).__name__}",
+                    humanize_quiz_generation_error(exc),
                 )
             except Exception:
                 logger.warning("路线测验失败回报被租约 fencing 拒绝", exc_info=True)
@@ -561,7 +601,7 @@ class RoadmapDiagnosticWorker:
                     job_id,
                     self._worker_id,
                     lease_token,
-                    f"路线诊断生成失败: {type(exc).__name__}",
+                    humanize_quiz_generation_error(exc),
                 )
             except Exception:
                 logger.warning("路线诊断失败回报被租约 fencing 拒绝", exc_info=True)

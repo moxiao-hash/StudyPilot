@@ -32,6 +32,8 @@
       @touchstart.passive="onTouchStart"
       @touchmove="onPanelTouchMove"
       @keydown="onPanelKeydown"
+      @dragover.prevent
+      @drop.prevent="onPanelDrop"
     >
       <div
         v-for="dir in RESIZE_DIRS"
@@ -107,16 +109,43 @@
       </div>
 
       <div ref="scrollRegion" class="panel-scroll" data-testid="panel-scroll" role="region" aria-label="对话内容" tabindex="0" @scroll="onContentScroll">
-        <p v-if="store.messages.length === 0 && !store.activeTurn && !store.pendingQuestion" class="empty-hint">
+        <p v-if="store.messages.length === 0 && !store.activeTurn && !store.pendingQuestion && !store.working" class="empty-hint">
           有什么想聊的？直接输入即可。
         </p>
 
         <div v-for="(msg, idx) in store.messages" :key="idx" class="message-bubble" :class="`msg-${msg.role}`">
+          <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
+            <template v-for="att in msg.attachments" :key="att.attachmentId">
+              <a
+                v-if="att.isImage"
+                class="msg-att-image-link"
+                :href="attachmentUrl(att.previewUrl)"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <img class="msg-att-image" :src="attachmentUrl(att.previewUrl)" :alt="att.filename" />
+              </a>
+              <span v-else class="msg-att-file">
+                📎 {{ att.filename }}（{{ formatSize(att.sizeBytes) }}）
+              </span>
+            </template>
+          </div>
           <AiMarkdownMessage :content="msg.content" />
         </div>
 
-        <div v-if="store.activeTurn" class="message-bubble msg-assistant streaming">
+        <div v-if="store.activeTurn && store.activeTurn.textContent.trim().length > 0" class="message-bubble msg-assistant streaming">
           <AiMarkdownMessage :content="store.activeTurn.textContent" />
+        </div>
+
+        <div
+          v-if="store.working && !store.pendingQuestion"
+          class="thinking-indicator"
+          data-testid="agent-working-indicator"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="thinking-spinner" aria-hidden="true" />
+          <span class="thinking-text">{{ workingStatusLabel }}</span>
         </div>
 
         <AgentTaskActionCard
@@ -151,24 +180,72 @@
       </div>
 
       <footer class="panel-footer">
+        <div v-if="store.attachmentError" class="attachment-error" data-testid="attachment-error">
+          {{ store.attachmentError }}
+        </div>
+        <div v-if="store.uploadingAttachment" class="attachment-uploading" data-testid="attachment-uploading">
+          <span class="thinking-spinner" aria-hidden="true" />
+          <span>正在上传附件…</span>
+        </div>
+        <div v-if="store.pendingAttachments.length > 0" class="pending-attachments" data-testid="pending-attachments">
+          <div v-for="att in store.pendingAttachments" :key="att.attachmentId" class="pending-att-item">
+            <img
+              v-if="att.isImage"
+              class="pending-att-thumb"
+              :src="attachmentUrl(att.previewUrl)"
+              :alt="att.filename"
+            />
+            <span v-else class="pending-att-icon" aria-hidden="true">📄</span>
+            <span class="pending-att-name" :title="att.filename">{{ att.filename }}</span>
+            <span class="pending-att-size">{{ formatSize(att.sizeBytes) }}</span>
+            <button
+              type="button"
+              class="pending-att-remove"
+              :aria-label="`移除 ${att.filename}`"
+              @click="store.removePendingAttachment(att.attachmentId)"
+            >
+              ×
+            </button>
+          </div>
+        </div>
         <form class="input-form" @submit.prevent="onSubmit">
+          <input
+            ref="fileInputRef"
+            type="file"
+            multiple
+            class="sr-only-file"
+            data-testid="chat-file-input"
+            @change="onFileSelected"
+          />
+          <button
+            type="button"
+            class="btn-attach"
+            data-testid="chat-attach-btn"
+            title="上传图片或文件（最大 100MB，支持粘贴或拖拽）"
+            aria-label="上传图片或文件"
+            :disabled="store.uploadingAttachment"
+            @click="triggerFilePicker"
+          >
+            📎
+          </button>
           <textarea
             ref="composerRef"
             v-model="inputQuery"
             class="chat-composer"
             data-testid="chat-composer"
             rows="1"
-            placeholder="输入消息…"
+            placeholder="输入消息…（支持粘贴截图或拖拽文件）"
             aria-label="输入消息"
             @input="onComposerInput"
             @keydown.enter="onComposerEnter"
+            @paste="onComposerPaste"
           />
           <button
             v-if="!store.working"
             class="btn-send"
             type="submit"
             data-testid="chat-send-btn"
-            :disabled="!inputQuery.trim()"
+            :disabled="(!inputQuery.trim() && store.pendingAttachments.length === 0) || store.uploadingAttachment"
             aria-label="发送消息"
           >
             发送
@@ -208,6 +285,7 @@ import { FROZEN_RESOURCE_MATRIX, resolveNamedRouteFromUiAction } from '@/modules
 import { useUiActionAdapterStore } from '@/stores/uiActionAdapter'
 import AgentQuestionCard from './AgentQuestionCard.vue'
 import AgentTaskActionCard from './AgentTaskActionCard.vue'
+import { defaultBaseUrl, resolveAttachmentUrl } from './floatingAgentClient'
 import { useFloatingAgentStore } from './floatingAgentStore'
 import { extractPageContextFromRoute } from './pageContext'
 
@@ -215,6 +293,7 @@ const store = useFloatingAgentStore()
 const inputQuery = ref('')
 const scrollRegion = ref<HTMLElement | null>(null)
 const composerRef = ref<HTMLTextAreaElement | null>(null)
+const fileInputRef = ref<HTMLInputElement | null>(null)
 let followLatest = true
 let touchY = 0
 let lastSent = ''
@@ -494,6 +573,29 @@ try {
 const canRetry = ref(true)
 const failureHint = ref('')
 
+const workingStatusLabel = computed(() => {
+  if (store.toolCalls.some((call) => call.status === 'RUNNING')) {
+    return '正在查询与处理…'
+  }
+  if (store.activeTurn?.textContent?.trim()) {
+    return '正在生成回复…'
+  }
+  return '正在思考中…'
+})
+
+watch(
+  () => store.working,
+  (isWorking) => {
+    if (isWorking && followLatest) {
+      void nextTick(() => {
+        if (scrollRegion.value) {
+          scrollRegion.value.scrollTop = scrollRegion.value.scrollHeight
+        }
+      })
+    }
+  },
+)
+
 watch(
   () => store.lastError,
   message => {
@@ -620,10 +722,48 @@ function onComposerEnter(event: KeyboardEvent) {
   }
 }
 
+function attachmentUrl(previewUrl: string): string {
+  return resolveAttachmentUrl(defaultBaseUrl(), previewUrl)
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function triggerFilePicker() {
+  fileInputRef.value?.click()
+}
+
+function onFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement | null
+  const files = input?.files ? Array.from(input.files) : []
+  if (files.length > 0) {
+    void store.uploadFiles(files)
+  }
+  if (input) input.value = ''
+}
+
+function onComposerPaste(event: ClipboardEvent) {
+  const files = Array.from(event.clipboardData?.files ?? [])
+  if (files.length > 0) {
+    event.preventDefault()
+    void store.uploadFiles(files)
+  }
+}
+
+function onPanelDrop(event: DragEvent) {
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  if (files.length > 0) {
+    void store.uploadFiles(files)
+  }
+}
+
 function onSubmit() {
   const text = inputQuery.value.trim()
-  if (!text || store.working) return
-  lastSent = text
+  if ((!text && store.pendingAttachments.length === 0) || store.working || store.uploadingAttachment) return
+  lastSent = text || '请查看我上传的附件。'
   inputQuery.value = ''
   nextTick(() => resizeComposer(composerRef.value))
   void store.sendUserMessage(text)
@@ -867,6 +1007,38 @@ onBeforeUnmount(() => {
   color: #0f172a;
 }
 
+.thinking-indicator {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #eef2ff;
+  border: 1px solid #e0e7ff;
+  color: #4338ca;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.thinking-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #c7d2fe;
+  border-top-color: #4f46e5;
+  animation: agent-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.thinking-text {
+  line-height: 1.2;
+}
+
+@keyframes agent-spin {
+  to { transform: rotate(360deg); }
+}
+
 .chat-error-line {
   margin: 0;
   font-size: 12px;
@@ -940,4 +1112,124 @@ onBeforeUnmount(() => {
 .btn-send:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-steer { background: #0ea5e9; color: #fff; }
 .btn-stop { background: #ef4444; color: #fff; }
+
+.sr-only-file {
+  display: none;
+}
+
+.btn-attach {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+}
+.btn-attach:hover:not(:disabled) {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
+.btn-attach:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pending-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.pending-att-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  color: #1e293b;
+}
+
+.pending-att-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.pending-att-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pending-att-size {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.pending-att-remove {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+}
+.pending-att-remove:hover {
+  color: #ef4444;
+}
+
+.attachment-uploading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #4338ca;
+  margin-bottom: 6px;
+}
+
+.attachment-error {
+  font-size: 12px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin-bottom: 6px;
+}
+
+.msg-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.msg-att-image {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.msg-att-file {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+}
 </style>

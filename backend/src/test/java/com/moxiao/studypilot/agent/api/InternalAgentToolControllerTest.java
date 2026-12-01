@@ -84,5 +84,14 @@ class InternalAgentToolControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.toolName").value("navigation.resolve"))
                 .andExpect(jsonPath("$.data.routeKey").value("ROADMAP"));
+        mockMvc.perform(post("/internal/agent-tools/assessment.wrong_questions.list/invoke")
+                        .header("X-Internal-Service-Token", "test-internal-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"ownerId":"user-7","arguments":{"status":"ACTIVE"}}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.toolName").value("assessment.wrong_questions.list"))
+                .andExpect(jsonPath("$.data").isArray());
     }
 }

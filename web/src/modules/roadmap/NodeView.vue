@@ -222,6 +222,14 @@
               测验生成中，请稍候…
             </p>
             <p v-else-if="quizError" class="field-error" role="alert">{{ quizError }}</p>
+            <p
+              v-else-if="quiz?.generation?.status === 'FAILED'"
+              class="field-error"
+              role="alert"
+              data-testid="quiz-generation-error"
+            >
+              测试生成错误，原因：{{ quiz.generation.lastError || 'AI 服务暂时不可用，请稍后重试。' }}
+            </p>
             <p v-else-if="!quiz" class="muted">完成总结打卡后，将自动生成 5 道测验题。</p>
             <div v-if="quiz" class="quiz-actions">
               <RouterLink

@@ -12,6 +12,8 @@ public interface MaterialJpaRepository extends JpaRepository<MaterialEntity, Str
 
     Optional<MaterialEntity> findByIdAndOwnerId(String id, String ownerId);
 
+    Optional<MaterialEntity> findFirstByOwnerIdAndTitle(String ownerId, String title);
+
     long countByOwnerIdAndProcessingStatus(
             String ownerId,
             MaterialProcessingStatus processingStatus

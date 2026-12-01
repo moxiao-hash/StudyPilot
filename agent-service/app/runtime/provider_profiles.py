@@ -90,19 +90,6 @@ def normalize_model_entry(item: dict | str, *, fallback_effort: str = "off", fal
     }
 
 
-def _default_deepseek_profile() -> dict:
-    return {
-        "id": "deepseek-default",
-        "name": "DeepSeek 官方",
-        "baseUrl": "https://api.deepseek.com",
-        "activeModel": "deepseek-chat",
-        "models": [
-            {"id": "deepseek-chat", "reasoningEffort": "off", "contextWindow": 65536, "maxTokens": 4096},
-            {"id": "deepseek-reasoner", "reasoningEffort": "high", "contextWindow": 65536, "maxTokens": 8192},
-        ],
-    }
-
-
 class ProviderProfileStore:
     """Thread-safe per-owner provider & per-model profile store."""
 
@@ -125,13 +112,26 @@ class ProviderProfileStore:
         except Exception:
             self._owners = {}
 
+    def _is_legacy_default_deepseek(self, profile: dict) -> bool:
+        return (
+            profile.get("id") == "deepseek-default"
+            and profile.get("name") == "DeepSeek 官方"
+            and profile.get("baseUrl") == "https://api.deepseek.com"
+        )
+
     def _migrate_all(self) -> None:
         changed = False
         for bucket in self._owners.values():
             if not isinstance(bucket, dict):
                 continue
-            for profile in bucket.get("profiles", []):
+            raw_profiles = bucket.get("profiles") or []
+            kept_profiles = []
+            for profile in raw_profiles:
                 if not isinstance(profile, dict):
+                    changed = True
+                    continue
+                if self._is_legacy_default_deepseek(profile):
+                    changed = True
                     continue
                 fb_effort = profile.pop("reasoningEffort", "off")
                 fb_ctx = int(profile.pop("contextWindow", 128000))
@@ -150,6 +150,14 @@ class ProviderProfileStore:
                 if raw_models != migrated:
                     profile["models"] = migrated
                     changed = True
+                kept_profiles.append(profile)
+            if len(kept_profiles) != len(raw_profiles):
+                bucket["profiles"] = kept_profiles
+            profile_ids = {p["id"] for p in kept_profiles if isinstance(p, dict) and p.get("id")}
+            active_id = bucket.get("activeProviderId") or ""
+            if active_id not in profile_ids:
+                bucket["activeProviderId"] = kept_profiles[0]["id"] if kept_profiles else ""
+                changed = True
         if changed:
             self._save()
 
@@ -176,27 +184,26 @@ class ProviderProfileStore:
 
     def _ensure_owner(self, owner: str) -> dict:
         bucket = self._owners.get(owner)
-        if not isinstance(bucket, dict) or not bucket.get("profiles"):
-            default = _default_deepseek_profile()
+        if not isinstance(bucket, dict):
             bucket = {
-                "activeProviderId": default["id"],
-                "profiles": [default],
+                "activeProviderId": "",
+                "profiles": [],
             }
             self._owners[owner] = bucket
             self._save()
+        else:
+            bucket.setdefault("profiles", [])
+            bucket.setdefault("activeProviderId", "")
         return bucket
 
     def _sync_active_owner_secret(self, owner: str, active_id: str) -> None:
-        key = self._get_provider_key(owner, active_id)
-        if key:
-            with self._secret_store._lock:
-                self._secret_store._keys[owner] = key
-        else:
-            direct = self._secret_store.get_key(owner)
-            if direct and active_id == "deepseek-default":
-                self._provider_keys[self._secret_key(owner, active_id)] = direct
-            else:
-                self._secret_store.clear_key(owner)
+        if active_id:
+            key = self._get_provider_key(owner, active_id)
+            if key:
+                with self._secret_store._lock:
+                    self._secret_store._keys[owner] = key
+                return
+        self._secret_store.clear_key(owner)
 
     def _view(self, owner: str, item: dict) -> dict:
         pid = item["id"]
@@ -217,7 +224,8 @@ class ProviderProfileStore:
 
     def has_owner_config(self, owner: str) -> bool:
         with self._lock:
-            return owner in self._owners
+            bucket = self._owners.get(owner)
+            return bool(isinstance(bucket, dict) and bucket.get("profiles"))
 
     def list_profiles(self, owner: str) -> dict:
         with self._lock:
@@ -227,13 +235,15 @@ class ProviderProfileStore:
                 "providers": [self._view(owner, item) for item in bucket["profiles"]],
             }
 
-    def get_active_runtime_config(self, owner: str) -> dict:
+    def get_active_runtime_config(self, owner: str) -> dict | None:
         with self._lock:
             bucket = self._ensure_owner(owner)
+            if not bucket["profiles"]:
+                return None
             active_id = bucket["activeProviderId"]
             item = next((p for p in bucket["profiles"] if p["id"] == active_id), bucket["profiles"][0])
             models = [normalize_model_entry(m) for m in (item.get("models") or [])]
-            active_id_model = item.get("activeModel") or (models[0]["id"] if models else "deepseek-chat")
+            active_id_model = item.get("activeModel") or (models[0]["id"] if models else "")
             model_cfg = next((m for m in models if m["id"] == active_id_model), None) or {
                 "id": active_id_model,
                 "reasoningEffort": "off",
@@ -308,7 +318,7 @@ class ProviderProfileStore:
             elif api_key is not None and api_key.strip():
                 self._set_provider_key(owner, pid, api_key)
 
-            if activate or (existing is None and len(bucket["profiles"]) == 1):
+            if activate or not bucket.get("activeProviderId") or (existing is None and len(bucket["profiles"]) == 1):
                 bucket["activeProviderId"] = pid
 
             if bucket["activeProviderId"] == pid:
@@ -338,14 +348,15 @@ class ProviderProfileStore:
     def delete_profile(self, owner: str, profile_id: str) -> dict:
         with self._lock:
             bucket = self._ensure_owner(owner)
-            if len(bucket["profiles"]) <= 1:
-                raise ValueError("至少需要保留一个模型提供商配置")
             remaining = [p for p in bucket["profiles"] if p["id"] != profile_id]
             if len(remaining) == len(bucket["profiles"]):
                 raise KeyError("模型提供商不存在")
             bucket["profiles"] = remaining
             self._clear_provider_key(owner, profile_id)
-            if bucket["activeProviderId"] == profile_id:
+            if not remaining:
+                bucket["activeProviderId"] = ""
+                self._secret_store.clear_key(owner)
+            elif bucket["activeProviderId"] == profile_id:
                 bucket["activeProviderId"] = remaining[0]["id"]
                 self._sync_active_owner_secret(owner, bucket["activeProviderId"])
             self._save()

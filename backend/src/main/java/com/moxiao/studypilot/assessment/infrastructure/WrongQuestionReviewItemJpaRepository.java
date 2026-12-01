@@ -9,4 +9,5 @@ public interface WrongQuestionReviewItemJpaRepository
         extends JpaRepository<WrongQuestionReviewItemEntity, String> {
     Optional<WrongQuestionReviewItemEntity> findByReviewQuestionId(String reviewQuestionId);
     List<WrongQuestionReviewItemEntity> findAllByReviewId(String reviewId);
+    void deleteAllByEntryId(String entryId);
 }

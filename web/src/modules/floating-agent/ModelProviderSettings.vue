@@ -21,24 +21,39 @@
 
     <!-- 提供商切换栏 -->
     <div class="provider-switcher" data-testid="provider-switcher">
-      <button
+      <div
         v-for="item in providers"
         :key="item.id"
-        type="button"
         class="provider-pill"
         :class="{
           selected: !isCreatingNew && selectedId === item.id,
           active: activeProviderId === item.id,
         }"
-        :data-testid="`provider-pill-${item.id}`"
-        @click="selectProvider(item)"
       >
-        <span class="pill-name">{{ item.name }}</span>
-        <span class="pill-meta">
-          <span class="dot" :class="item.keyConfigured ? 'ok' : 'empty'" />
-          {{ activeProviderId === item.id ? `当前启用 · ${item.activeModel}` : item.activeModel }}
-        </span>
-      </button>
+        <button
+          type="button"
+          class="pill-main"
+          :data-testid="`provider-pill-${item.id}`"
+          @click="selectProvider(item)"
+        >
+          <span class="pill-name">{{ item.name }}</span>
+          <span class="pill-meta">
+            <span class="dot" :class="item.keyConfigured ? 'ok' : 'empty'" />
+            {{ activeProviderId === item.id ? `当前启用 · ${item.activeModel}` : item.activeModel }}
+          </span>
+        </button>
+        <button
+          type="button"
+          class="pill-delete-btn"
+          :data-testid="`delete-provider-pill-${item.id}`"
+          :aria-label="`删除提供商 ${item.name}`"
+          :title="`删除提供商 ${item.name}`"
+          :disabled="loading"
+          @click.stop="onDeleteProvider(item.id, item.name)"
+        >
+          ×
+        </button>
+      </div>
 
       <button
         type="button"
@@ -48,20 +63,6 @@
         @click="startNewProvider()"
       >
         + 新增提供商
-      </button>
-    </div>
-
-    <!-- 新增快捷预设（可选，点击才会填充，不强行塞默认模型） -->
-    <div v-if="isCreatingNew" class="preset-bar" data-testid="provider-presets">
-      <span class="preset-label">可选模板：</span>
-      <button
-        v-for="preset in PRESETS"
-        :key="preset.name"
-        type="button"
-        class="preset-chip"
-        @click="applyPreset(preset)"
-      >
-        {{ preset.name }}
       </button>
     </div>
 
@@ -75,7 +76,7 @@
             type="text"
             class="field-input"
             data-testid="provider-name-input"
-            placeholder="例如：magpie / OpenRouter / DeepSeek"
+            placeholder="自定义模型提供商名称，例如：magpie / 公司网关 / 个人中转"
             required
           />
         </label>
@@ -302,12 +303,12 @@
         </button>
 
         <button
-          v-if="!isCreatingNew && providers.length > 1"
+          v-if="!isCreatingNew && selectedId"
           type="button"
           class="btn-outline-danger push-right"
           data-testid="delete-provider-btn"
           :disabled="loading"
-          @click="onDeleteProvider"
+          @click="onDeleteProvider(selectedId, selectedProfile?.name)"
         >
           删除此提供商
         </button>
@@ -330,39 +331,6 @@ import {
   type ModelProviderProfile,
   type ReasoningEffort,
 } from './floatingAgentClient'
-
-const PRESETS: Array<{ name: string; baseUrl: string; models: ModelConfigItem[] }> = [
-  {
-    name: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1',
-    models: [
-      { id: 'gpt-4o', reasoningEffort: 'off', contextWindow: 128000, maxTokens: 4096 },
-      { id: 'o3-mini', reasoningEffort: 'high', contextWindow: 200000, maxTokens: 8192 },
-    ],
-  },
-  {
-    name: 'OpenRouter',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    models: [
-      { id: 'openai/gpt-4o', reasoningEffort: 'off', contextWindow: 128000, maxTokens: 4096 },
-    ],
-  },
-  {
-    name: '硅基流动',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    models: [
-      { id: 'deepseek-ai/DeepSeek-V3', reasoningEffort: 'off', contextWindow: 65536, maxTokens: 4096 },
-    ],
-  },
-  {
-    name: 'DeepSeek 官方',
-    baseUrl: 'https://api.deepseek.com',
-    models: [
-      { id: 'deepseek-chat', reasoningEffort: 'off', contextWindow: 65536, maxTokens: 4096 },
-      { id: 'deepseek-reasoner', reasoningEffort: 'high', contextWindow: 65536, maxTokens: 8192 },
-    ],
-  },
-]
 
 const REASONING_OPTIONS: Array<{ value: ReasoningEffort; label: string }> = [
   { value: 'off', label: '关闭' },
@@ -473,13 +441,6 @@ function startNewProvider() {
   form.models = []
 }
 
-function applyPreset(preset: typeof PRESETS[number]) {
-  form.name = preset.name
-  form.baseUrl = preset.baseUrl
-  form.models = preset.models.map(m => ({ ...m }))
-  form.activeModel = preset.models[0]?.id ?? ''
-}
-
 function resetChatForNewProvider() {
   // 切换或更新模型配置后，彻底清空当前与持久化的旧会话绑定，下次发消息自动用新模型开启会话，避免旧会话 502
   store.resetSessionForProviderChange(baseUrl)
@@ -493,7 +454,11 @@ async function loadProviders() {
     providers.value = res.providers
     activeProviderId.value = res.activeProviderId
     const target = res.providers.find(p => p.id === (selectedId.value || res.activeProviderId)) ?? res.providers[0]
-    if (target) fillForm(target)
+    if (target) {
+      fillForm(target)
+    } else {
+      startNewProvider()
+    }
     store.runtimeMode = 'deepseek-official'
     await store.refreshKeyStatus(baseUrl).catch(() => {})
   } catch (err) {
@@ -591,19 +556,29 @@ async function onActivateOnly() {
   }
 }
 
-async function onDeleteProvider() {
-  if (!selectedId.value) return
+async function onDeleteProvider(targetId?: string, targetName?: string) {
+  const id = targetId ?? selectedId.value
+  if (!id) return
+  const displayName = targetName || providers.value.find(p => p.id === id)?.name || id
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    if (!window.confirm(`确定删除模型提供商「${displayName}」吗？`)) return
+  }
   loading.value = true
   errorMessage.value = ''
   successMessage.value = ''
   try {
-    const res = await deleteModelProvider(baseUrl, selectedId.value)
+    const res = await deleteModelProvider(baseUrl, id)
     providers.value = res.providers
     activeProviderId.value = res.activeProviderId
-    const next = res.providers.find(p => p.id === res.activeProviderId) ?? res.providers[0]
-    if (next) fillForm(next)
+    if (res.providers.length > 0) {
+      const next = res.providers.find(p => p.id === res.activeProviderId) ?? res.providers[0]
+      if (next) fillForm(next)
+    } else {
+      startNewProvider()
+    }
     resetChatForNewProvider()
-    successMessage.value = '已删除该模型提供商。'
+    await store.refreshKeyStatus(baseUrl).catch(() => {})
+    successMessage.value = `已删除模型提供商「${displayName}」。`
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : '删除失败'
   } finally {
@@ -711,16 +686,14 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 .provider-pill {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 8px 14px;
+  display: inline-flex;
+  align-items: stretch;
+  padding: 0;
   border-radius: 10px;
   border: 1px solid #cbd5e1;
   background: #fff;
-  cursor: pointer;
   min-width: 140px;
+  overflow: hidden;
   transition: all 0.15s ease;
 }
 .provider-pill.selected {
@@ -729,6 +702,37 @@ onMounted(() => {
 }
 .provider-pill.active .pill-name {
   color: #3730a3;
+}
+.pill-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 1;
+  padding: 8px 10px 8px 14px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+.pill-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  padding: 0 10px 0 4px;
+  font-size: 15px;
+  line-height: 1;
+  color: #94a3b8;
+  cursor: pointer;
+}
+.pill-delete-btn:hover:not(:disabled) {
+  color: #dc2626;
+}
+.pill-delete-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 .pill-name {
   font-size: 13px;
@@ -752,36 +756,12 @@ onMounted(() => {
 .add-pill {
   justify-content: center;
   align-items: center;
+  padding: 8px 14px;
   border-style: dashed;
   color: #4f46e5;
   font-weight: 600;
   font-size: 13px;
-}
-.preset-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  background: #f8fafc;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-}
-.preset-label {
-  font-size: 12px;
-  color: #64748b;
-}
-.preset-chip {
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  font-size: 12px;
   cursor: pointer;
-}
-.preset-chip:hover {
-  border-color: #4f46e5;
-  color: #4f46e5;
 }
 .provider-form {
   display: flex;

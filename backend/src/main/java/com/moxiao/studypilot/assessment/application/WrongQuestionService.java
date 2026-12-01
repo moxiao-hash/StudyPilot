@@ -199,6 +199,10 @@ public class WrongQuestionService {
         WrongQuestionEntryEntity entry = entryRepository.findById(wrongQuestionId)
                 .filter(item -> ownerId.equals(item.getOwnerId()))
                 .orElseThrow(() -> new com.moxiao.studypilot.shared.error.ResourceNotFoundException("错题记录不存在"));
+        reviewItemRepository.deleteAllByEntryId(entry.getId());
+        eventRepository.deleteAllByEntryId(entry.getId());
+        reviewItemRepository.flush();
+        eventRepository.flush();
         entryRepository.delete(entry);
     }
 

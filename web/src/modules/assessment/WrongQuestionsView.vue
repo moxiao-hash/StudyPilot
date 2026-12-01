@@ -56,7 +56,11 @@
           <span class="tag">{{ question.knowledgePoint }}</span>
           <span class="muted count">累计错 {{ question.wrongCount }} 次</span>
         </div>
-        <h2>{{ question.questionText }}</h2>
+        <div
+          class="wrong-question-body markdown-body"
+          data-testid="wrong-question-text"
+          v-html="renderQuestionMarkdown(question.questionText)"
+        />
         <div class="answer-grid">
           <section class="answer wrong-answer">
             <span>你的答案</span>
@@ -71,7 +75,7 @@
         </div>
         <section class="explanation">
           <span>答案解析</span>
-          <p>{{ question.explanation }}</p>
+          <div class="explanation-body markdown-body" v-html="renderQuestionMarkdown(question.explanation)" />
         </section>
       </article>
       <div v-if="totalElements > pageSize" class="pagination">
@@ -123,6 +127,7 @@ import { assessmentApi } from '@/services/current/assessment'
 import { describeError } from '@/services/http'
 import { useToastStore } from '@/stores/toast'
 import { useUiActionAdapterStore, type PageAdapters } from '@/stores/uiActionAdapter'
+import { renderQuestionMarkdown } from '@/utils/questionMarkdown'
 import type { WrongQuestion, WrongQuestionReview, WrongQuestionStatus, WrongQuestionSummary } from '@/types/api'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
@@ -305,7 +310,44 @@ onBeforeUnmount(() => {
 .question-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .index { color: var(--color-primary); font-weight: 800; letter-spacing: .1em; }
 .count { margin-left: auto; font-size: 12px; }
-.wrong-card h2 { font-size: 18px; line-height: 1.55; margin: 18px 0; }
+.wrong-question-body {
+  font-size: 15px;
+  font-weight: 450;
+  line-height: 1.75;
+  color: var(--color-text);
+  margin: 14px 0 16px;
+}
+.explanation-body {
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.markdown-body :deep(p) { margin: 0.45em 0; }
+.markdown-body :deep(p:first-child) { margin-top: 0; }
+.markdown-body :deep(p:last-child) { margin-bottom: 0; }
+.markdown-body :deep(code) {
+  padding: 0.14em 0.4em;
+  border-radius: 5px;
+  background: rgba(79, 70, 229, 0.08);
+  color: #312e81;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+.markdown-body :deep(pre) {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid #2b3245;
+  border-radius: 10px;
+  background: #151925;
+  overflow-x: auto;
+  line-height: 1.6;
+}
+.markdown-body :deep(pre code) {
+  padding: 0;
+  background: transparent;
+  color: #e8ecf5;
+  font-size: 13px;
+  white-space: pre;
+}
 .answer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .answer { border-radius: 10px; padding: 14px; }
 .answer span, .explanation span { display: block; font-size: 12px; font-weight: 700; margin-bottom: 8px; }

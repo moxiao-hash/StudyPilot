@@ -67,9 +67,13 @@ export interface EventStreamHandle {
   close(): void
 }
 
-/** 默认 Agent 服务地址；可用 VITE_AGENT_API_BASE 覆盖。 */
+/** 默认 Agent 服务地址；可用 VITE_AGENT_API_BASE 覆盖（支持 `/agent/v1` 同源相对路径）。 */
 export function defaultBaseUrl(): string {
-  return (import.meta.env.VITE_AGENT_API_BASE as string | undefined) ?? 'http://localhost:8100/agent/v1'
+  const raw = (import.meta.env.VITE_AGENT_API_BASE as string | undefined) ?? 'http://localhost:8100/agent/v1'
+  if (raw.startsWith('/') && typeof window !== 'undefined') {
+    return `${window.location.origin}${raw}`
+  }
+  return raw
 }
 
 /** M1 离线演示合成身份断言（不携带任何真实用户数据）。 */
@@ -174,17 +178,20 @@ export function setBusinessTokenSupplier(supplier: (() => string | null) | null)
   businessTokenSupplier = supplier
 }
 
-function isLoopbackTarget(urlStr: string): boolean {
+function isTrustedAgentTarget(urlStr: string): boolean {
   try {
-    const parsed = new URL(urlStr)
-    return ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) && ['http:', 'https:'].includes(parsed.protocol)
+    const base = typeof window !== 'undefined' ? window.location.origin : undefined
+    const parsed = new URL(urlStr, base)
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false
+    if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) return true
+    return typeof window !== 'undefined' && parsed.origin === window.location.origin
   } catch {
     return false
   }
 }
 
 function businessHeaders(targetUrl?: string): Record<string, string> {
-  if (targetUrl && !isLoopbackTarget(targetUrl)) return {}
+  if (targetUrl && !isTrustedAgentTarget(targetUrl)) return {}
   const token = businessTokenSupplier?.()
   return token ? { 'X-StudyPilot-Business-Token': token } : {}
 }
@@ -200,7 +207,7 @@ export type BusinessSource = 'java-real' | 'synthetic-fixture'
  * (offline-mock/deepseek-official) is deliberately independent of this source.
  */
 export function resolveBusinessSource(targetUrl?: string): { token: string | null; businessSource: BusinessSource } {
-  const token = targetUrl && !isLoopbackTarget(targetUrl) ? null : (businessTokenSupplier?.() ?? null)
+  const token = targetUrl && !isTrustedAgentTarget(targetUrl) ? null : (businessTokenSupplier?.() ?? null)
   return { token, businessSource: token ? 'java-real' : 'synthetic-fixture' }
 }
 
@@ -457,6 +464,54 @@ export async function resumeSession(baseUrl: string, sessionId: string): Promise
   return { sessionId: session.sessionId, configVersion: session.configVersion ?? '', runtimeSource: session.runtimeSource }
 }
 
+export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
+
+export interface AgentAttachment {
+  attachmentId: string
+  filename: string
+  contentType: string
+  sizeBytes: number
+  isImage: boolean
+  previewUrl: string
+}
+
+export function resolveAttachmentUrl(baseUrl: string, previewUrl: string): string {
+  try {
+    return new URL(previewUrl, baseUrl).toString()
+  } catch {
+    return previewUrl
+  }
+}
+
+/** 上传单个附件（最大 100MB，流式二进制上传，无需 multipart）。 */
+export async function uploadAttachment(
+  baseUrl: string,
+  sessionId: string,
+  file: File,
+): Promise<AgentAttachment> {
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error('单个文件不能超过 100MB')
+  }
+  const url = `${baseUrl}/sessions/${encodeURIComponent(sessionId)}/attachments?filename=${encodeURIComponent(file.name)}`
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      ...authHeaders(requestBase(baseUrl)),
+      ...businessHeaders(url),
+    },
+    redirect: 'error',
+    credentials: 'omit',
+    body: file,
+  })
+  const body = await parseEnvelope(resp)
+  const attachment = body.attachment as AgentAttachment | undefined
+  if (!attachment?.attachmentId) {
+    throw new Error('附件上传失败，请稍后重试')
+  }
+  return attachment
+}
+
 /** 发送一轮用户输入；messageId 为幂等键（worker 重启后重试返回 NO_OP）。 */
 export async function sendPrompt(
   baseUrl: string,
@@ -464,10 +519,15 @@ export async function sendPrompt(
   messageId: string,
   content: string,
   clientContext?: PageContextPayload,
+  attachments?: AgentAttachment[],
 ): Promise<PromptResult> {
   const resp = await postJson(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/prompt`, {
     protocolVersion: '1.0-draft',
-    prompt: { messageId, content },
+    prompt: {
+      messageId,
+      content,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+    },
     ...(clientContext && Object.keys(clientContext).length > 0 ? { clientContext } : {}),
     ...(hasTrialAuthorization(baseUrl) ? {} : { identity: offlineIdentity() }),
   })

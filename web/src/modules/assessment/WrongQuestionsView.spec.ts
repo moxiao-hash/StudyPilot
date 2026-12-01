@@ -71,6 +71,39 @@ describe('wrong question book', () => {
     expect(wrapper.text()).toContain('equals 比较字符串内容。')
   })
 
+  it('formats embedded Java code, terminal errors, and inline commands cleanly in wrong question cards', async () => {
+    vi.mocked(assessmentApi.listWrongQuestions).mockResolvedValue({
+      items: [
+        {
+          ...wrong,
+          questionText:
+            '你在项目 ExamPro 下执行了 `javac TicketReport.java`，然后运行 `java out.TicketReport`，终端报错： Error: Could not find or load main class out.TicketReport Caused by: java.lang.ClassNotFoundException: out.TicketReport 已知项目里有一个空目录 out，且 TicketReport.java 中声明为 `package out; public class TicketReport { public static void main(String[] args) {...} }`。请写出两条终端命令。',
+          explanation: '使用 `javac -d out TicketReport.java` 与 `java -cp out out.TicketReport`。',
+        },
+      ],
+      totalElements: 1,
+      page: 0,
+      size: 20,
+    })
+
+    const wrapper = await mountView()
+    await flushPromises()
+
+    const body = wrapper.get('[data-testid="wrong-question-text"]')
+    const preBlocks = body.findAll('pre code')
+    expect(preBlocks).toHaveLength(2)
+    expect(preBlocks[0].text()).toContain('Error: Could not find or load main class out.TicketReport')
+    expect(preBlocks[0].text()).toContain('Caused by: java.lang.ClassNotFoundException: out.TicketReport')
+    expect(preBlocks[1].text()).toContain('package out;')
+    expect(preBlocks[1].text()).toContain('public class TicketReport {')
+
+    const inlineCodes = body.findAll('p code').map((c) => c.text())
+    expect(inlineCodes).toContain('javac TicketReport.java')
+    expect(inlineCodes).toContain('java out.TicketReport')
+
+    expect(wrapper.get('.explanation-body').find('code').text()).toBe('javac -d out TicketReport.java')
+  })
+
   it('creates a review for the selected chapter and opens the reused quiz', async () => {
     vi.mocked(assessmentApi.createWrongQuestionReview).mockResolvedValue({
       id: 'review-1', quizId: 'quiz-review', status: 'OPEN', questionCount: 1, remainingCount: 1,

@@ -24,6 +24,9 @@ import {
   sendPrompt as apiPrompt,
   setBusinessTokenSupplier,
   stopTurn as apiStop,
+  uploadAttachment as apiUploadAttachment,
+  MAX_ATTACHMENT_BYTES,
+  type AgentAttachment,
   type EventStreamHandle,
   type KeyStatusResult,
   type RuntimeSource,
@@ -60,6 +63,7 @@ export interface TurnView {
 export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
+  attachments?: AgentAttachment[]
 }
 
 export type RuntimeMode = 'offline-mock' | 'deepseek-official'
@@ -235,7 +239,9 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       if (!action || action.actionId !== actionId) throw Error('Invalid task action')
       if (generation === sessionGen) {
         taskActions.value[actionId] = action
-        if (decision === 'confirm' && action.status === 'SUCCEEDED' && typeof window !== 'undefined') {
+        const newlySucceeded = action.status === 'SUCCEEDED'
+          && (decision === 'confirm' || entry.status !== 'SUCCEEDED')
+        if (newlySucceeded && typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('studypilot:business-data-changed', {
             detail: { toolName: action.toolName ?? 'learning.task.update', actionId, result: action.result },
           }))
@@ -252,6 +258,46 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   const lastBoundPageContext = ref<string | null>(null)
   const compactionNotice = ref<string | null>(null)
   const currentPageContext = ref<PageContextPayload>({})
+  const pendingAttachments = ref<AgentAttachment[]>([])
+  const uploadingAttachment = ref(false)
+  const attachmentError = ref('')
+
+  async function uploadFiles(files: File[], baseUrl = defaultBaseUrl()): Promise<void> {
+    if (!files.length || uploadingAttachment.value) return
+    attachmentError.value = ''
+    for (const file of files) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        attachmentError.value = `「${file.name}」超过 100MB 上限，无法上传`
+        return
+      }
+      if (file.size === 0) {
+        attachmentError.value = `「${file.name}」是空文件，无法上传`
+        return
+      }
+    }
+    uploadingAttachment.value = true
+    try {
+      if (sessionId.value === null || restorePending.value || runtimeMode.value === 'deepseek-official') {
+        await initSession(baseUrl)
+      }
+      if (sessionId.value === null || awaitingAuthorization.value || restorePending.value) {
+        attachmentError.value = '会话尚未就绪，请稍后再试'
+        return
+      }
+      for (const file of files) {
+        const uploaded = await apiUploadAttachment(baseUrl, sessionId.value, file)
+        pendingAttachments.value.push(uploaded)
+      }
+    } catch (e) {
+      attachmentError.value = e instanceof Error ? e.message : '附件上传失败，请稍后重试'
+    } finally {
+      uploadingAttachment.value = false
+    }
+  }
+
+  function removePendingAttachment(attachmentId: string): void {
+    pendingAttachments.value = pendingAttachments.value.filter((item) => item.attachmentId !== attachmentId)
+  }
 
   function recoverTaskActions() {
     for (const action of Object.values(taskActions.value)) {
@@ -278,6 +324,9 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       }
     } catch {
       // ignore storage failure
+    }
+    if (sessionId.value !== null && (eventStream === null || streamFatal.value)) {
+      ensureStream(activeBaseUrl, true)
     }
   }
   function closePanel() {
@@ -508,9 +557,15 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     }
   }
 
-  function ensureStream(baseUrl: string): void {
-    if (eventStream !== null || sessionId.value === null) return
+  function ensureStream(baseUrl: string, forceReconnect = false): void {
+    if (sessionId.value === null) return
+    if (forceReconnect && eventStream !== null) {
+      eventStream.close()
+      eventStream = null
+    }
+    if (eventStream !== null) return
     const sid = sessionId.value
+    streamFatal.value = false
     eventStream = openEventStream({
       baseUrl,
       sessionId: sid,
@@ -520,7 +575,13 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       onStateChange: (s) => {
         if (s === 'connected') { connState.value = 'connected'; streamFatal.value = false }
         else if (s === 'reconnecting') markDisconnected()
-        else { markDisconnected(); streamFatal.value = true; lastError.value = '事件流连接失败（Agent 服务不可达）' }
+        else {
+          eventStream?.close()
+          eventStream = null
+          markDisconnected()
+          streamFatal.value = true
+          lastError.value = '事件流连接失败（Agent 服务不可达）'
+        }
       },
     })
   }
@@ -672,21 +733,32 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
   /** 发送用户输入：乐观上屏，messageId 幂等键。 */
   async function sendUserMessage(text: string, baseUrl = defaultBaseUrl()): Promise<void> {
     const content = text.trim()
+    const attachments = pendingAttachments.value.slice()
     // 同步 in-flight 守卫：keydown 与表单 submit 双触发时只发一次
-    if (content.length === 0 || working.value || sendInFlight) return
+    if ((content.length === 0 && attachments.length === 0) || working.value || sendInFlight || uploadingAttachment.value) return
     sendInFlight = true
     try {
       if (sessionId.value === null || restorePending.value || runtimeMode.value === 'deepseek-official') await initSession(baseUrl)
       if (sessionId.value === null || awaitingAuthorization.value || restorePending.value) return
+      if (eventStream === null || streamFatal.value || connState.value !== 'connected') {
+        ensureStream(baseUrl, true)
+      }
       const messageId = `msg-${crypto.randomUUID()}`
+      const displayContent = content.length > 0 ? content : '请查看我上传的附件。'
       dismissTerminalTaskActions()
-      messages.value.push({ role: 'user', content })
+      messages.value.push({
+        role: 'user',
+        content: displayContent,
+        ...(attachments.length > 0 ? { attachments } : {}),
+      })
+      pendingAttachments.value = []
+      attachmentError.value = ''
       working.value = true
       endReason.value = null
       const pageCtx = getEffectivePageContext()
       const ctxArg = Object.keys(pageCtx).length > 0 ? pageCtx : undefined
       try {
-        const out = await apiPrompt(baseUrl, sessionId.value, messageId, content, ctxArg)
+        const out = await apiPrompt(baseUrl, sessionId.value, messageId, content, ctxArg, attachments)
         lastError.value = null
         if (out.status === 'NO_OP') {
           messages.value.push({ role: 'assistant', content: '（该消息已处理过：worker 重启后同 messageId 重试被幂等拒绝）' })
@@ -702,7 +774,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
             runtimeSource.value = resumed.runtimeSource ?? null
             lastError.value = null
             ensureStream(baseUrl)
-            const out = await apiPrompt(baseUrl, sessionId.value, messageId, content, ctxArg)
+            const out = await apiPrompt(baseUrl, sessionId.value, messageId, content, ctxArg, attachments)
             if (out.status === 'NO_OP') {
               messages.value.push({ role: 'assistant', content: '（该消息已处理过：worker 重启后同 messageId 重试被幂等拒绝）' })
               working.value = false
@@ -1033,6 +1105,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
       restorePending.value = false
       lastError.value = null
       showHistory.value = false
+      pendingAttachments.value = []
+      attachmentError.value = ''
       retain(baseUrl)
       ensureStream(baseUrl)
     } catch (e) {
@@ -1050,6 +1124,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     sessionId.value = null
     newTurn()
     messages.value = []
+    pendingAttachments.value = []
+    attachmentError.value = ''
     streamFatal.value = false
     showHistory.value = false
     connState.value = 'connecting'
@@ -1096,6 +1172,8 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     clearRetained(baseUrl)
     newTurn()
     messages.value = []
+    pendingAttachments.value = []
+    attachmentError.value = ''
     streamFatal.value = false
     lastError.value = null
     connState.value = 'disconnected'
@@ -1162,6 +1240,11 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     compactionNotice,
     currentPageContext,
     setPageContext,
+    pendingAttachments,
+    uploadingAttachment,
+    attachmentError,
+    uploadFiles,
+    removePendingAttachment,
     respondToQuestion,
     questionSubmitting,
     steerUserMessage,

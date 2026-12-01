@@ -81,7 +81,7 @@
         <h2 class="section-title">解析结果</h2>
         <template v-if="material.summary">
           <h3 class="sub-title">摘要</h3>
-          <p class="summary">{{ material.summary }}</p>
+          <AiMarkdownMessage class="summary" :content="material.summary" />
         </template>
         <template v-if="material.tags.length > 0">
           <h3 class="sub-title">标签</h3>
@@ -122,6 +122,7 @@ import {
   privacyLevelLabels,
 } from '@/utils/labels'
 import type { Material } from '@/types/api'
+import AiMarkdownMessage from '@/components/AiMarkdownMessage.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import StatusBadge from '@/components/StatusBadge.vue'

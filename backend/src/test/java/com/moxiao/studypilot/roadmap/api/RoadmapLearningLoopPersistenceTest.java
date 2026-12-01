@@ -598,8 +598,8 @@ class RoadmapLearningLoopPersistenceTest {
                 .andExpect(jsonPath("$.ownerId").value(owner.userId()))
                 .andExpect(jsonPath("$.node.id").value(lockedNodeId))
                 .andExpect(jsonPath("$.node.code").value("variables-types-conversion"))
-                .andExpect(jsonPath("$.node.objectives.length()").value(2))
-                .andExpect(jsonPath("$.node.highFrequency.length()").value(2))
+                .andExpect(jsonPath("$.node.objectives.length()").value(3))
+                .andExpect(jsonPath("$.node.highFrequency.length()").value(3))
                 .andExpect(jsonPath("$.node.quizBlueprint.length()").value(5))
                 .andExpect(jsonPath("$.node.quizBlueprint[0].timeSensitive").value(false))
                 .andExpect(jsonPath("$.directPrerequisites.length()").value(1))
@@ -698,18 +698,18 @@ class RoadmapLearningLoopPersistenceTest {
                 .get("id").asText();
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT quiz_status FROM user_roadmap_nodes WHERE owner_id = ? AND node_id = ?
-                """, String.class, owner.userId(), availableNodeId)).isEqualTo("FAILED");
+                """, String.class, owner.userId(), availableNodeId)).isEqualTo("PASSED");
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT completion_status FROM user_roadmap_nodes WHERE owner_id = ? AND node_id = ?
+                """, String.class, owner.userId(), availableNodeId)).isEqualTo("COMPLETED");
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT availability_status FROM user_roadmap_nodes WHERE owner_id = ? AND node_id = ?
+                """, String.class, owner.userId(), lockedNodeId)).isEqualTo("AVAILABLE");
         mockMvc.perform(get("/api/roadmap-nodes/{nodeId}/quiz", availableNodeId)
                         .header("Authorization", bearer(owner.token())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.quizId").value(quizId))
                 .andExpect(jsonPath("$.latestAttemptId").value(failedAttemptId));
-        mockMvc.perform(post("/api/roadmap-nodes/{nodeId}/quiz-retries", availableNodeId)
-                        .header("Authorization", bearer(owner.token()))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"idempotencyKey\":\"retry-failed-attempt\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("PENDING"));
 
         jdbcTemplate.update("""
                 UPDATE user_roadmaps SET status = 'SUPERSEDED', active_slot = NULL

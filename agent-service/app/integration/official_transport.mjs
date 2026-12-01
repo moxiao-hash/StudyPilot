@@ -1,4 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ATTACHMENTS_ROOT = process.env.STUDYPILOT_AGENT_ATTACHMENTS_DIR
+  || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.runtime/attachments')
+const IMG_MARKER_RE = /\[\[SP_IMG:([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\]\]/g
 
 const pending = new Map()
 const MAX_BODY_BYTES = 48_000
@@ -96,6 +103,31 @@ function mapOutboundToolNames(body, { normalizeCustomOpenAi = false } = {}) {
   }
   if (Array.isArray(parsed.messages)) {
     for (const message of parsed.messages) {
+      if (message?.role === 'user' && typeof message.content === 'string' && message.content.includes('[[SP_IMG:')) {
+        const imageUrls = []
+        const cleaned = message.content.replace(IMG_MARKER_RE, (_full, sid, attId) => {
+          const sidecar = path.join(ATTACHMENTS_ROOT, sid, `${attId}.llm.json`)
+          if (existsSync(sidecar)) {
+            try {
+              const info = JSON.parse(readFileSync(sidecar, 'utf8'))
+              if (typeof info?.dataUrl === 'string' && info.dataUrl.startsWith('data:image/')) {
+                imageUrls.push(info.dataUrl)
+              }
+            } catch {
+              // ignore unreadable image sidecar
+            }
+          }
+          return ''
+        }).trim()
+        if (imageUrls.length > 0) {
+          message.content = [
+            { type: 'text', text: cleaned || '请查看我上传的图片。' },
+            ...imageUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
+          ]
+        } else {
+          message.content = cleaned
+        }
+      }
       if (Array.isArray(message?.tool_calls)) {
         for (const call of message.tool_calls) {
           if (call?.function && typeof call.function.name === 'string') call.function.name = internToExtern(call.function.name)
@@ -326,7 +358,20 @@ export function createGuardedFetch({
         console.error('[official_transport] sending POST', endpoint, 'model=' + allowedModel, 'bytes=' + Buffer.byteLength(outboundBody, 'utf8'))
       }
       // Only server launch facts supply endpoint/key/session; no model headers leave.
-      response = await fetchImpl(endpoint, { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'text/event-stream' }, body: outboundBody, redirect: 'error', signal })
+      response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          'content-type': 'application/json',
+          accept: 'text/event-stream',
+          'user-agent': 'StudyPilot/1.0',
+          'x-title': 'StudyPilot',
+          'http-referer': 'http://127.0.0.1:15173',
+        },
+        body: outboundBody,
+        redirect: 'error',
+        signal,
+      })
       await rpc('response', { reservationId, httpStatus: response.status })
       if (response.status >= 300 && response.status < 400) throw Error('official redirect blocked')
       if (!response.ok || !response.body) {

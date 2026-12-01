@@ -1,0 +1,14 @@
+apscheduler>=3.11,<4
+fastapi>=0.115,<1
+filelock>=3.20,<4
+httpx>=0.28,<1
+langgraph>=1,<2
+langgraph-checkpoint-sqlite>=3,<4
+langchain-openai>=1,<2
+pypdf>=5,<7
+python-docx>=1.1,<2
+pydantic-settings>=2.7,<3
+prometheus-client>=0.21,<1
+pycryptodome>=3.23,<4
+qdrant-client[fastembed]>=1.14,<2
+uvicorn[standard]>=0.34,<1

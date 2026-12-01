@@ -247,7 +247,7 @@ async def test_recent_or_out_of_scope_question_causes_retriable_failure_without_
     assert backend.created is None
     assert backend.completed is None
     assert backend.failed is not None
-    assert "InvalidGeneratedQuizError" in backend.failed[3]
+    assert "题目超出当前节点或直接前置范围" in backend.failed[3]
 
 
 @pytest.mark.anyio
@@ -390,7 +390,31 @@ async def test_coverage_must_match_the_referenced_catalog_node() -> None:
     await worker.process_once()
 
     assert backend.created is None
-    assert "InvalidGeneratedQuizError" in backend.failed[3]
+    assert "题目覆盖节点与目录来源不匹配" in backend.failed[3]
+
+
+@pytest.mark.anyio
+async def test_worker_humanizes_auth_and_timeout_errors() -> None:
+    class AuthError(Exception):
+        status_code = 401
+
+    class FailingGenerator(FakeGenerator):
+        async def generate_node_quiz(self, **kwargs):
+            raise AuthError("invalid api key")
+
+    backend = FakeBackend()
+    worker = assessment_service.RoadmapQuizWorker(
+        backend,
+        FailingGenerator(),
+        NoWeb(),
+        worker_id="roadmap-worker",
+        model_name="deepseek-test",
+    )
+
+    await worker.process_once()
+
+    assert backend.failed is not None
+    assert "API Key 无效" in backend.failed[3]
 
 
 @pytest.mark.anyio

@@ -78,4 +78,24 @@ describe('roadmap node learning loop', () => {
       .toBe('/attempts/attempt-real')
     expect(wrapper.get('[data-testid="retry-quiz"]').text()).toContain('重新测验')
   })
+
+  it('displays humanized quiz generation failure reason when generation fails', async () => {
+    vi.mocked(roadmapApi.getNode).mockResolvedValue({ ...node, checkInStatus: 'SUBMITTED' })
+    vi.mocked(roadmapApi.getNodeQuiz).mockResolvedValue({
+      nodeId: node.id, status: 'NOT_GENERATED', quizId: null, latestAttemptId: null,
+      generation: {
+        jobId: 'job-err', purpose: 'NODE', status: 'FAILED',
+        retrySequence: 0, attemptCount: 3, quizId: null,
+        lastError: '模型 API Key 无效、已禁用或填写错误，请前往设置检查并更新 API Key',
+        leaseUntil: null, updatedAt: new Date().toISOString(),
+      },
+    })
+    const wrapper = await mountNode()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="quiz-generation-error"]').text()).toBe(
+      '测试生成错误，原因：模型 API Key 无效、已禁用或填写错误，请前往设置检查并更新 API Key',
+    )
+    expect(wrapper.get('[data-testid="retry-quiz"]').text()).toContain('重新测验')
+  })
 })

@@ -32,6 +32,10 @@ DRIVER_RELATIVE = "app/integration/worker_driver.mjs"
 
 
 def _git_head(repo: str) -> str:
+    repo_path = Path(repo)
+    manifest = repo_path / ".studypilot-release-commit"
+    if not (repo_path / ".git").exists() and manifest.is_file():
+        return manifest.read_text(encoding="utf-8").strip()
     try:
         out = subprocess.run(
             ["git", "-C", repo, "rev-parse", "HEAD"],

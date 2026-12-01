@@ -41,8 +41,11 @@ import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
+const isAgentRuntimeEnabled =
+  import.meta.env.DEV || import.meta.env.VITE_AGENT_GATEWAY === 'http'
+
 // 模型提供商与参数配置面板（参考 CC Switch，支持多提供商切换、自动获取模型、思考强度与上下文配置）
-const ModelProviderPanel = import.meta.env.DEV
+const ModelProviderPanel = isAgentRuntimeEnabled
   ? defineAsyncComponent(() => import('@/modules/floating-agent/ModelProviderSettings.vue'))
   : null
 
@@ -52,12 +55,13 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-// 与 AppShell 保持一致：DEV + 回环 + 已恢复真实认证身份才挂载 Agent 运行连接
+// 与 AppShell 保持一致：DEV+回环 或 正式HTTP网关模式 + 已恢复真实认证身份才挂载 Agent 运行连接
 const isDevOfflineAgentAllowed = computed(() =>
   Boolean(
-    import.meta.env.DEV &&
-    typeof window !== 'undefined' &&
-    /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname) &&
+    ((import.meta.env.DEV &&
+      typeof window !== 'undefined' &&
+      /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)) ||
+      import.meta.env.VITE_AGENT_GATEWAY === 'http') &&
     auth.restored &&
     auth.user !== null &&
     !!auth.accessToken,

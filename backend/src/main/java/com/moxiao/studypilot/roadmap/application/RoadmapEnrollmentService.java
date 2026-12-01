@@ -1,5 +1,6 @@
 package com.moxiao.studypilot.roadmap.application;
 
+import com.moxiao.studypilot.material.application.BuiltinMaterialProvisioner;
 import com.moxiao.studypilot.roadmap.api.RoadmapEnrollmentResponse;
 import com.moxiao.studypilot.roadmap.domain.AvailabilityStatus;
 import com.moxiao.studypilot.roadmap.domain.CompletionStatus;
@@ -60,6 +61,7 @@ public class RoadmapEnrollmentService {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate enrollmentTransactionTemplate;
     private final Runnable beforeInsert;
+    private final BuiltinMaterialProvisioner builtinMaterialProvisioner;
 
     @Autowired
     public RoadmapEnrollmentService(
@@ -69,10 +71,12 @@ public class RoadmapEnrollmentService {
             RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
             UserRoadmapNodeJpaRepository userNodeRepository,
             ObjectMapper objectMapper,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            @Autowired(required = false) BuiltinMaterialProvisioner builtinMaterialProvisioner
     ) {
         this(templateRepository, userRoadmapRepository, nodeRepository, prerequisiteRepository,
-                userNodeRepository, objectMapper, transactionManager, () -> { });
+                userNodeRepository, objectMapper, transactionManager, () -> { },
+                builtinMaterialProvisioner);
     }
 
     RoadmapEnrollmentService(
@@ -85,6 +89,21 @@ public class RoadmapEnrollmentService {
             PlatformTransactionManager transactionManager,
             Runnable beforeInsert
     ) {
+        this(templateRepository, userRoadmapRepository, nodeRepository, prerequisiteRepository,
+                userNodeRepository, objectMapper, transactionManager, beforeInsert, null);
+    }
+
+    private RoadmapEnrollmentService(
+            RoadmapTemplateJpaRepository templateRepository,
+            UserRoadmapJpaRepository userRoadmapRepository,
+            RoadmapNodeJpaRepository nodeRepository,
+            RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
+            UserRoadmapNodeJpaRepository userNodeRepository,
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager,
+            Runnable beforeInsert,
+            BuiltinMaterialProvisioner builtinMaterialProvisioner
+    ) {
         this.templateRepository = templateRepository;
         this.userRoadmapRepository = userRoadmapRepository;
         this.nodeRepository = nodeRepository;
@@ -95,15 +114,21 @@ public class RoadmapEnrollmentService {
         this.enrollmentTransactionTemplate.setPropagationBehavior(
                 TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.beforeInsert = beforeInsert;
+        this.builtinMaterialProvisioner = builtinMaterialProvisioner;
     }
 
     public RoadmapEnrollmentResponse enroll(String ownerId, String roadmapCode, int templateVersion) {
+        RoadmapEnrollmentResponse response;
         try {
-            return enrollmentTransactionTemplate.execute(
+            response = enrollmentTransactionTemplate.execute(
                     status -> enrollInTransaction(ownerId, roadmapCode, templateVersion));
         } catch (ConcurrentEnrollmentInsertException collision) {
-            return recoverConcurrentEnrollment(ownerId, roadmapCode, templateVersion, collision);
+            response = recoverConcurrentEnrollment(ownerId, roadmapCode, templateVersion, collision);
         }
+        if (builtinMaterialProvisioner != null) {
+            builtinMaterialProvisioner.ensureBuiltinMaterialsForUser(ownerId);
+        }
+        return response;
     }
 
     @Transactional

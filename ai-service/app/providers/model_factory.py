@@ -83,6 +83,11 @@ def create_chat_model(
         "base_url": effective_base_url,
         "model": effective_model_name,
         "temperature": 0,
+        "default_headers": {
+            "User-Agent": "StudyPilot/1.0",
+            "X-Title": "StudyPilot",
+            "HTTP-Referer": "http://127.0.0.1:15173",
+        },
         "callbacks": [
             ModelMetricsCallback(effective_provider, effective_model_name),
             ModelUsageCallback(

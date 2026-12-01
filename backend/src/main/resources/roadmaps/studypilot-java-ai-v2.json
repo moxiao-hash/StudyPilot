@@ -23,18 +23,18 @@
               "nodeOrder": 1,
               "title": "JDK 环境与第一个程序",
               "objectives": [
-                "用 javac 编译含 main 方法的 HelloStudy.java，再用 java 命令从 classpath 启动",
-                "根据 JAVA_HOME 与 PATH 输出定位“javac: command not found”",
-                "完成 IDEA 基本设置、AI 编程插件安装与 AI 时代高效学习法配置（配套 P1–P11）"
+                "使用 JDK 与 javac / java 编译运行第一个 HelloWorld 程序，理解从源码到运行的完整流程",
+                "根据 JAVA_HOME 与 PATH 输出定位“javac: command not found”等常见环境变量问题",
+                "完成 IDEA 基本设置、AI 编程插件安装，掌握注释、关键字规范与 AI 时代学习方法（配套 P1–P11）"
               ],
               "highFrequency": [
                 "JDK/JRE/JVM 分工；源文件名与 public class 一致",
-                "javac -d 与 java -cp；编译期错误和运行期错误",
+                "javac 编译与 java 运行流程；编译期错误和运行期错误区分",
                 "AI 编程插件与注释/关键字规范"
               ],
               "commonMistakes": [
                 "只安装 JRE 导致没有 javac；文件名与 public 类名不同导致编译失败",
-                "把 CLASSPATH 当作源码目录，运行时出现 ClassNotFoundException",
+                "把关键字用作变量名或遗漏分号/注释闭合导致编译报错",
                 "未配置环境变量直接执行 javac 报错"
               ],
               "searchKeywords": [

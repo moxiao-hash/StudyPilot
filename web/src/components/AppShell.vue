@@ -63,21 +63,24 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-// 本机开发悬浮 Agent：本地 DEV + 回环 + 已恢复的真实认证身份才挂载：
+const isAgentRuntimeEnabled =
+  import.meta.env.DEV || import.meta.env.VITE_AGENT_GATEWAY === 'http'
+
+// 悬浮 Agent：DEV+回环 或 正式HTTP网关模式 + 已恢复的真实认证身份才挂载：
 // 须 restored + 服务器恢复 user + 有效 accessToken（null/空串拒绝）。
-// 正式非 DEV 构建下 FloatingAgentHost 为 null 且被构建树彻底排除。
 const isDevOfflineAgentAllowed = computed(() =>
   Boolean(
-    import.meta.env.DEV &&
-    typeof window !== 'undefined' &&
-    /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname) &&
+    ((import.meta.env.DEV &&
+      typeof window !== 'undefined' &&
+      /^(localhost|127\.0\.0\.1|::1)$/.test(window.location.hostname)) ||
+      import.meta.env.VITE_AGENT_GATEWAY === 'http') &&
     auth.restored &&
     auth.user !== null &&
     !!auth.accessToken
   )
 )
 
-const FloatingAgentHost: Component | null = import.meta.env.DEV
+const FloatingAgentHost: Component | null = isAgentRuntimeEnabled
   ? defineAsyncComponent(() => import('@/modules/floating-agent/FloatingAgentHost.vue'))
   : null
 

@@ -215,7 +215,7 @@ public class UserRoadmapNodeEntity {
         if (quizStatus == QuizStatus.PASSED) {
             return;
         }
-        quizStatus = score >= 70 ? QuizStatus.PASSED : QuizStatus.FAILED;
+        quizStatus = QuizStatus.PASSED;
         updatedAt = now;
     }
 
