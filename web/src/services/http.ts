@@ -4,6 +4,31 @@ import type { ApiError } from '@/types/api'
 export const TOKEN_STORAGE_KEY = 'studypilot.accessToken'
 export const TOKEN_EXPIRES_KEY = 'studypilot.accessTokenExpiresAt'
 
+let memoryAccessToken: string | null = null
+
+export function getAccessToken(): string | null {
+  return memoryAccessToken
+}
+
+export function setAccessToken(token: string | null): void {
+  memoryAccessToken = token
+}
+
+export function clearAccessToken(): void {
+  setAccessToken(null)
+}
+
+export function purgeLegacyTokenStorage(): void {
+  for (const storage of ['sessionStorage', 'localStorage'] as const) {
+    try {
+      window[storage].removeItem(TOKEN_STORAGE_KEY)
+      window[storage].removeItem(TOKEN_EXPIRES_KEY)
+    } catch {
+      // Storage access can be blocked by the browser.
+    }
+  }
+}
+
 /**
  * 浏览器唯一允许的出口：Java 的 /api/**。
  * 禁止在这里配置 Python 地址、内部令牌或任何模型 Key。
@@ -14,7 +39,7 @@ export const http = axios.create({
 })
 
 http.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem(TOKEN_STORAGE_KEY)
+  const token = getAccessToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
@@ -26,8 +51,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 }
 
 export function handleUnauthorized() {
-  sessionStorage.removeItem(TOKEN_STORAGE_KEY)
-  sessionStorage.removeItem(TOKEN_EXPIRES_KEY)
+  clearAccessToken()
   onUnauthorized?.()
 }
 

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { authApi } from '@/services/current/auth'
-import { TOKEN_EXPIRES_KEY, TOKEN_STORAGE_KEY } from '@/services/http'
+import { clearAccessToken, purgeLegacyTokenStorage, setAccessToken } from '@/services/http'
 import type { User } from '@/types/api'
 import { useUiActionAdapterStore } from './uiActionAdapter'
 
@@ -17,42 +17,23 @@ function clearOwnerIsolationState(): void {
     // Suppress store resolution or reset errors
   }
 
-  if (typeof window === 'undefined' || !window.sessionStorage) {
-    return
-  }
-
-  const storage = window.sessionStorage
-
-  // 2. Remove unscoped conversation ID and all sequence cursors (studypilot.lastSeq.*)
   try {
+    const storage = window.sessionStorage
     storage.removeItem(ASSISTANT_CONVERSATION_KEY)
-  } catch {
-    // Ignore storage errors
-  }
-
-  try {
-    if (typeof storage.length === 'number' && typeof storage.key === 'function') {
-      const keysToRemove: string[] = []
-      for (let i = 0; i < storage.length; i++) {
-        const key = storage.key(i)
-        if (key && key.startsWith(LAST_SEQ_PREFIX)) {
-          keysToRemove.push(key)
-        }
-      }
-      for (const key of keysToRemove) {
-        storage.removeItem(key)
-      }
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith(LAST_SEQ_PREFIX)) storage.removeItem(key)
     }
   } catch {
-    // Ignore storage enumeration/removal errors
+    // Ignore storage access errors.
   }
 }
 
 export const useAuthStore = defineStore('auth', () => {
-  const accessToken = ref<string | null>(sessionStorage.getItem(TOKEN_STORAGE_KEY))
+  const accessToken = ref<string | null>(null)
   const user = ref<User | null>(null)
-  /** 应用启动时是否已用 /api/auth/me 验证过 token */
+  /** 是否已完成初次会话检查 */
   const restored = ref(false)
+  let sessionVersion = 0
 
   const isAuthenticated = computed(() => accessToken.value !== null)
 
@@ -76,65 +57,62 @@ export const useAuthStore = defineStore('auth', () => {
     }
   )
 
-  function applySession(token: string, expiresAt: string, u: User) {
+  function applySession(token: string, _expiresAt: string, u: User) {
     const previousOwnerId = user.value?.id
-    const isDifferentOwner = previousOwnerId && previousOwnerId !== u.id
-
-    if (isDifferentOwner) {
+    if (previousOwnerId && previousOwnerId !== u.id) {
       clearOwnerIsolationState()
       void clearFloatingSession()
     }
 
     accessToken.value = token
     user.value = u
-    try {
-      sessionStorage.setItem(TOKEN_STORAGE_KEY, token)
-      sessionStorage.setItem(TOKEN_EXPIRES_KEY, expiresAt)
-    } catch {
-      // Storage failure must not prevent in-memory auth state update
-    }
+    setAccessToken(token)
   }
 
   async function login(email: string, password: string) {
+    const version = sessionVersion
     const res = await authApi.login({ email, password })
-    applySession(res.accessToken, res.expiresAt, res.user)
+    if (version === sessionVersion) applySession(res.accessToken, res.expiresAt, res.user)
   }
 
   async function register(email: string, password: string, displayName: string) {
+    const version = sessionVersion
     const res = await authApi.register({ email, password, displayName })
-    applySession(res.accessToken, res.expiresAt, res.user)
+    if (version === sessionVersion) applySession(res.accessToken, res.expiresAt, res.user)
   }
 
-  /** 恢复会话：不能只信本地缓存，必须调用 /api/auth/me 验证。 */
   async function restore(): Promise<boolean> {
-    if (!accessToken.value) {
+    const token = accessToken.value
+    if (!token) {
+      purgeLegacyTokenStorage()
       restored.value = true
       return false
     }
     try {
-      user.value = await authApi.me()
-      restored.value = true
+      const currentUser = await authApi.me()
+      if (accessToken.value !== token) return false
+      user.value = currentUser
       return true
     } catch {
-      // 401 由拦截器统一清理；其它错误也视为未登录
-      clearSession()
-      restored.value = true
+      if (accessToken.value === token) clearSession()
       return false
+    } finally {
+      restored.value = true
     }
   }
 
   function clearSession() {
-    clearOwnerIsolationState()
-    void clearFloatingSession()
-
+    sessionVersion++
     accessToken.value = null
     user.value = null
+    clearAccessToken()
+    purgeLegacyTokenStorage()
+    clearOwnerIsolationState()
+    void clearFloatingSession()
     try {
-      sessionStorage.removeItem(TOKEN_STORAGE_KEY)
-      sessionStorage.removeItem(TOKEN_EXPIRES_KEY)
       sessionStorage.removeItem('studypilot.m1.floatingSessionId')
     } catch {
-      // Storage removal failure must not prevent state nulling
+      // Storage removal failure must not prevent session cleanup.
     }
   }
 
