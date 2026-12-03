@@ -13,7 +13,7 @@ const router = createRouter({
     {
       path: '/register',
       name: 'register',
-      component: () => import('@/modules/auth/RegisterView.vue'),
+      redirect: { name: 'login' },
       meta: { public: true, title: '注册' },
     },
     {

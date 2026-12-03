@@ -44,7 +44,7 @@
       </form>
 
       <p class="auth-switch muted">
-        还没有账号？<RouterLink to="/register">立即注册</RouterLink>
+        当前已关闭公开注册，如需账号请联系管理员创建。
       </p>
     </div>
   </div>
