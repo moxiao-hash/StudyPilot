@@ -1,6 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios'
-import { http, setUnauthorizedHandler, TOKEN_STORAGE_KEY, describeError } from '@/services/http'
+import { http, setUnauthorizedHandler, clearAccessToken, getAccessToken, setAccessToken, TOKEN_STORAGE_KEY, describeError } from '@/services/http'
 
 function fakeConfig(): InternalAxiosRequestConfig {
   return { headers: new AxiosHeaders() } as InternalAxiosRequestConfig
@@ -8,11 +8,14 @@ function fakeConfig(): InternalAxiosRequestConfig {
 
 describe('http 拦截器', () => {
   beforeEach(() => {
+    clearAccessToken()
     sessionStorage.clear()
   })
 
-  it('请求拦截器自动附带 sessionStorage 中的 Bearer token', async () => {
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, 'token-xyz')
+  afterEach(clearAccessToken)
+
+  it('请求拦截器自动附带内存中的 Bearer token', async () => {
+    setAccessToken('token-xyz')
     const handler = (http.interceptors.request as unknown as {
       handlers: Array<{ fulfilled: (c: InternalAxiosRequestConfig) => InternalAxiosRequestConfig }>
     }).handlers[0]
@@ -20,7 +23,8 @@ describe('http 拦截器', () => {
     expect(config.headers.Authorization).toBe('Bearer token-xyz')
   })
 
-  it('无 token 时不设置 Authorization 头', () => {
+  it('忽略遗留存储中的 token', () => {
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, 'stale')
     const handler = (http.interceptors.request as unknown as {
       handlers: Array<{ fulfilled: (c: InternalAxiosRequestConfig) => InternalAxiosRequestConfig }>
     }).handlers[0]
@@ -29,7 +33,7 @@ describe('http 拦截器', () => {
   })
 
   it('401 响应清除 token 并触发统一登出回调', async () => {
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, 'expired')
+    setAccessToken('expired')
     const onUnauthorized = vi.fn()
     setUnauthorizedHandler(onUnauthorized)
 
@@ -46,7 +50,7 @@ describe('http 拦截器', () => {
     })
 
     await expect(rejected(error)).rejects.toThrow()
-    expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(onUnauthorized).toHaveBeenCalledOnce()
     setUnauthorizedHandler(null)
   })

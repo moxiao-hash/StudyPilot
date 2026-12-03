@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import router from '@/app/router'
 import LoginView from '@/modules/auth/LoginView.vue'
+import { clearAccessToken } from '@/services/http'
 import { authApi } from '@/services/current/auth'
 import { useAuthStore } from '@/stores/auth'
 import type { User } from '@/types/api'
@@ -16,6 +17,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearAccessToken()
   vi.restoreAllMocks()
   sessionStorage.clear()
 })
@@ -36,13 +38,20 @@ describe('管理后台路由与登录', () => {
   })
 
   it.each([
-    ['/login', '/admin/ai-models'],
-    ['/login?redirect=/admin/users', '/admin/users'],
-  ])('从 %s 登录后进入 %s', async (loginPath, destination) => {
+    [undefined, 'ADMIN', '/admin/ai-models'],
+    ['/admin/users', 'ADMIN', '/admin/users'],
+    ['https://outside.example.invalid', 'ADMIN', '/admin/ai-models'],
+    ['//outside.example.invalid', 'ADMIN', '/admin/ai-models'],
+    ['/\\outside.example.invalid', 'ADMIN', '/admin/ai-models'],
+    ['/login?expired=1', 'ADMIN', '/admin/ai-models'],
+    ['/register/', 'ADMIN', '/admin/ai-models'],
+    ['/dash/../login', 'ADMIN', '/admin/ai-models'],
+    ['//outside.example.invalid', 'USER', '/dashboard'],
+  ] as const)('登录回跳 %s（%s）进入 %s', async (redirect, role, destination) => {
     const login = vi.spyOn(authApi, 'login').mockResolvedValue({
-      user: { ...account, role: 'ADMIN' }, accessToken: 'test-session', tokenType: 'Bearer', expiresAt: '',
+      user: { ...account, role }, accessToken: 'fixture-auth', tokenType: 'Bearer', expiresAt: '',
     })
-    await router.push(loginPath)
+    await router.push({ name: 'login', query: { redirect } })
     const wrapper = mount(LoginView, { global: { plugins: [router] } })
     await wrapper.get('input[type="text"]').setValue('admin')
     await wrapper.get('input[type="password"]').setValue('example-password')

@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from './auth'
 import { useUiActionAdapterStore } from './uiActionAdapter'
-import { TOKEN_EXPIRES_KEY, TOKEN_STORAGE_KEY } from '@/services/http'
+import { clearAccessToken, getAccessToken, TOKEN_EXPIRES_KEY, TOKEN_STORAGE_KEY } from '@/services/http'
 import { authApi } from '@/services/current/auth'
 import type { User } from '@/types/api'
 
@@ -29,6 +29,8 @@ describe('useAuthStore owner isolation and cleanup', () => {
     displayName: 'User B',
     createdAt: '2026-01-01',
   }
+
+  afterEach(clearAccessToken)
 
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -61,6 +63,7 @@ describe('useAuthStore owner isolation and cleanup', () => {
 
     // Token and user cleared
     expect(auth.accessToken).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(auth.user).toBeNull()
     expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull()
     expect(sessionStorage.getItem(TOKEN_EXPIRES_KEY)).toBeNull()
@@ -107,6 +110,7 @@ describe('useAuthStore owner isolation and cleanup', () => {
 
     // Auth reflects user B
     expect(auth.accessToken).toBe('token-b')
+    expect(getAccessToken()).toBe('token-b')
     expect(auth.user?.id).toBe('user-b')
   })
 
@@ -114,7 +118,6 @@ describe('useAuthStore owner isolation and cleanup', () => {
     const auth = useAuthStore()
     const adapterStore = useUiActionAdapterStore()
 
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, 'invalid-token')
     auth.applySession('invalid-token', '2026-09-17T00:00:00Z', userA)
 
     sessionStorage.setItem('studypilot.assistantConversationId', 'conv-1')
@@ -130,6 +133,7 @@ describe('useAuthStore owner isolation and cleanup', () => {
     const restored = await auth.restore()
     expect(restored).toBe(false)
     expect(auth.accessToken).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(auth.user).toBeNull()
 
     expect(sessionStorage.getItem('studypilot.assistantConversationId')).toBeNull()
@@ -154,6 +158,7 @@ describe('useAuthStore owner isolation and cleanup', () => {
     expect(() => auth.clearSession()).not.toThrow()
 
     expect(auth.accessToken).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(auth.user).toBeNull()
 
     spy.mockRestore()

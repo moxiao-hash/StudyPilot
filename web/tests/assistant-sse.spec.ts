@@ -4,7 +4,7 @@ import {
   type AssistantEvent,
   type EventStreamStatus,
 } from '@/services/current/assistant'
-import { setUnauthorizedHandler, TOKEN_STORAGE_KEY } from '@/services/http'
+import { clearAccessToken, getAccessToken, setAccessToken, setUnauthorizedHandler } from '@/services/http'
 
 function createMockStream(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -24,18 +24,20 @@ describe('Assistant SSE 事件流解析 (assistantApi.subscribeEvents)', () => {
   let originalFetch: typeof globalThis.fetch
 
   beforeEach(() => {
+    clearAccessToken()
     sessionStorage.clear()
     originalFetch = globalThis.fetch
   })
 
   afterEach(() => {
+    clearAccessToken()
     globalThis.fetch = originalFetch
     setUnauthorizedHandler(null)
     vi.restoreAllMocks()
   })
 
   it('发送正确的 Accept 与 Authorization 认证头', async () => {
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, 'test-jwt-token')
+    setAccessToken('test-jwt-token')
     let capturedUrl = ''
     let capturedHeaders: Record<string, string> = {}
 
@@ -201,7 +203,7 @@ describe('Assistant SSE 事件流解析 (assistantApi.subscribeEvents)', () => {
   })
 
   it('401 响应时触发共享 auth 清理回调并立即断开连接，不进行无谓重连', async () => {
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, 'expired-token')
+    setAccessToken('expired-token')
     const onUnauthorized = vi.fn()
     setUnauthorizedHandler(onUnauthorized)
 
@@ -224,7 +226,7 @@ describe('Assistant SSE 事件流解析 (assistantApi.subscribeEvents)', () => {
     controller.close()
 
     expect(onUnauthorized).toHaveBeenCalled()
-    expect(sessionStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull()
+    expect(getAccessToken()).toBeNull()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 })

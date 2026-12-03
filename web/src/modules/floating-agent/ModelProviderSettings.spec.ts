@@ -1,7 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { http, TOKEN_STORAGE_KEY } from '@/services/http'
+import { clearAccessToken, http } from '@/services/http'
+import { useAuthStore } from '@/stores/auth'
 import type { ModelProviderProfile } from '@/services/modelProviders'
 import { recycleModelWorkers } from '@/services/agentModelWorkers'
 import ModelProviderSettings from './ModelProviderSettings.vue'
@@ -19,11 +20,15 @@ const personal = { activeProviderId: provider.id, providers: [provider], effecti
 const system = { ...personal, activeProviderId: null, providers: [], effectiveSource: 'GLOBAL_DEFAULT' }
 
 function render(scope?: 'global') {
-  sessionStorage.setItem(TOKEN_STORAGE_KEY, 'fixture')
-  return mount(ModelProviderSettings, { props: { scope }, global: { plugins: [createPinia()] } })
+  const pinia = createPinia()
+  useAuthStore(pinia).applySession('fixture', '', {
+    id: 'learner', email: 'learner@example.invalid', displayName: '学员', createdAt: null,
+  })
+  return mount(ModelProviderSettings, { props: { scope }, global: { plugins: [pinia] } })
 }
 
 afterEach(() => {
+  clearAccessToken()
   sessionStorage.clear()
   vi.restoreAllMocks()
   vi.clearAllMocks()

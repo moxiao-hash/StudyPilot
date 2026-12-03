@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { installSessionLeaveGuard } from './sessionLeaveGuard'
 import { setUnauthorizedHandler } from '@/services/http'
 import { useAuthStore } from '@/stores/auth'
 import '@/styles/main.css'
@@ -20,4 +21,5 @@ setUnauthorizedHandler(() => {
 })
 
 app.use(router)
+installSessionLeaveGuard(pinia, router)
 app.mount('#app')

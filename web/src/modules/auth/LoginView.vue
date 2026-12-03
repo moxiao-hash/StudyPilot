@@ -71,10 +71,13 @@ async function onSubmit() {
   loading.value = true
   try {
     await auth.login(email.value, password.value)
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect
-      ? route.query.redirect
-      : auth.user?.role === 'ADMIN' ? '/admin/ai-models' : '/'
-    void router.push(redirect)
+    const redirect = route.query.redirect
+    let target = auth.user?.role === 'ADMIN' ? '/admin/ai-models' : '/'
+    if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') && !/[\\\t\r\n]/.test(redirect)) {
+      const { pathname } = new URL(redirect, window.location.origin)
+      if (!/^\/(?:login|register)(?:\/|$)/i.test(pathname)) target = redirect
+    }
+    void router.push(target)
   } catch (e) {
     error.value = describeError(e)
   } finally {

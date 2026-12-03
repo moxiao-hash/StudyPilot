@@ -1,4 +1,4 @@
-import { handleUnauthorized, http, TOKEN_STORAGE_KEY } from '@/services/http'
+import { getAccessToken, handleUnauthorized, http } from '@/services/http'
 import type {
   AssistantConversation,
   AssistantEvent,
@@ -94,7 +94,7 @@ export function subscribeAssistantEvents(
     const headers: Record<string, string> = {
       Accept: 'text/event-stream',
     }
-    const token = sessionStorage.getItem(TOKEN_STORAGE_KEY)
+    const token = getAccessToken()
     if (token) {
       headers['Authorization'] = `Bearer ${token}`
     }
