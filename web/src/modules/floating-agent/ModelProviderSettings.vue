@@ -577,6 +577,7 @@ async function onFetchModels() {
       providerId: selectedProfile.value?.baseUrl === baseUrl ? selectedProfile.value.id : undefined,
     })
     if (form.baseUrl.trim() === baseUrl) {
+      if (response.baseUrl && response.baseUrl !== baseUrl) form.baseUrl = response.baseUrl
       remoteModels.value = response.models
       remoteFilter.value = ''
       successMessage.value = `已获取 ${response.count} 个模型，请选择需要加入列表的模型。`
