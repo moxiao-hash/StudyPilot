@@ -37,6 +37,23 @@ describe('管理后台路由与登录', () => {
     expect(router.currentRoute.value.query.redirect).toBe('/admin/roadmaps')
   })
 
+  it('将公开注册地址重定向到登录页', async () => {
+    await router.push('/register')
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.redirectedFrom?.path).toBe('/register')
+  })
+
+  it('在登录页提示联系管理员创建账号', async () => {
+    await router.push('/login')
+    const wrapper = mount(LoginView, { global: { plugins: [router] } })
+    try {
+      expect(wrapper.find('a[href="/register"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('当前已关闭公开注册，如需账号请联系管理员创建。')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each([
     [undefined, 'ADMIN', '/admin/ai-models'],
     ['/admin/users', 'ADMIN', '/admin/users'],
