@@ -1,6 +1,7 @@
 package com.moxiao.studypilot.auth.application;
 
 import com.moxiao.studypilot.auth.api.AuthResponse;
+import com.moxiao.studypilot.auth.domain.UserStatus;
 import com.moxiao.studypilot.auth.api.UserResponse;
 import com.moxiao.studypilot.auth.infrastructure.UserAccountEntity;
 import com.moxiao.studypilot.auth.infrastructure.UserAccountJpaRepository;
@@ -49,11 +50,12 @@ public class AuthenticationService {
 
     @Transactional
     public AuthResponse login(String email, String password) {
-        UserAccountEntity user = userRepository.findByEmail(normalizeEmail(email))
+        UserAccountEntity user = userRepository.findByEmailForUpdate(normalizeEmail(email))
                 .orElseThrow(InvalidCredentialsException::new);
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+        if (user.getStatus() != UserStatus.ACTIVE || !passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new InvalidCredentialsException();
         }
+        user.recordLogin(Instant.now());
         return issueResponse(user);
     }
 

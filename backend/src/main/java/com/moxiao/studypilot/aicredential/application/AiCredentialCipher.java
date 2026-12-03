@@ -42,12 +42,20 @@ public class AiCredentialCipher {
     }
 
     public EncryptedValue encrypt(String ownerId, AiProvider provider, String plaintext) {
+        return encrypt(aad(ownerId, provider), plaintext);
+    }
+
+    public EncryptedValue encryptScoped(String scope, String ownerId, String providerId, String plaintext) {
+        return encrypt(scopedAad(scope, ownerId, providerId), plaintext);
+    }
+
+    private EncryptedValue encrypt(byte[] aad, String plaintext) {
         byte[] iv = new byte[IV_BYTES];
         secureRandom.nextBytes(iv);
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(aad(ownerId, provider));
+            cipher.updateAAD(aad);
             byte[] encrypted = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
             return new EncryptedValue(
                     Base64.getEncoder().encodeToString(encrypted),
@@ -64,6 +72,14 @@ public class AiCredentialCipher {
             String ciphertext,
             String encodedIv
     ) {
+        return decrypt(aad(ownerId, provider), ciphertext, encodedIv);
+    }
+
+    public String decryptScoped(String scope, String ownerId, String providerId, String ciphertext, String encodedIv) {
+        return decrypt(scopedAad(scope, ownerId, providerId), ciphertext, encodedIv);
+    }
+
+    private String decrypt(byte[] aad, String ciphertext, String encodedIv) {
         try {
             byte[] iv = Base64.getDecoder().decode(encodedIv);
             byte[] encrypted = Base64.getDecoder().decode(ciphertext);
@@ -72,7 +88,7 @@ public class AiCredentialCipher {
             }
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(aad(ownerId, provider));
+            cipher.updateAAD(aad);
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
         } catch (AEADBadTagException exception) {
             throw new AiCredentialSecurityException("AI 凭据解密失败");
@@ -83,6 +99,11 @@ public class AiCredentialCipher {
 
     private byte[] aad(String ownerId, AiProvider provider) {
         return (ownerId + ":" + provider.name()).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] scopedAad(String scope, String ownerId, String providerId) {
+        return ("aimodel/v1:" + scope + ":" + (ownerId == null ? "" : ownerId) + ":" + providerId)
+                .getBytes(StandardCharsets.UTF_8);
     }
 
     public record EncryptedValue(String ciphertext, String iv) {

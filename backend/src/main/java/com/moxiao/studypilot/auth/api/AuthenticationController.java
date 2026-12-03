@@ -40,7 +40,7 @@ public class AuthenticationController {
 
     @GetMapping("/me")
     public UserResponse currentUser(@AuthenticationPrincipal AuthenticatedUser user) {
-        return new UserResponse(user.id(), user.email(), user.displayName(), null);
+        return new UserResponse(user.id(), user.email(), user.displayName(), null, user.role(), user.status());
     }
 
     @PostMapping("/logout")

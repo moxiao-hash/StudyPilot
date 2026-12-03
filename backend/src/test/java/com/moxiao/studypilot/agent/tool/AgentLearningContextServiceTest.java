@@ -58,7 +58,7 @@ class AgentLearningContextServiceTest {
                                 List.of("目标"), List.of("高频"), List.of("误区"),
                                 List.of("关键词"), 60, 30, "EASY", true, List.of(),
                                 "AVAILABLE", "IN_PROGRESS", "NONE", "NONE", "NONE",
-                                "NONE", false, "IN_PROGRESS", 3L, List.of())))));
+                                "NONE", false, "IN_PROGRESS", 3L, List.of(), List.of())))));
         WrongQuestionSummaryResponse wrong = new WrongQuestionSummaryResponse(
                 3, 4, List.of(), null);
         NotificationEntity unread = new NotificationEntity(

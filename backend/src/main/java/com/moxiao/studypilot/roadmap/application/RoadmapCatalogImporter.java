@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
@@ -128,8 +129,7 @@ public class RoadmapCatalogImporter {
     }
 
     private void importInTransaction(ParsedCatalog parsed) {
-        var existing = templateRepository.findByRoadmapCodeAndTemplateVersion(
-                parsed.catalog().roadmapCode(), parsed.catalog().version());
+        var existing = findExisting(parsed.catalog());
         if (existing.isPresent()) {
             verifyChecksum(existing.get(), parsed.checksum());
             return;
@@ -146,8 +146,7 @@ public class RoadmapCatalogImporter {
     }
 
     private void recoverConcurrentInsert(ParsedCatalog parsed, ConcurrentTemplateInsertException collision) {
-        Boolean recovered = transactionTemplate.execute(status -> templateRepository
-                .findByRoadmapCodeAndTemplateVersion(parsed.catalog().roadmapCode(), parsed.catalog().version())
+        Boolean recovered = transactionTemplate.execute(status -> findExisting(parsed.catalog())
                 .map(existing -> {
                     verifyChecksum(existing, parsed.checksum());
                     return true;
@@ -158,8 +157,14 @@ public class RoadmapCatalogImporter {
         }
     }
 
+    private Optional<RoadmapTemplateEntity> findExisting(Catalog catalog) {
+        return templateRepository.findById(templateId(catalog))
+                .filter(RoadmapTemplateEntity::isManagedByAdmin)
+                .or(() -> templateRepository.findByRoadmapCodeAndTemplateVersion(catalog.roadmapCode(), catalog.version()));
+    }
+
     private static void verifyChecksum(RoadmapTemplateEntity existing, String checksum) {
-        if (!existing.getContentChecksum().equals(checksum)) {
+        if (!existing.isManagedByAdmin() && !existing.getContentChecksum().equals(checksum)) {
             throw new IllegalStateException("已发布路线版本不可修改");
         }
     }

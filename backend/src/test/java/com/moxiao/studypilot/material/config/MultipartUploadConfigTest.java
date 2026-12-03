@@ -13,11 +13,11 @@ class MultipartUploadConfigTest {
                     .withUserConfiguration(MultipartUploadConfig.class);
 
     @Test
-    void defaultsAllowTwentyMegabyteFileAndMultipartOverhead() {
+    void defaultsAllowFiftyMegabyteFileAndMultipartOverhead() {
         contextRunner.run(context -> {
             MultipartConfigElement config = context.getBean(MultipartConfigElement.class);
-            assertEquals(20L * 1024 * 1024, config.getMaxFileSize());
-            assertEquals(25L * 1024 * 1024, config.getMaxRequestSize());
+            assertEquals(50L * 1024 * 1024, config.getMaxFileSize());
+            assertEquals(55L * 1024 * 1024, config.getMaxRequestSize());
         });
     }
 

@@ -1,5 +1,6 @@
 package com.moxiao.studypilot.roadmap.application;
 
+import com.moxiao.studypilot.roadmap.admin.AdminResourceService;
 import com.moxiao.studypilot.roadmap.domain.AvailabilityStatus;
 import com.moxiao.studypilot.roadmap.domain.RoadmapDisplayStatus;
 import com.moxiao.studypilot.roadmap.infrastructure.RoadmapNodeEntity;
@@ -214,7 +215,7 @@ class RoadmapQueryServiceTest {
         private final Instant now = Instant.now();
         private final RoadmapQueryService service = new RoadmapQueryService(
                 userRoadmaps, templates, stages, modules, nodes, prerequisites, states,
-                new ObjectMapper());
+                new ObjectMapper(), mock(AdminResourceService.class));
 
         private Fixture() {
             when(userRoadmaps.findByOwnerIdAndActiveSlot("owner", "CURRENT"))

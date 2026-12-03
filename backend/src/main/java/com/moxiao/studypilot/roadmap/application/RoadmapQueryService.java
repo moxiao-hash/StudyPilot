@@ -3,6 +3,7 @@ package com.moxiao.studypilot.roadmap.application;
 import com.moxiao.studypilot.roadmap.api.RoadmapEnrollmentResponse;
 import com.moxiao.studypilot.roadmap.api.RoadmapMapResponse;
 import com.moxiao.studypilot.roadmap.api.RoadmapModuleResponse;
+import com.moxiao.studypilot.roadmap.admin.AdminResourceService;
 import com.moxiao.studypilot.roadmap.api.RoadmapNodeResponse;
 import com.moxiao.studypilot.roadmap.api.RoadmapStageResponse;
 import com.moxiao.studypilot.roadmap.domain.AvailabilityStatus;
@@ -54,6 +55,7 @@ public class RoadmapQueryService {
     private final RoadmapNodePrerequisiteJpaRepository prerequisiteRepository;
     private final UserRoadmapNodeJpaRepository userNodeRepository;
     private final ObjectMapper objectMapper;
+    private final AdminResourceService resources;
 
     public RoadmapQueryService(
             UserRoadmapJpaRepository userRoadmapRepository,
@@ -63,7 +65,8 @@ public class RoadmapQueryService {
             RoadmapNodeJpaRepository nodeRepository,
             RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
             UserRoadmapNodeJpaRepository userNodeRepository,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            AdminResourceService resources
     ) {
         this.userRoadmapRepository = userRoadmapRepository;
         this.templateRepository = templateRepository;
@@ -73,6 +76,7 @@ public class RoadmapQueryService {
         this.prerequisiteRepository = prerequisiteRepository;
         this.userNodeRepository = userNodeRepository;
         this.objectMapper = objectMapper;
+        this.resources = resources;
     }
 
     public RoadmapEnrollmentResponse current(String ownerId) {
@@ -148,6 +152,14 @@ public class RoadmapQueryService {
     }
 
     public RoadmapNodeResponse currentNode(String ownerId, String nodeId) {
+        return currentNode(ownerId, nodeId, true);
+    }
+
+    public RoadmapNodeResponse currentNodeMetadata(String ownerId, String nodeId) {
+        return currentNode(ownerId, nodeId, false);
+    }
+
+    private RoadmapNodeResponse currentNode(String ownerId, String nodeId, boolean includeResources) {
         UserRoadmapEntity enrollment = currentEnrollment(ownerId);
         RoadmapNodeEntity node = nodeRepository
                 .findByIdAndTemplateId(nodeId, enrollment.getTemplateId())
@@ -166,7 +178,8 @@ public class RoadmapQueryService {
                 node,
                 state,
                 prerequisiteCodes(edges, prerequisitesById, orderedPrerequisites)
-                        .getOrDefault(nodeId, List.of()));
+                        .getOrDefault(nodeId, List.of()),
+                includeResources ? resources.enabledForNode(nodeId) : null);
     }
 
     private RoadmapMapResponse loadCurrentMap(UserRoadmapEntity enrollment) {
@@ -392,6 +405,15 @@ public class RoadmapQueryService {
             UserRoadmapNodeEntity state,
             List<String> prerequisiteCodes
     ) {
+        return toNodeResponse(node, state, prerequisiteCodes, null);
+    }
+
+    private RoadmapNodeResponse toNodeResponse(
+            RoadmapNodeEntity node,
+            UserRoadmapNodeEntity state,
+            List<String> prerequisiteCodes,
+            List<AdminResourceService.NodeResource> nodeResources
+    ) {
         return new RoadmapNodeResponse(
                 node.getId(),
                 node.getNodeCode(),
@@ -415,7 +437,7 @@ public class RoadmapQueryService {
                 state.isDiagnosticMastered(),
                 displayStatus(state).name(),
                 state.getRowVersion(),
-                videoResources(node.getVideoResourcesJson(), node.getId()));
+                videoResources(node.getVideoResourcesJson(), node.getId()), nodeResources);
     }
 
     private List<RoadmapNodeResponse.VideoResource> videoResources(String json, String nodeId) {

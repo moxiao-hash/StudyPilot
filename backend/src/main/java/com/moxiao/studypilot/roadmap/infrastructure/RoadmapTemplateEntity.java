@@ -43,6 +43,13 @@ public class RoadmapTemplateEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "managed_by_admin", nullable = false)
+    private boolean managedByAdmin;
+
+    public boolean isManagedByAdmin() {
+        return managedByAdmin;
+    }
+
     protected RoadmapTemplateEntity() {
     }
 

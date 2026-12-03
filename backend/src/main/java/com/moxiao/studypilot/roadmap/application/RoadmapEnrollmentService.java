@@ -188,6 +188,7 @@ public class RoadmapEnrollmentService {
             String roadmapCode,
             int templateVersion
     ) {
+        beforeInsert.run();
         RoadmapTemplateEntity template = publishedTemplate(roadmapCode, templateVersion);
         var sameTemplate = userRoadmapRepository.findByOwnerIdAndTemplateId(ownerId, template.getId());
         if (sameTemplate.isPresent() && sameTemplate.get().getStatus() == UserRoadmapStatus.ACTIVE) {
@@ -198,7 +199,6 @@ public class RoadmapEnrollmentService {
             throw new ConflictException("已有生效中的学习路线");
         }
 
-        beforeInsert.run();
         Instant now = Instant.now();
         UserRoadmapEntity enrollment = new UserRoadmapEntity(
                 UUID.randomUUID().toString(), ownerId, template.getId(), now);
@@ -262,8 +262,8 @@ public class RoadmapEnrollmentService {
     }
 
     private RoadmapTemplateEntity publishedTemplate(String roadmapCode, int templateVersion) {
-        return templateRepository.findByRoadmapCodeAndTemplateVersion(roadmapCode, templateVersion)
-                .filter(template -> template.getPublicationStatus() == RoadmapPublicationStatus.PUBLISHED)
+        return templateRepository.findByRoadmapCodeAndTemplateVersionAndPublicationStatus(
+                        roadmapCode, templateVersion, RoadmapPublicationStatus.PUBLISHED)
                 .orElseThrow(() -> new ResourceNotFoundException("路线版本不存在"));
     }
 

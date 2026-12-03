@@ -1,6 +1,10 @@
 package com.moxiao.studypilot.auth.infrastructure;
 
+import com.moxiao.studypilot.auth.domain.UserRole;
+import com.moxiao.studypilot.auth.domain.UserStatus;
 import jakarta.persistence.Column;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -26,6 +30,17 @@ public class UserAccountEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private UserRole role = UserRole.USER;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private UserStatus status = UserStatus.ACTIVE;
+
+    private Instant lastLoginAt;
+    private Instant updatedAt;
+
     protected UserAccountEntity() {
     }
 
@@ -41,6 +56,20 @@ public class UserAccountEntity {
         this.passwordHash = passwordHash;
         this.displayName = displayName;
         this.createdAt = createdAt;
+        this.updatedAt = createdAt;
+    }
+
+    public UserRole getRole() {
+        return role;
+    }
+
+    public UserStatus getStatus() {
+        return status;
+    }
+
+    public void recordLogin(Instant now) {
+        lastLoginAt = now;
+        updatedAt = now;
     }
 
     public String getId() {

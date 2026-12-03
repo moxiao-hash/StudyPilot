@@ -1,5 +1,8 @@
 package com.moxiao.studypilot.roadmap.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.moxiao.studypilot.roadmap.admin.AdminResourceService.NodeResource;
+
 import java.util.List;
 
 public record RoadmapNodeResponse(
@@ -25,7 +28,8 @@ public record RoadmapNodeResponse(
         boolean diagnosticMastered,
         String displayStatus,
         long version,
-        List<VideoResource> videoResources
+        List<VideoResource> videoResources,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<NodeResource> resources
 ) {
     public record VideoResource(
             String bvid,

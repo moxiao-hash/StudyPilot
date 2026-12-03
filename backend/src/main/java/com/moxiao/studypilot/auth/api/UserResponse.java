@@ -1,5 +1,7 @@
 package com.moxiao.studypilot.auth.api;
 
+import com.moxiao.studypilot.auth.domain.UserRole;
+import com.moxiao.studypilot.auth.domain.UserStatus;
 import com.moxiao.studypilot.auth.infrastructure.UserAccountEntity;
 
 import java.time.Instant;
@@ -8,7 +10,9 @@ public record UserResponse(
         String id,
         String email,
         String displayName,
-        Instant createdAt
+        Instant createdAt,
+        UserRole role,
+        UserStatus status
 ) {
 
     public static UserResponse from(UserAccountEntity user) {
@@ -16,7 +20,9 @@ public record UserResponse(
                 user.getId(),
                 user.getEmail(),
                 user.getDisplayName(),
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                user.getRole(),
+                user.getStatus()
         );
     }
 }

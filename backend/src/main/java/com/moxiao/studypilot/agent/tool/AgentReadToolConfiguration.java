@@ -114,7 +114,7 @@ public class AgentReadToolConfiguration {
     AgentToolHandler roadmapNodeTool(ObjectMapper mapper, RoadmapQueryService service) {
         return read(mapper, "roadmap.node.get", "ROADMAP",
                 Map.of("nodeId", "string"), Set.of("nodeId"),
-                (context, arguments) -> service.currentNode(
+                (context, arguments) -> service.currentNodeMetadata(
                         context.ownerId(), text(arguments, "nodeId")));
     }
 

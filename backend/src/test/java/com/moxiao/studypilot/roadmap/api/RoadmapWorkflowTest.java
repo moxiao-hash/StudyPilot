@@ -1,4 +1,5 @@
 package com.moxiao.studypilot.roadmap.api;
+import com.moxiao.studypilot.roadmap.admin.AdminResourceService;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogImporter;
 import com.moxiao.studypilot.roadmap.application.RoadmapQueryService;
 import com.moxiao.studypilot.roadmap.domain.AvailabilityStatus;
@@ -310,7 +311,7 @@ class RoadmapWorkflowTest {
         when(prerequisites.findAllByTemplateId("template")).thenReturn(List.of());
         when(states.findAllByUserRoadmapId("enrollment")).thenReturn(List.of(state));
         RoadmapQueryService service = new RoadmapQueryService(
-                userRoadmaps, templates, stages, modules, nodes, prerequisites, states, objectMapper);
+                userRoadmaps, templates, stages, modules, nodes, prerequisites, states, objectMapper, mock(AdminResourceService.class));
 
         service.currentMap("owner");
 

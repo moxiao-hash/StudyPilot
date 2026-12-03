@@ -12,6 +12,10 @@ public interface UserAccountJpaRepository extends JpaRepository<UserAccountEntit
 
     Optional<UserAccountEntity> findByEmail(String email);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select user from UserAccountEntity user where user.email = :email")
+    Optional<UserAccountEntity> findByEmailForUpdate(@Param("email") String email);
+
     boolean existsByEmail(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -16,6 +16,10 @@ public interface RoadmapTemplateJpaRepository extends JpaRepository<RoadmapTempl
             int templateVersion
     );
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    Optional<RoadmapTemplateEntity> findByRoadmapCodeAndTemplateVersionAndPublicationStatus(
+            String roadmapCode, int templateVersion, RoadmapPublicationStatus publicationStatus);
+
     Optional<RoadmapTemplateEntity> findFirstByRoadmapCodeAndPublicationStatusOrderByTemplateVersionDesc(
             String roadmapCode,
             RoadmapPublicationStatus publicationStatus
