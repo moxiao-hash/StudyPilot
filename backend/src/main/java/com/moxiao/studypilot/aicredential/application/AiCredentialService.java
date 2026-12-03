@@ -39,12 +39,21 @@ public class AiCredentialService {
 
     @Transactional(readOnly = true)
     public AiSettingsResponse settings(String ownerId) {
+        return settings(ownerId, true);
+    }
+
+    @Transactional(readOnly = true)
+    public AiSettingsResponse settingsWithoutMasks(String ownerId) {
+        return settings(ownerId, false);
+    }
+
+    private AiSettingsResponse settings(String ownerId, boolean includeMasks) {
         DefaultCredentialStatusClient.DefaultStatuses defaults =
                 defaultStatusClient.fetch();
         AiProviderStatusResponse deepseek =
-                status(ownerId, AiProvider.DEEPSEEK, defaults.deepseek(), defaults.available());
+                status(ownerId, AiProvider.DEEPSEEK, defaults.deepseek(), defaults.available(), includeMasks);
         AiProviderStatusResponse tavily =
-                status(ownerId, AiProvider.TAVILY, defaults.tavily(), defaults.available());
+                status(ownerId, AiProvider.TAVILY, defaults.tavily(), defaults.available(), includeMasks);
         return new AiSettingsResponse(
                 defaults.provider(),
                 defaults.model(),
@@ -112,23 +121,20 @@ public class AiCredentialService {
             String ownerId,
             AiProvider provider,
             DefaultCredentialStatusClient.SafeStatus fallback,
-            boolean defaultsAvailable
+            boolean defaultsAvailable,
+            boolean includeMask
     ) {
         return repository.findByOwnerIdAndProvider(ownerId, provider)
                 .map(entity -> {
-                    String value = cipher.decrypt(
-                            ownerId,
-                            provider,
-                            entity.getCiphertext(),
-                            entity.getIv()
-                    );
-                    return new AiProviderStatusResponse(true, "USER", suffix(value), true);
+                    String mask = includeMask ? suffix(cipher.decrypt(
+                            ownerId, provider, entity.getCiphertext(), entity.getIv())) : null;
+                    return new AiProviderStatusResponse(true, "USER", mask, true);
                 })
                 .orElseGet(() -> {
                     return new AiProviderStatusResponse(
                             fallback.configured(),
                             fallback.configured() ? "SERVER_DEFAULT" : "NONE",
-                            fallback.maskedSuffix(),
+                            includeMask ? fallback.maskedSuffix() : null,
                             defaultsAvailable && fallback.configured()
                     );
                 });

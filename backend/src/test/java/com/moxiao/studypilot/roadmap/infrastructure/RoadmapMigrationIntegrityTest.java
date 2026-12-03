@@ -30,9 +30,13 @@ class RoadmapMigrationIntegrityTest {
         );
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("CREATE TABLE app_users (id VARCHAR(36) PRIMARY KEY)");
-        jdbc.execute("CREATE TABLE lessons (id VARCHAR(80) PRIMARY KEY)");
+        jdbc.execute("CREATE TABLE materials (id VARCHAR(36) PRIMARY KEY)");
         new ResourceDatabasePopulator(
-                new ClassPathResource("db/migration/V24__create_roadmap_foundation.sql")
+                new ClassPathResource("db/migration/V6__create_assessments.sql"),
+                new ClassPathResource("db/migration/V22__create_course_learning.sql"),
+                new ClassPathResource("db/migration/V23__link_quizzes_to_lessons.sql"),
+                new ClassPathResource("db/migration/V24__create_roadmap_foundation.sql"),
+                new ClassPathResource("db/migration/V51__cleanup_legacy_course_artifacts.sql")
         ).execute(dataSource);
 
         insertUser("owner-1");
@@ -58,7 +62,6 @@ class RoadmapMigrationIntegrityTest {
 
     @Test
     void rejectsCrossTemplatePrerequisiteAndLegacyMapping() {
-        jdbc.update("INSERT INTO lessons (id) VALUES (?)", "lesson-1");
 
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO roadmap_node_prerequisites
@@ -109,10 +112,8 @@ class RoadmapMigrationIntegrityTest {
     }
 
     @Test
-    void rejectsOwnerMismatchForUpgradeAndLegacyEvidence() {
+    void rejectsOwnerMismatchForUpgrade() {
         insertUserRoadmap("roadmap-1", "owner-1", "template-1", "ACTIVE", "CURRENT");
-        insertUserRoadmapNode("user-node-1", "roadmap-1", "node-1", "owner-1", "template-1");
-        jdbc.update("INSERT INTO lessons (id) VALUES (?)", "lesson-1");
 
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO roadmap_upgrades
@@ -121,25 +122,27 @@ class RoadmapMigrationIntegrityTest {
                 VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 """, "upgrade-1", "owner-2", "roadmap-1", "template-2", "PREVIEW", "{}", "key"))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> jdbc.update("""
-                INSERT INTO legacy_learning_evidence
-                    (id, owner_id, user_roadmap_node_id, lesson_id, original_status,
-                     evidence_json, migration_version, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                """, "evidence-1", "owner-2", "user-node-1", "lesson-1", "COMPLETED", "{}", 1))
-                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
-    void legacyEvidenceIdempotencyConstraintKeepsItsPortableNameAndColumnOrder() {
+    void removesLegacyTablesAndPreservesLessonIdentifiersUsedByQuizzesAndUpgrades() {
         assertThat(jdbc.queryForList("""
-                SELECT column_name
-                FROM information_schema.key_column_usage
-                WHERE table_name = 'legacy_learning_evidence'
-                  AND constraint_name = 'uk_legacy_evidence_migration'
-                ORDER BY ordinal_position
-                """, String.class))
-                .containsExactly("owner_id", "lesson_id", "migration_version");
+                SELECT table_name FROM information_schema.tables
+                WHERE table_name IN ('legacy_learning_evidence', 'lesson_progress', 'lesson_sources',
+                    'lessons', 'course_modules', 'courses')
+                """, String.class)).isEmpty();
+        jdbc.update("""
+                INSERT INTO quizzes (id, owner_id, lesson_id, title, model_name, created_at)
+                VALUES ('legacy-quiz', 'owner-1', 'legacy-lesson', 'Quiz', 'model', CURRENT_TIMESTAMP)
+                """);
+        jdbc.update("""
+                INSERT INTO legacy_lesson_roadmap_mappings (lesson_id, template_id, node_id)
+                VALUES ('legacy-lesson', 'template-1', 'node-1')
+                """);
+        assertThat(jdbc.queryForObject("SELECT lesson_id FROM quizzes WHERE id = 'legacy-quiz'", String.class))
+                .isEqualTo("legacy-lesson");
+        assertThat(jdbc.queryForObject("SELECT node_id FROM legacy_lesson_roadmap_mappings WHERE lesson_id = 'legacy-lesson'",
+                String.class)).isEqualTo("node-1");
     }
 
     private void insertUser(String id) {
