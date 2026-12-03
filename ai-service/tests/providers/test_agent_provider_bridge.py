@@ -23,7 +23,7 @@ def test_resolve_model_config_prefers_agent_service_active_provider() -> None:
                 "configured": True,
                 "providerId": "provider-1",
                 "provider": "x" * 60,
-                "baseUrl": "https://mag.moxiao.xyz/v1/chat/completions/",
+                "baseUrl": "https://provider.example.invalid/v1/chat/completions/",
                 "model": "m" * 120,
                 "apiKey": "sk-custom-agent-key",
                 "maxTokens": 8192,
@@ -48,7 +48,7 @@ def test_resolve_model_config_prefers_agent_service_active_provider() -> None:
 
     cfg = asyncio.run(resolver.resolve_model_config("owner-1"))
     assert cfg.api_key.get_secret_value() == "sk-custom-agent-key"
-    assert cfg.base_url == "https://mag.moxiao.xyz/v1"
+    assert cfg.base_url == "https://provider.example.invalid/v1"
     assert cfg.provider == "x" * 40
     assert cfg.model_name == "m" * 100
     assert cfg.max_tokens == 8192
@@ -106,7 +106,7 @@ def test_create_chat_model_applies_custom_provider_config() -> None:
     )
     cfg = ResolvedModelConfig(
         api_key=SecretStr("sk-magpie-key"),
-        base_url="https://mag.moxiao.xyz/v1",
+        base_url="https://provider.example.invalid/v1",
         model_name="group/mix-plus",
         provider="magpie",
         max_tokens=4096,
@@ -114,7 +114,7 @@ def test_create_chat_model_applies_custom_provider_config() -> None:
 
     model = create_chat_model(settings, cfg.api_key, model_config=cfg, owner_id="owner-1")
     assert model.openai_api_key.get_secret_value() == "sk-magpie-key"
-    assert str(model.openai_api_base).rstrip("/") == "https://mag.moxiao.xyz/v1"
+    assert str(model.openai_api_base).rstrip("/") == "https://provider.example.invalid/v1"
     assert model.model_name == "group/mix-plus"
     assert model.max_tokens == 4096
 
@@ -132,7 +132,7 @@ async def test_owner_scoped_quiz_services_uses_resolved_model_config(
         async def resolve_model_config(self, _owner_id: str) -> ResolvedModelConfig:
             return ResolvedModelConfig(
                 api_key=SecretStr("sk-bridge-key"),
-                base_url="https://mag.moxiao.xyz/v1",
+                base_url="https://provider.example.invalid/v1",
                 model_name="group/mix-plus",
                 provider="magpie",
                 max_tokens=4096,
@@ -172,7 +172,7 @@ async def test_owner_scoped_quiz_services_uses_resolved_model_config(
     quiz_service = await services.for_owner("owner-1")
     assert quiz_service._model_name == "group/mix-plus"
     assert captured == [
-        ("sk-bridge-key", "https://mag.moxiao.xyz/v1", "group/mix-plus", "magpie", 4096)
+        ("sk-bridge-key", "https://provider.example.invalid/v1", "group/mix-plus", "magpie", 4096)
     ]
 
 

@@ -59,7 +59,7 @@ def test_internal_bridge_tracks_active_provider_and_key_lifecycle(tmp_path) -> N
             "/agent/v1/settings/providers",
             json={
                 "name": "magpie",
-                "baseUrl": "https://mag.moxiao.xyz/v1",
+                "baseUrl": "https://provider.example.invalid/v1",
                 "activeModel": "group/mix-plus",
                 "models": [
                     {
@@ -85,7 +85,7 @@ def test_internal_bridge_tracks_active_provider_and_key_lifecycle(tmp_path) -> N
             "configured": True,
             "providerId": pid,
             "provider": "magpie",
-            "baseUrl": "https://mag.moxiao.xyz/v1",
+            "baseUrl": "https://provider.example.invalid/v1",
             "model": "group/mix-plus",
             "apiKey": "sk-test-12345678",
             "reasoningEffort": "low",
@@ -121,7 +121,7 @@ def test_internal_bridge_tracks_active_provider_and_key_lifecycle(tmp_path) -> N
             json={
                 "id": pid,
                 "name": "magpie",
-                "baseUrl": "https://mag.moxiao.xyz/v1",
+                "baseUrl": "https://provider.example.invalid/v1",
                 "activeModel": "group/mix-plus",
                 "clearKey": True,
                 "activate": True,

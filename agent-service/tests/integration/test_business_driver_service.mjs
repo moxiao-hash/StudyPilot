@@ -113,6 +113,14 @@ test('registerRuntimeContext handles businessSource explicitly and rejects unkno
   assert.equal(s2.length, 1)
   assert.ok(s2[0].text.includes('业务工具数据为真实 Java 后端只读数据'))
 
+  const withPreview = []
+  registerRuntimeContext(mockCtx(withPreview), {
+    transport: 'official', provider: 'deepseek-official', model: 'deepseek-flash',
+    businessSource: 'java-real', officialTaskPreview: true,
+  })
+  assert.match(withPreview[0].text, /查\/增免审批直通.*改\/删弹出中文确认卡/)
+  assert.doesNotMatch(withPreview[0].text, /只读数据/)
+
   // 3. 未知 source：必须直接抛错拒绝
   assert.throws(
     () => registerRuntimeContext(mockCtx([]), { transport: 'official', provider: 'deepseek-official', model: 'deepseek-flash', businessSource: 'untrusted-source' }),

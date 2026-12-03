@@ -228,7 +228,14 @@ def build_worker_command(
             "- id: compaction-basic\n  config:\n"
             f"    maxTokens: {min(official_max_tokens, 4096)}\n    compactionRetries: 0\n    maxOverflowRetries: 1\n"
         ) if mode == "deepseek-official" else ""
-        return header + llm_overlay + compaction_overlay + control + "".join(rows)
+        persona_overlay = ""
+        if official_task_preview:
+            persona = driver.with_name("m5_system_prompt.txt").read_text(encoding="utf-8").strip()
+            persona_overlay = (
+                "- id: system-prompt\n  config:\n"
+                f"    personaPrefix: {json.dumps(persona, ensure_ascii=False)}\n"
+            )
+        return header + llm_overlay + compaction_overlay + persona_overlay + control + "".join(rows)
 
     (profile_dir / "cordis.patch.yml").write_text(_trusted_profile_patch())
 
