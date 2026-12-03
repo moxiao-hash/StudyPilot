@@ -257,11 +257,16 @@ def test_logout_and_clear_key_revoke_and_allow_new_pairing(tmp_path):
 
 
 def test_python_server_pairs_with_node_webcrypto_cli(tmp_path):
+    import os
     import socket
     import subprocess
     import threading
     import time
     import uvicorn
+
+    default_cli = Path(__file__).resolve().parents[3] / "web" / "tests" / "floating-agent" / "fixtures" / "dist" / "pairingProbeCli.mjs"
+    cli_path = Path(os.environ.get("STUDYPILOT_PAIRING_PROBE_CLI", str(default_cli)))
+    assert cli_path.exists(), f"missing probe CLI at {cli_path}"
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -284,9 +289,6 @@ def test_python_server_pairs_with_node_webcrypto_cli(tmp_path):
     while not server.started and time.time() < deadline:
         time.sleep(0.05)
     assert server.started, "uvicorn server did not start in time"
-
-    cli_path = Path(__file__).resolve().parents[3] / "web" / "tests" / "floating-agent" / "fixtures" / "dist" / "pairingProbeCli.mjs"
-    assert cli_path.exists(), f"missing probe CLI at {cli_path}"
 
     proc = subprocess.Popen(
         ["node", str(cli_path)],

@@ -386,6 +386,11 @@ def test_governed_online_preview_uses_harness_tool_and_requires_java_decision(tm
     business = Mock(spec=JavaBusinessClient)
     business.base_url = 'http://127.0.0.1:32481'
     business.identity.return_value = {'ownerId': 'fixture-owner', 'allowedTools': list(ALLOWED_BUSINESS_TOOLS)}
+    business.resolve_ai_model_config.return_value = {
+        'configured': True, 'source': 'GLOBAL_DEFAULT', 'provider': 'Fake wire',
+        'baseUrl': fake_wire.base_url, 'model': 'deepseek-flash',
+        'apiKey': 'synthetic-test-key', 'maxTokens': 2048,
+    }
     business._request.side_effect = [action, {**action, 'status': 'REJECTED'}]
     app = create_app(
         state_dir=tmp_path / 'state',

@@ -319,3 +319,22 @@ def test_business_client_sanitizes_unicode_escaped_tokens():
     with pytest.raises(BusinessServerError) as exc_info:
         c.identity(token)
     assert token not in str(exc_info.value)
+
+
+def test_resolve_ai_model_config_sends_encoded_owner_and_internal_token(monkeypatch):
+    from urllib.parse import parse_qs
+
+    client = JavaBusinessClient()
+    opener = MagicMock()
+    opener.open.return_value = io.BytesIO(b'{"configured": true, "source": "GLOBAL_DEFAULT"}')
+    monkeypatch.setattr(client, '_opener', opener)
+
+    result = client.resolve_ai_model_config('owner +/2', internal_token='internal-test')
+
+    assert result == {'configured': True, 'source': 'GLOBAL_DEFAULT'}
+    request = opener.open.call_args.args[0]
+    assert request.get_method() == 'GET'
+    assert urlparse(request.full_url).path == '/internal/ai-models/resolve'
+    assert parse_qs(urlparse(request.full_url).query) == {'ownerId': ['owner +/2']}
+    assert request.get_header('X-internal-service-token') == 'internal-test'
+    assert not request.has_header('Authorization')

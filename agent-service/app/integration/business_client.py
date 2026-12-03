@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 import urllib.request
 
 ALLOWED_BUSINESS_TOOLS = (
@@ -156,15 +156,21 @@ class JavaBusinessClient:
             message = message.replace(token, "[REDACTED]")
         return message[:500]
 
-    def _request(self, method: str, path: str, token: str, body: dict | None = None) -> dict | list:
+    def _request(
+        self, method: str, path: str, token: str, body: dict | None = None,
+        *, internal: bool = False,
+    ) -> dict | list:
         if not token or not isinstance(token, str):
             raise BusinessAuthError("Missing or invalid business Bearer token")
 
         url = f"{self.base_url}{path}"
         headers = {
-            "Authorization": f"Bearer {token}",
             "Accept": "application/json",
         }
+        if internal:
+            headers["X-Internal-Service-Token"] = token
+        else:
+            headers["Authorization"] = f"Bearer {token}"
         data = None
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -217,6 +223,21 @@ class JavaBusinessClient:
         if not isinstance(res, dict) or "ownerId" not in res:
             raise BusinessServerError("Invalid identity response from Java backend")
         return res
+
+    def current_user(self, token: str) -> dict:
+        result = self._request("GET", "/api/auth/me", token)
+        if not isinstance(result, dict):
+            raise BusinessServerError("Invalid current user response from Java backend")
+        return result
+
+    def resolve_ai_model_config(self, owner_id: str, *, internal_token: str) -> dict:
+        query = urlencode({"ownerId": owner_id})
+        result = self._request(
+            "GET", f"/internal/ai-models/resolve?{query}", internal_token, internal=True,
+        )
+        if not isinstance(result, dict) or not isinstance(result.get("configured"), bool):
+            raise BusinessServerError("Invalid model configuration response from Java backend")
+        return result
 
     def tools(self, token: str) -> list[dict]:
         """GET /api/harness/business/tools -> list of AgentToolDescriptor"""
