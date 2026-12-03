@@ -26,6 +26,7 @@ export interface RuntimeSource {
   configVersion: string | null
   attempts?: number
   lastHttpStatus?: number
+  businessSource?: BusinessSource
 }
 
 export interface CreateSessionResult {
