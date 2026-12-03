@@ -173,7 +173,7 @@ def test_custom_provider_flows_model_and_max_tokens_to_create_and_resume(tmp_pat
     with service(tmp_path) as client:
         save_resp = client.post('/agent/v1/settings/providers', json={
             'name': 'magpie',
-            'baseUrl': 'https://mag.moxiao.xyz/v1',
+            'baseUrl': 'https://provider.example.invalid/v1',
             'activeModel': 'group/mix-plus',
             'models': [{
                 'id': 'group/mix-plus',

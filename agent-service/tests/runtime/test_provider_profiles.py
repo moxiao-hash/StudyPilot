@@ -44,7 +44,7 @@ def test_legacy_default_deepseek_is_stripped_while_preserving_custom_provider(tm
                         {
                             "id": "provider-custom-1",
                             "name": "magpie",
-                            "baseUrl": "https://mag.moxiao.xyz/v1",
+                            "baseUrl": "https://provider.example.invalid/v1",
                             "activeModel": "group/mix-plus",
                             "models": [
                                 {"id": "group/mix-plus", "reasoningEffort": "low", "contextWindow": 128000, "maxTokens": 4096},

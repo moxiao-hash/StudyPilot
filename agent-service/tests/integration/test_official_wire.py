@@ -423,6 +423,21 @@ def test_governed_online_preview_uses_harness_tool_and_requires_java_decision(tm
         sid = create(client)
         prompt(client, sid, 'preview-turn', '预览任务变更并等待确认')
         assert wait_turn(client, sid)['payload']['endReason'] == 'COMPLETED'
+        system = '\n'.join(
+            message['content'] for message in fake_wire.requests[0]['body']['messages']
+            if message['role'] == 'system'
+        )
+        for phrase in (
+            '没有写', '无写工具', 'M1 全部禁用', '日程工具在本组合未开放',
+            '只读数据', '本组合中尚未作为可调用工具开放',
+        ):
+            assert phrase not in system
+        assert '查/增免审批直通' in system
+        assert '改/删弹出中文确认卡' in system
+        assert '用户点击确认后' in system
+        assert '普通问题直接回答' in system
+        assert '无 shell、无任意文件访问、无 Git' in system
+        assert system.count('你是 StudyPilot Agent') == 1
         assert any(item['function']['name'] == 'learning_task_update' for item in fake_wire.requests[0]['body']['tools'])
         assert any(event.get('payload', {}).get('action', {}).get('status') == 'WAITING_CONFIRMATION'
                    for event in events(client, sid))

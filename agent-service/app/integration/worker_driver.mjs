@@ -20,9 +20,18 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { acceptBudgetResponse } from './official_transport.mjs'
 
 const DRIVER_NAME = 'studypilot-m1z1-worker-driver'
+const M5_PROMPT = readFileSync(new URL('./m5_system_prompt.txt', import.meta.url), 'utf8').trim()
+const LEGACY_PROMPT_SECTIONS = new Set([
+  'deployment:persona-prefix',
+  'studypilot:persona',
+  'studypilot:glossary',
+  'studypilot:evidence-policy',
+  'studypilot:learning-policy',
+])
 
 export const name = DRIVER_NAME
 export const inject = ['studyPilotControl', 'systemPrompt', 'tools', 'agents']
@@ -93,7 +102,9 @@ export function registerRuntimeContext(ctx, config) {
   }
 
   const bizDetail = businessSource === 'java-real'
-    ? '业务工具数据为真实 Java 后端只读数据（经由受限 RPC 访问 http://127.0.0.1:8081），与模型来源分别说明。'
+    ? (config.officialTaskPreview === true
+        ? '业务工具对接真实 Java 后端（支持查/增免审批直通，以及改/删弹出中文确认卡由用户批准生效），与模型来源分别说明。'
+        : '业务工具数据为真实 Java 后端只读数据（经由受限 RPC 访问 http://127.0.0.1:8081），与模型来源分别说明。')
     : '业务工具数据为合成只读数据，与模型来源分别说明。'
   ctx.systemPrompt.section({
     name: 'studypilot:runtime-source', order: 1100, interpolate: false,
@@ -301,23 +312,23 @@ function registerCrudTool(ctx, business, { name, description, properties = {}, r
   })
 }
 
-function registerTaskActionPreview(ctx, business) {
-  ctx.systemPrompt?.section?.({
-    name: 'studypilot:m4-governed-task-preview',
-    order: 1150,
-    interpolate: false,
-    text: [
-      'M5 全站业务增删改查（CRUD）高权限与通俗化（说人话）审批准则已启用：',
-      '1. 【查（Read / Navigate）与增（Create / Add / Import / Generate）—— 免审批直通】：',
-      '   - 凡是用户要求查询信息、跳转页面、新建学习目标（learning.goal.create）、新建/激活学习计划（learning.plan.create / learning.plan.confirm）、添加学习任务（learning.task.create）、报名开启学习路线（roadmap.enroll）、生成测验（assessment.node_quiz.generate / assessment.node_quiz.retry / assessment.task_quiz.generate）、创建错题复盘（assessment.wrong_question_review.create）、导入文本或网页学习资料（materials.text.import / materials.web.import）、登记工作区（workspaces.register）、标记通知已读（notifications.mark_read）、新增自动化规则（automation.rule.create），直接调用对应工具立即完成，无需事先征求用户确认或审批！',
-      '2. 【改（Update / Modify）与删（Delete / Remove）—— 弹出人话确认卡由用户批准】：',
-      '   - 凡是用户要求修改或删除已有内容（如修改/删除学习目标、学习计划、学习任务、学习资料、错题记录、学习偏好设置、自动化规则、工作区，或升级学习路线、重排学习日程），先通过对应的 list/get 工具查出目标项的真实 id，然后直接调用对应的 *.update 或 *.delete 工具发起审批确认卡片。',
-      '   - 调用 *.update 或 *.delete 后，系统会自动在聊天窗口弹出通俗中文确认卡（显示「确认修改」或「确认删除」按钮）。',
-      '3. 【全程说人话铁律】：',
-      '   - 与用户交流或提示用户确认卡片时，必须使用自然、通俗的中文业务表达（如“我已为你准备好修改《复习 Spring Boot》任务的确认卡片，请点击卡片上的【确认修改】即可生效”）；',
-      '   - 严禁向用户索要或提及任何代码层面的概念（如 UUID、taskId、expectedVersion、版本号、乐观锁、枚举值 COMPLETED/DEFERRED 等）。',
-    ].join('\n'),
-  })
+function registerTaskActionPreview(ctx, business, officialPreview) {
+  if (officialPreview) {
+    ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+      const result = await next()
+      return {
+        ...result,
+        sections: [
+          { name: 'deployment:persona-prefix', text: M5_PROMPT, interpolate: false },
+          ...result.sections.filter(({ name }) => !LEGACY_PROMPT_SECTIONS.has(name)),
+        ],
+      }
+    })
+  } else {
+    ctx.systemPrompt?.section?.({
+      name: 'studypilot:m4-governed-task-preview', order: 1150, interpolate: false, text: M5_PROMPT,
+    })
+  }
 
   const specs = [
     // ---------------- 扩展「查」工具（免审批直通） ----------------
@@ -729,7 +740,7 @@ async function main(ctx, config = {}) {
   const fixturePreview = config.taskActionFixture === true && config.transport === 'offline-mock'
   const officialPreview = config.officialTaskPreview === true && ['official', 'fake-wire'].includes(config.transport)
   if (isReal && (fixturePreview || officialPreview)) {
-    registerTaskActionPreview(ctx, businessRpc.service)
+    registerTaskActionPreview(ctx, businessRpc.service, officialPreview)
   }
 
   const listening = new Set()
