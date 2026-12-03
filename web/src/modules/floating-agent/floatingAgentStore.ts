@@ -152,7 +152,7 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     const current = validSession ? source : sessionId.value === null && runtimeMode.value === 'deepseek-official' ? settingsSource.value : null
     if (!current) return '运行来源待核验'
     if (current.transport === 'fake-wire') return '工程测试 · Fake Wire'
-    if (current.transport === 'offline-mock') return '离线演示 · 合成数据'
+    if (current.transport === 'offline-mock') return '离线演示 · 模拟响应'
     if (current.transport !== 'official' || current.provider !== 'deepseek-official' || current.model !== 'deepseek-flash'
       || current.protocol !== 'chat-completions' || current.endpoint !== 'https://api.deepseek.com') return '运行来源待核验'
     if (current.status === 'awaiting-key') return '官方接线 · 等待 Key'
@@ -161,16 +161,24 @@ export const useFloatingAgentStore = defineStore('floatingAgent', () => {
     return '官方接线 · 尚未确认请求'
   })
   const sourceDescription = computed(() => {
-    if (sourceLabel.value === '工程测试 · Fake Wire') return '固定模拟回包，仅用于工程链路测试，不代表真实模型能力。业务工具使用合成数据。'
-    if (sourceLabel.value === '官方请求已确认') return '服务端已确认本会话收到官方接口完整响应；业务工具仍为合成只读数据。'
-    if (sourceLabel.value === '官方请求失败') return `本次官方请求失败${runtimeSource.value?.lastHttpStatus ? `（HTTP ${runtimeSource.value.lastHttpStatus}）` : ''}，未回退模拟回答；请查看错误状态。业务工具仍为合成只读数据。`
+    const source = runtimeSource.value
+    const synthetic = source?.businessSource === 'synthetic-fixture'
+    if (sourceLabel.value === '工程测试 · Fake Wire') return '固定模拟回包，仅用于工程链路测试，不代表真实模型能力。'
+    if (sourceLabel.value === '官方请求已确认') {
+      if (source?.businessSource === 'java-real') return '服务端已确认本会话已接入真实业务工具与官方模型接口。'
+      return `服务端已确认本会话收到官方接口完整响应${synthetic ? '；业务工具仍为合成只读数据' : ''}。`
+    }
+    if (sourceLabel.value === '官方请求失败') {
+      const httpStatus = source?.lastHttpStatus ? `（HTTP ${source.lastHttpStatus}）` : ''
+      return `本次官方请求失败${httpStatus}，未回退模拟回答；请查看错误状态。${synthetic ? '业务工具仍为合成只读数据。' : ''}`
+    }
     if (sourceLabel.value === '官方接线 · 等待 Key') return '等待用户本机录入 API Key；尚未验证真实请求。'
     if (sourceLabel.value === '官方接线 · 尚未确认请求') return '已装配官方接口，尚未确认本会话真实请求；配置状态不代表连通或模型效果。'
     if (sourceLabel.value === '运行来源待核验') return '等待服务端核验当前会话运行来源；模式选择与 Key 配置不代表真实模型已调用。'
-    return '固定离线响应，不使用真实模型。业务工具使用合成数据。'
+    return '固定离线响应，不使用真实模型。'
   })
 
-  const demoLabel = ref('离线演示 · 合成数据（M1，不接真实模型/用户数据）')
+  const demoLabel = ref('离线演示 · 合成数据')
 
   const open = ref(false)
   const working = ref(false)
