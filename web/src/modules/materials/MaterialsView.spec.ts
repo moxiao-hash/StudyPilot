@@ -58,10 +58,14 @@ describe('MaterialsView MATERIALS UI action adapter', () => {
     const registered = adapterStore.getAdaptersForRouteKey('MATERIALS')
     expect(registered.modalManager).toBeDefined()
     expect(registered.formDraftStore).toBeDefined()
-    expect(registered.resourceManager).toBeUndefined()
+    expect(registered.resourceManager?.refresh).toBeTypeOf('function')
+    const listCalls = vi.mocked(materialsApi.list).mock.calls.length
+    await expect(registered.resourceManager!.refresh('MATERIALS')).resolves.toBe(true)
+    expect(materialsApi.list).toHaveBeenCalledTimes(listCalls + 1)
 
     wrapper.unmount()
     expect(adapterStore.getAdaptersForRouteKey('MATERIALS').modalManager).toBeUndefined()
+    expect(adapterStore.getAdaptersForRouteKey('MATERIALS').resourceManager).toBeUndefined()
   })
 
   it('handles OPEN_MODAL for IMPORT_MATERIAL: opens import panel and resolves true only after open', async () => {

@@ -150,7 +150,7 @@ export function revokePairedAuthorization(baseUrl: string): void {
   forgetTrialAuthorization(baseUrl)
 }
 
-function authHeaders(baseUrl: string): Record<string, string> {
+export function authHeaders(baseUrl: string): Record<string, string> {
   if (isDirectMode(baseUrl)) return {}
   if (!hasTrialAuthorization(baseUrl)) return {}
   const token = trialTokens.get(baseUrl)

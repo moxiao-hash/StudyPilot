@@ -1,90 +1,99 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-
+import { createPinia } from 'pinia'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { http, TOKEN_STORAGE_KEY } from '@/services/http'
+import type { ModelProviderProfile } from '@/services/modelProviders'
+import { recycleModelWorkers } from '@/services/agentModelWorkers'
 import ModelProviderSettings from './ModelProviderSettings.vue'
-import {
-  deleteModelProvider,
-  listModelProviders,
-  type ModelProviderProfile,
-} from './floatingAgentClient'
 
-vi.mock('./floatingAgentClient', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./floatingAgentClient')>()
-  return {
-    ...actual,
-    listModelProviders: vi.fn(),
-    deleteModelProvider: vi.fn(),
-    saveModelProvider: vi.fn(),
-    activateModelProvider: vi.fn(),
-    fetchRemoteModelsDirect: vi.fn(),
-  }
+vi.mock('@/services/agentModelWorkers', () => ({
+  recycleModelWorkers: vi.fn().mockResolvedValue(undefined),
+}))
+
+const provider: ModelProviderProfile = {
+  id: 'personal-provider', name: '我的网关', baseUrl: 'https://personal.example.invalid/v1',
+  activeModel: 'model-a', models: [{ id: 'model-a', reasoningEffort: 'low', contextWindow: 128000, maxTokens: 4096 }],
+  keyConfigured: false, maskedKey: null, active: true, updatedAt: '',
+}
+const personal = { activeProviderId: provider.id, providers: [provider], effectiveSource: 'USER', globalDefault: { configured: true, name: '系统网关', model: 'model-default' } }
+const system = { ...personal, activeProviderId: null, providers: [], effectiveSource: 'GLOBAL_DEFAULT' }
+
+function render(scope?: 'global') {
+  sessionStorage.setItem(TOKEN_STORAGE_KEY, 'fixture')
+  return mount(ModelProviderSettings, { props: { scope }, global: { plugins: [createPinia()] } })
+}
+
+afterEach(() => {
+  sessionStorage.clear()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
 })
 
 describe('ModelProviderSettings', () => {
-  beforeEach(() => {
-    setActivePinia(createPinia())
-    vi.clearAllMocks()
-  })
-
-  it('enters creation mode without DeepSeek preset bar when provider list is empty', async () => {
-    vi.mocked(listModelProviders).mockResolvedValue({
-      activeProviderId: '',
-      providers: [],
-      accessMode: 'local-direct',
-    })
-
-    const wrapper = mount(ModelProviderSettings, {
-      global: { plugins: [createPinia()] },
-    })
+  it('shows the platform model name and ID using the authenticated Java API', async () => {
+    const list = vi.spyOn(http, 'get').mockResolvedValue({ data: { ...system, globalDefault: { ...system.globalDefault, baseUrl: 'https://private.example.invalid', maskedKey: 'hidden-key' } } })
+    const wrapper = render()
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('DeepSeek 官方')
-    expect(wrapper.find('[data-testid="provider-presets"]').exists()).toBe(false)
+    expect(list).toHaveBeenCalledWith('/api/ai-models/providers')
+    expect(wrapper.text()).toContain('正在使用管理端默认模型：系统网关 · model-default')
+    expect(wrapper.html()).not.toContain('private.example.invalid')
+    expect(wrapper.html()).not.toContain('hidden-key')
     expect(wrapper.find('[data-testid="add-provider-btn"]').classes()).toContain('selected')
     expect(wrapper.find('[data-testid="delete-provider-btn"]').exists()).toBe(false)
   })
 
-  it('allows deleting even the last custom provider from the pill delete button', async () => {
-    const customProvider: ModelProviderProfile = {
-      id: 'provider-magpie',
-      name: 'magpie',
-      baseUrl: 'https://mag.moxiao.xyz/v1',
-      activeModel: 'group/mix-plus',
-      models: [
-        { id: 'group/mix-plus', reasoningEffort: 'low', contextWindow: 128000, maxTokens: 4096 },
-      ],
-      keyConfigured: false,
-      keyMask: null,
-    }
-
-    vi.mocked(listModelProviders).mockResolvedValue({
-      activeProviderId: customProvider.id,
-      providers: [customProvider],
-      accessMode: 'local-direct',
-    })
-    vi.mocked(deleteModelProvider).mockResolvedValue({
-      activeProviderId: '',
-      providers: [],
-    })
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
-
-    const wrapper = mount(ModelProviderSettings, {
-      global: { plugins: [createPinia()] },
-    })
+  it('deletes the last personal provider and requests an owner-only recycle', async () => {
+    vi.spyOn(http, 'get').mockResolvedValue({ data: personal })
+    const remove = vi.spyOn(http, 'delete').mockResolvedValue({ data: system })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get(`[data-testid="delete-provider-pill-${provider.id}"]`).trigger('click')
     await flushPromises()
 
-    const pillDeleteBtn = wrapper.find(`[data-testid="delete-provider-pill-${customProvider.id}"]`)
-    const formDeleteBtn = wrapper.find('[data-testid="delete-provider-btn"]')
-    expect(pillDeleteBtn.exists()).toBe(true)
-    expect(formDeleteBtn.exists()).toBe(true)
-
-    await pillDeleteBtn.trigger('click')
-    await flushPromises()
-
-    expect(confirmSpy).toHaveBeenCalledTimes(1)
-    expect(deleteModelProvider).toHaveBeenCalledWith(expect.any(String), customProvider.id)
-    expect(wrapper.find(`[data-testid="provider-pill-${customProvider.id}"]`).exists()).toBe(false)
+    expect(remove).toHaveBeenCalledWith(`/api/ai-models/providers/${provider.id}`)
+    expect(recycleModelWorkers).toHaveBeenCalledWith('fixture', false)
+    expect(wrapper.find(`[data-testid="provider-pill-${provider.id}"]`).exists()).toBe(false)
     expect(wrapper.find('[data-testid="add-provider-btn"]').classes()).toContain('selected')
+  })
+
+  it('falls back to the system default without deleting personal configurations', async () => {
+    vi.spyOn(http, 'get').mockResolvedValue({ data: personal })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ...system, providers: [{ ...provider, active: false }] } })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === '切回系统默认模型')!.trigger('click')
+    await flushPromises()
+
+    expect(post).toHaveBeenCalledWith('/api/ai-models/providers/use-default')
+    expect(wrapper.text()).toContain('正在使用管理端默认模型')
+    expect(wrapper.find(`[data-testid="provider-pill-${provider.id}"]`).exists()).toBe(true)
+  })
+
+  it('saves global settings and recycles all workers', async () => {
+    vi.spyOn(http, 'get').mockResolvedValue({ data: { activeProviderId: provider.id, providers: [provider] } })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { provider, activeProviderId: provider.id, providers: [provider] } })
+    const wrapper = render('global')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(post).toHaveBeenCalledWith('/api/admin/ai-models/providers', expect.objectContaining({ id: provider.id, activate: true }))
+    expect(recycleModelWorkers).toHaveBeenCalledWith('fixture', true)
+  })
+
+  it('does not ask the server to reuse a stored Key after the provider URL changes', async () => {
+    vi.spyOn(http, 'get').mockResolvedValue({ data: personal })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { models: [], count: 0 } })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.get('[data-testid="provider-url-input"]').setValue('https://new.example.invalid')
+    await wrapper.get('[data-testid="fetch-models-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(post).toHaveBeenCalledWith('/api/ai-models/providers/fetch-models', {
+      baseUrl: 'https://new.example.invalid', apiKey: undefined, providerId: undefined,
+    })
   })
 })

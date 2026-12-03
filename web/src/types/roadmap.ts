@@ -14,6 +14,20 @@ export interface RoadmapVideoResource {
   durationSeconds?: number | null
 }
 
+export type RoadmapResourceType = 'FILE' | 'LINK' | 'VIDEO' | 'DOCUMENT' | 'NOTE'
+
+export interface RoadmapResource {
+  id: string
+  title: string
+  resourceType: RoadmapResourceType
+  description?: string | null
+  url?: string | null
+  originalFilename?: string | null
+  contentType?: string | null
+  fileSizeBytes?: number | null
+  downloadUrl?: string | null
+}
+
 export interface RoadmapNode {
   id: string
   code: string
@@ -45,6 +59,7 @@ export interface RoadmapNode {
   displayStatus: RoadmapDisplayStatus
   version: number
   videoResources?: RoadmapVideoResource[]
+  resources?: RoadmapResource[]
 }
 
 export interface RoadmapQuizGeneration {

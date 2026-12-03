@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
+import { http } from '@/services/http'
 import actualRouter from '@/app/router'
 import FloatingAgentHost from '@/modules/floating-agent/FloatingAgentHost.vue'
 import UnifiedSettingsView from '@/modules/settings/UnifiedSettingsView.vue'
@@ -132,6 +133,21 @@ describe('FloatingAgentHost pure chat shell (unified-settings-chat)', () => {
 })
 
 describe('Unified settings entry (unified-settings-chat)', () => {
+  beforeEach(() => {
+    vi.spyOn(http, 'get').mockImplementation(async path => {
+      if (path === '/api/assistant/automation-rules') return { data: [] }
+      if (path === '/api/assistant/automation-settings') return { data: { paused: false, updatedAt: '' } }
+      if (path === '/api/user-settings') return { data: null }
+      if (path === '/api/ai-models/providers') return { data: {
+        activeProviderId: null,
+        providers: [],
+        effectiveSource: 'GLOBAL_DEFAULT',
+        globalDefault: { configured: true, name: '系统网关', model: '默认模型' },
+      } }
+      throw new Error(`Unexpected GET ${path}`)
+    })
+  })
+
   it('renders learning, AI/connection and automation as tabs of one page', async () => {
     const wrapper = mount(UnifiedSettingsView, { global: { plugins: [router] } })
     expect(wrapper.find('[data-testid="settings-section-learning"]').exists()).toBe(true)
@@ -146,6 +162,8 @@ describe('Unified settings entry (unified-settings-chat)', () => {
 
     await wrapper.findAll('.settings-tab')[2]!.trigger('click')
     expect(wrapper.find('[data-testid="settings-section-automation"]').exists()).toBe(true)
+    await flushPromises()
+    wrapper.unmount()
   })
 
   it('legacy /settings/ai uses the real app router to reach the unified AI section', async () => {
@@ -175,13 +193,13 @@ describe('Unified settings entry (unified-settings-chat)', () => {
     forgetTrialAuthorization(defaultBaseUrl())
   })
 
-  it('keeps Java AI config and Agent connection separate without cross-service Key copying', async () => {
-    const wrapper = mount(UnifiedSettingsView, { global: { plugins: [router] } })
-    await wrapper.findAll('.settings-tab')[1]!.trigger('click')
-    expect(wrapper.find('[data-testid="java-ai-config"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="agent-connection"]').exists()).toBe(true)
-    expect(wrapper.text()).toContain('作用域')
-    expect(wrapper.text()).toContain('不会把 Key 复制给另一个服务')
-    expect(wrapper.text()).not.toContain('已自动同步 Key')
+  it('renders the personal Java model settings for authenticated learners', async () => {
+    await actualRouter.push('/settings?section=ai')
+    const wrapper = mount(UnifiedSettingsView, { global: { plugins: [actualRouter] } })
+    await vi.waitFor(() => {
+      expect(wrapper.get('[data-testid="agent-connection"]').text()).toContain('系统网关 · 默认模型')
+    })
+    expect(http.get).toHaveBeenCalledWith('/api/ai-models/providers')
+    wrapper.unmount()
   })
 })
