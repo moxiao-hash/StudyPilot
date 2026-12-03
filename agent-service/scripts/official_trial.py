@@ -147,6 +147,8 @@ def inspect_assembly(config):
             "DSH_STUDYPILOT_PROJECTION_DIR": str(root / "preflight/projections"),
             "DSH_TELEMETRY_DISABLED": "1", "DEEPSEEK_API_KEY": "", "STUDYPILOT_DEEPSEEK_KEY": "",
             "STUDYPILOT_OFFICIAL_TRANSPORT": "1", "STUDYPILOT_OFFICIAL_SESSION": "preflight",
+            "STUDYPILOT_OFFICIAL_TASK_PREVIEW": "0", "STUDYPILOT_OFFICIAL_MODEL": "deepseek-flash",
+            "STUDYPILOT_OFFICIAL_MAX_TOKENS": "2048", "STUDYPILOT_OFFICIAL_REASONING_EFFORT": "off",
             "STUDYPILOT_BUSINESS_SOURCE": "synthetic-fixture",
         })
         if command != expected_command or env != expected_env:
@@ -162,15 +164,15 @@ def inspect_assembly(config):
             "    apiKeyEnv: STUDYPILOT_DEEPSEEK_KEY\n    thinking: disabled\n"
             "    reasoningEffort: off\n    maxTokens: 2048\n"
             "    retryPolicy:\n      mode: normal\n      maxRetries: 0\n\n"
-            "- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: deepseek-flash\n\n"
+            "- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: 'deepseek-flash'\n\n"
             "- id: compaction-basic\n  config:\n"
             "    maxTokens: 2048\n    compactionRetries: 0\n    maxOverflowRetries: 1\n"
             "- id: studypilot-control\n  config:\n"
             "    provider: deepseek-official\n    model: deepseek-flash\n"
-            "    maxTokens: 4096\n    businessSource: synthetic-fixture\n"
+            "    maxTokens: 2048\n    businessSource: synthetic-fixture\n"
             "- insert:\n    - id: studypilot-worker-driver\n"
             f"      name: '{driver_dir / 'worker_driver.mjs'}'\n"
-            "      config:\n        transport: official\n        provider: deepseek-official\n        model: deepseek-flash\n"
+            "      config:\n        transport: official\n        provider: deepseek-official\n        model: 'deepseek-flash'\n"
             "        businessSource: synthetic-fixture\n"
         )
         if patch != expected:

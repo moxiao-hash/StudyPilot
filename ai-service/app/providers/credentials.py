@@ -70,6 +70,13 @@ class CredentialResolver:
         return self._settings.tavily_api_key
 
     async def resolve_model_config(self, owner_id: str) -> ResolvedModelConfig:
+        try:
+            config = _parse_model_config(await self._java.resolve_ai_model_config(owner_id))
+            if config is not None:
+                return config
+        except (JavaBackendError, ValueError) as exc:
+            logger.warning("java.model_config.unavailable type=%s", type(exc).__name__)
+
         agent_url = self._settings.agent_service_base_url.strip()
         internal_token = self._settings.internal_service_token.get_secret_value()
         if agent_url and internal_token:
@@ -82,45 +89,14 @@ class CredentialResolver:
                 ) as client:
                     response = await client.get(
                         url,
+                        params={"ownerId": owner_id},
                         headers={"X-Internal-Service-Token": internal_token},
                     )
                 if response.status_code == 200:
                     payload = response.json()
-                    if (
-                        isinstance(payload, dict)
-                        and payload.get("configured") is True
-                        and isinstance(payload.get("apiKey"), str)
-                        and payload["apiKey"].strip()
-                        and isinstance(payload.get("baseUrl"), str)
-                        and payload["baseUrl"].strip()
-                        and isinstance(payload.get("model"), str)
-                        and payload["model"].strip()
-                    ):
-                        provider = (
-                            str(
-                                payload.get("provider")
-                                or payload.get("providerId")
-                                or "custom"
-                            ).strip()[:40]
-                            or "custom"
-                        )
-                        model_name = str(payload["model"]).strip()[:100]
-                        base_url = normalize_model_base_url(str(payload["baseUrl"]))
-                        raw_max = payload.get("maxTokens")
-                        max_tokens = (
-                            raw_max
-                            if isinstance(raw_max, int)
-                            and not isinstance(raw_max, bool)
-                            and raw_max > 0
-                            else None
-                        )
-                        return ResolvedModelConfig(
-                            api_key=SecretStr(payload["apiKey"].strip()),
-                            base_url=base_url,
-                            model_name=model_name,
-                            provider=provider,
-                            max_tokens=max_tokens,
-                        )
+                    config = _parse_model_config(payload)
+                    if config is not None:
+                        return config
                 else:
                     logger.warning(
                         "agent.model_config.unavailable status=%s",
@@ -139,6 +115,23 @@ class CredentialResolver:
             model_name=self._settings.model_name[:100],
             provider=self._settings.model_provider[:40],
         )
+
+
+def _parse_model_config(payload: object) -> ResolvedModelConfig | None:
+    if not isinstance(payload, dict) or payload.get("configured") is not True:
+        return None
+    key, base_url, model = (payload.get(field) for field in ("apiKey", "baseUrl", "model"))
+    if not all(isinstance(value, str) and value.strip() for value in (key, base_url, model)):
+        return None
+    provider = str(payload.get("provider") or payload.get("providerId") or "custom").strip()
+    raw_max = payload.get("maxTokens")
+    return ResolvedModelConfig(
+        api_key=SecretStr(key.strip()),
+        base_url=normalize_model_base_url(base_url),
+        model_name=model.strip()[:100],
+        provider=provider[:40] or "custom",
+        max_tokens=raw_max if type(raw_max) is int and raw_max > 0 else None,
+    )
 
 
 async def resolve_owner_model_config(

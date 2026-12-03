@@ -83,6 +83,17 @@ class JavaBackendClient:
         )
         return LearningContext.model_validate(response.json())
 
+    async def resolve_ai_model_config(self, owner_id: str) -> dict | None:
+        path = "/internal/ai-models/resolve"
+        try:
+            response = await self._request("GET", path, params={"ownerId": owner_id})
+        except JavaBackendError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        payload = response.json()
+        return payload if isinstance(payload, dict) else None
+
     async def get_ai_credential(self, owner_id: str, provider: str) -> SecretStr:
         """读取只用于当前运行时的用户凭据，不记录或持久化明文。"""
 

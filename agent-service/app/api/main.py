@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import hashlib
 import json
 import mimetypes
 import os
@@ -18,13 +17,12 @@ import secrets
 import subprocess
 import tempfile
 import threading
-import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 from decimal import Decimal
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
@@ -57,8 +55,6 @@ from app.integration.business_client import (
     BusinessClientError,
     BusinessAuthError,
     BusinessAccessError,
-    BusinessServerError,
-    BusinessNetworkError,
 )
 from app.integration.task_actions import ACTION_ID, FixtureTaskActions
 from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
@@ -201,9 +197,12 @@ def create_app(
     manager = SessionManager(state_dir=sd, worker_limit=4, queue_limit=2000, idle_seconds=3600)
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
+    worker_lifecycle_lock = asyncio.Lock()
     inflight_prompts: dict[str, int] = {}
 
     # M2-Z2: Java 真实只读业务桥客户端与会话业务身份绑定管理（纯内存）
+    # The default client also supports legacy business tools in offline fixtures.
+    java_model_resolution = business_client is not None or require_business_auth
     if business_client is None:
         business_client = JavaBusinessClient()
     if business_binding_manager is None:
@@ -241,7 +240,7 @@ def create_app(
         with workers_lock:
             for sid, w in list(workers.items()):
                 rec = manager.get(sid)
-                if rec and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
+                if rec and not rec.extra.get("javaModelConfig") and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
                     workers.pop(sid, None)
                     try:
                         w.kill()
@@ -365,12 +364,31 @@ def create_app(
             return None
         return provider_store.get_active_runtime_config(target_owner)
 
-    def _runtime_binding(mode: str, owner: str | None = None) -> dict:
+    def _resolve_effective_model_config(business_owner_id: str | None) -> dict:
+        if java_model_resolution:
+            if not business_owner_id:
+                return {"configured": False, "source": "NONE"}
+            try:
+                return business_client.resolve_ai_model_config(
+                    business_owner_id, internal_token=resolved_internal_token,
+                )
+            except BusinessClientError as exc:
+                raise HTTPException(503, "无法解析 StudyPilot 模型配置") from exc
+
+        profile = _active_provider_config("deepseek-official", access.owner) or {}
+        key = profile.get("apiKey") or secret_store.get_key(access.owner)
+        return {**profile, "configured": bool(key), "apiKey": key,
+                "providerId": profile.get("id"), "provider": profile.get("name")}
+
+    async def _serialize_worker_lifecycle():
+        async with worker_lifecycle_lock:
+            yield
+
+    def _runtime_binding(mode: str, pconf: dict | None = None) -> dict:
         """Only server assembly facts define provenance; client metadata is ignored."""
         from urllib.parse import urlsplit
 
         official = mode == "deepseek-official"
-        pconf = _active_provider_config(mode, owner)
         model_name = (
             str(pconf.get("model") or "deepseek-flash").strip()
             if (official and pconf is not None)
@@ -396,7 +414,7 @@ def create_app(
                 except (ValueError, TypeError):
                     valid = False
             elif pconf is not None:
-                base = str(pconf.get("baseUrl") or "https://api.deepseek.com").strip()
+                base = str(pconf.get("baseUrl") or "https://api.deepseek.com").strip().rstrip("/")
                 if base.endswith("/chat/completions"):
                     base = base[:-len("/chat/completions")].rstrip("/")
                 try:
@@ -428,8 +446,10 @@ def create_app(
             "assembly": "worker-factory" if worker_factory is not None else "native-guard-v1",
         }
 
-    def _runtime_source(rec=None) -> dict:
-        binding = rec.extra.get("runtimeBinding") if rec else _runtime_binding("deepseek-official", access.owner)
+    def _runtime_source(rec=None, config: dict | None = None) -> dict:
+        if config is None and rec is None:
+            config = _resolve_effective_model_config(None)
+        binding = rec.extra.get("runtimeBinding") if rec else _runtime_binding("deepseek-official", config)
         evidence = rec.extra.get("runtimeEvidence", {}) if rec else {}
         if not binding:
             binding = {"transport": "unavailable", "provider": None, "model": None,
@@ -439,10 +459,12 @@ def create_app(
                   "engineering-test" if transport == "fake-wire" else
                   "request-failed" if transport == "unavailable" else
                   evidence.get("status", "configured") if rec else
-                  "configured" if secret_store.get_key(access.owner) else "awaiting-key")
-        if transport == "official" and rec and not secret_store.get_key(rec.owner):
+                  "configured" if config and config.get("configured") else "awaiting-key")
+        if transport == "official" and rec and not rec.extra.get("javaModelConfig") and not secret_store.get_key(rec.owner):
             status = "awaiting-key"
         source = {k: binding[k] for k in ("transport", "provider", "model", "protocol", "endpoint")}
+        if (rec and rec.extra.get("javaModelConfig")) or (not rec and java_model_resolution):
+            source["endpoint"] = None
         source.update(sessionId=rec.session_id if rec else None,
                       configVersion=rec.config_version if rec else None, status=status,
                       attempts=evidence.get("attempts", 0))
@@ -450,20 +472,36 @@ def create_app(
             source["lastHttpStatus"] = evidence["lastHttpStatus"]
         return source
 
-    def _bind_runtime(rec, mode: str) -> None:
+    def _bind_runtime(rec, mode: str, config: dict | None) -> None:
         with manager._lock:
             rec.extra["mode"] = mode
-            rec.extra["runtimeBinding"] = _runtime_binding(mode, rec.owner)
+            rec.extra["runtimeBinding"] = _runtime_binding(mode, config)
+            rec.extra["runtimeMaxTokens"] = int((config or {}).get("maxTokens") or (4096 if config else 2048))
             rec.extra["runtimeEvidence"] = {"attempts": 0}
             manager._write_state(rec)
 
     def _assert_runtime_binding(rec) -> None:
-        if official_only and rec.extra.get("mode") != "deepseek-official":
+        mode = rec.extra.get("mode", "offline-mock")
+        if official_only and mode != "deepseek-official":
             raise Conflict("official trial service cannot resume an offline session")
-        if rec.extra.get("runtimeBinding") != _runtime_binding(rec.extra.get("mode", "offline-mock"), rec.owner):
+        binding = rec.extra.get("runtimeBinding")
+        if not binding or (
+            not rec.extra.get("javaModelConfig")
+            and binding != _runtime_binding(mode, _active_provider_config(mode, rec.owner))
+        ):
             raise Conflict("session runtime assembly changed or original provenance is unavailable; create a new session")
-        if rec.extra["runtimeBinding"]["transport"] == "unavailable":
+        if binding["transport"] == "unavailable":
             raise UpstreamFailed("session runtime assembly is unavailable")
+
+    def _worker_session_params(rec, config: dict | None) -> dict:
+        binding = rec.extra["runtimeBinding"]
+        return {
+            "sessionId": rec.session_id,
+            "configVersion": rec.config_version,
+            "provider": binding["provider"],
+            "model": binding["model"],
+            "maxTokens": rec.extra.get("runtimeMaxTokens") or (config or {}).get("maxTokens") or 2048,
+        }
 
     def _on_request(session_id: str, evidence: dict) -> None:
         # Dedicated guard RPC, never inferred from generic H01 events or worker ready metadata.
@@ -486,17 +524,12 @@ def create_app(
                 state["status"] = "request-failed"
             manager._write_state(rec)
 
-    def _start_real_worker(rec) -> ControlWorker:
+    def _start_real_worker(rec, config: dict | None) -> ControlWorker:
         assert integration is not None
         mode = rec.extra.get("mode", "offline-mock")
-        owner = rec.owner
         base_url = integration.get("base_url") if mode == "deepseek-official" else None
-        provider_config = _active_provider_config(mode, owner)
-        api_key = (
-            (provider_config.get("apiKey") if provider_config else None) or secret_store.get_key(owner)
-            if mode == "deepseek-official"
-            else None
-        )
+        api_key = config.get("apiKey") if config else None
+        provider_config = config if config and config.get("model") else None
         business_source = rec.extra.get("businessSource", "synthetic-fixture")
         command, env = build_worker_command(
             session_id=rec.session_id,
@@ -527,13 +560,13 @@ def create_app(
         worker.start()
         return worker
 
-    def _start_worker(rec) -> ControlWorker:
+    def _start_worker(rec, config: dict | None) -> ControlWorker:
         _assert_runtime_binding(rec)
         if worker_factory is not None:
             return worker_factory(rec.session_id)
         if integration is None:
             raise UpstreamFailed("agent-service runtime integration is not configured; refusing to fake success")
-        return _start_real_worker(rec)
+        return _start_real_worker(rec, config)
 
     def _worker_for(sid: str) -> ControlWorker:
         with workers_lock:
@@ -544,43 +577,37 @@ def create_app(
 
         return worker
 
-    verified_business_tokens: dict[str, tuple[float, str]] = {}
-    business_auth_lock = threading.Lock()
-
-    def _assert_business_session(request: Request) -> None:
+    def _business_token(request: Request, *, allow_bearer: bool = False) -> str:
         token = (request.headers.get("x-studypilot-business-token") or "").strip()
-        if not token:
+        if not token and (allow_bearer or require_business_auth):
             auth_header = (request.headers.get("authorization") or "").strip()
             if auth_header.lower().startswith("bearer "):
                 token = auth_header[7:].strip()
+        return token
+
+    def _business_identity(request: Request, *, allow_bearer: bool = False) -> dict:
+        token = _business_token(request, allow_bearer=allow_bearer)
         if not token:
             raise HTTPException(401, "请先登录 StudyPilot 账号后再访问 AI 助手与模型配置")
-
-        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        now = time.monotonic()
-        with business_auth_lock:
-            cached = verified_business_tokens.get(digest)
-            if cached is not None and cached[0] > now:
-                return
-
         try:
             identity = business_client.identity(token)
         except BusinessAuthError as exc:
-            with business_auth_lock:
-                verified_business_tokens.pop(digest, None)
             raise HTTPException(401, "StudyPilot 登录会话无效或已过期，请重新登录") from exc
+        except BusinessAccessError as exc:
+            raise HTTPException(403, "StudyPilot 业务权限不足") from exc
         except BusinessClientError as exc:
             raise HTTPException(503, "无法验证 StudyPilot 登录状态，请确认业务后端在线") from exc
+        owner_id = identity.get("ownerId")
+        if not isinstance(owner_id, str) or not owner_id.strip():
+            raise HTTPException(503, "StudyPilot 返回了无效的业务用户 ID")
+        return identity
 
-        owner_id = str(identity.get("ownerId") or "")
-        with business_auth_lock:
-            if len(verified_business_tokens) > 256:
-                expired = [k for k, v in verified_business_tokens.items() if v[0] <= now]
-                for k in expired:
-                    verified_business_tokens.pop(k, None)
-            verified_business_tokens[digest] = (now + 15.0, owner_id)
+    def _assert_business_session(request: Request) -> str:
+        identity = _business_identity(request)
+        request.state.business_identity = identity
+        return identity["ownerId"]
 
-    def _assert_official_access(request: Request) -> None:
+    def _assert_official_access(request: Request) -> str | None:
         if not access.enabled:
             raise HTTPException(403, "official development trial is disabled")
         peer = request.client.host if request.client else ""
@@ -590,13 +617,7 @@ def create_app(
             raise HTTPException(403, "unapproved or missing Origin")
         if request.headers.get("host") not in access.allowed_hosts:
             raise HTTPException(403, "unapproved or missing Host")
-        if require_business_auth:
-            _assert_business_session(request)
-        # 集中访问分支：
-        if access.access_mode == "local-direct":
-            # 直连模式：经由精确 Origin/Host/回环 peer 校验，无需 Bearer 控制令牌
-            return
-        if pairing_enabled:
+        if access.access_mode != "local-direct" and pairing_enabled:
             auth_header = request.headers.get("authorization", "")
             if not auth_header.startswith("Bearer "):
                 raise HTTPException(401, "local trial authorization required")
@@ -605,10 +626,14 @@ def create_app(
             host = request.headers.get("host", "")
             if not (pairing_manager and pairing_manager.validate_bearer(token, origin, host, peer)):
                 raise HTTPException(401, "local trial authorization required")
-        else:
+        elif access.access_mode != "local-direct":
             expected = "Bearer " + access.access_token
             if authorization_revoked or not secrets.compare_digest(request.headers.get("authorization", "").encode(), expected.encode()):
                 raise HTTPException(401, "local trial authorization required")
+
+        if require_business_auth or _business_token(request):
+            return _assert_business_session(request)
+        return None
 
     def _assert_owner(request: Request, body: dict | None = None) -> None:
         body = body or {}
@@ -618,60 +643,69 @@ def create_app(
         if any(value is not None and value != access.owner for value in claimed):
             raise HTTPException(403, "owner is fixed by server configuration")
 
-    def _authorize_session(sid: str, request: Request, body: dict | None = None, require_key: bool = False) -> None:
+    def _bind_business_session(rec, token: str, expected_owner: str | None) -> None:
+        try:
+            binding = business_binding_manager.bind(
+                session_id=rec.session_id, token=token, expected_owner=expected_owner,
+            )
+        except (BusinessBindingOwnerMismatch, BusinessAccessError) as exc:
+            raise HTTPException(403, "业务身份与原会话不匹配或权限不足") from exc
+        except BusinessAuthError as exc:
+            raise HTTPException(401, "StudyPilot 登录会话无效或已过期，请重新登录") from exc
+        except Exception as exc:
+            raise HTTPException(502, "Java 业务身份核验失败") from exc
+        if not rec.extra.get("businessOwner"):
+            with manager._lock:
+                rec.extra["businessOwner"] = binding.owner_id
+                manager._write_state(rec)
+
+    def _authorize_session(
+        sid: str, request: Request, body: dict | None = None, require_key: bool = False,
+    ) -> dict | None:
         rec = manager.get(sid)
-        if official_only and rec is not None and rec.extra.get("mode") != "deepseek-official":
+        official = rec is not None and rec.extra.get("mode") == "deepseek-official"
+        if official_only and rec is not None and not official:
             raise HTTPException(403, "official trial service cannot access an offline session")
-        if rec is not None and rec.extra.get("mode") == "deepseek-official":
-            _assert_official_access(request)
+        business_owner_id = None
+        if official:
+            business_owner_id = _assert_official_access(request)
             _assert_owner(request, body)
             if rec.owner != access.owner:
                 raise HTTPException(403, "session belongs to another server owner")
-            if require_key and not secret_store.get_key(access.owner):
-                raise HTTPException(401, "official API key is not configured or was revoked")
+        elif require_business_auth:
+            business_owner_id = _assert_business_session(request)
+        if rec is None:
+            return None
 
-        if rec is not None:
-            expected_biz_owner = rec.extra.get("businessOwner")
-            biz_token = request.headers.get("x-studypilot-business-token", "").strip()
-            if expected_biz_owner:
-                # 绑有业务身份的会话，所有操作均必须携带匹配的有效业务 Token
-                if not biz_token:
-                    raise HTTPException(401, "缺少业务登录凭据 X-StudyPilot-Business-Token")
-                try:
-                    business_binding_manager.bind(session_id=sid, token=biz_token, expected_owner=expected_biz_owner)
-                except BusinessBindingOwnerMismatch as exc:
-                    raise HTTPException(403, f"业务身份与原会话不匹配: {exc}")
-                except BusinessAuthError as exc:
-                    raise HTTPException(401, f"Java 业务凭据无效: {exc}")
-                except BusinessAccessError as exc:
-                    raise HTTPException(403, f"Java 业务权限不足: {exc}")
-                except (BusinessServerError, BusinessNetworkError) as exc:
-                    raise HTTPException(502, f"Java 服务异常: {exc}")
-                except Exception as exc:
-                    raise HTTPException(502, f"Java 业务身份核验失败: {exc}")
-            elif biz_token:
-                try:
-                    binding = business_binding_manager.bind(session_id=sid, token=biz_token)
-                    with manager._lock:
-                        rec.extra["businessOwner"] = binding.owner_id
-                        manager._write_state(rec)
-                except BusinessAuthError as exc:
-                    raise HTTPException(401, f"Java 业务凭据无效: {exc}")
-                except BusinessAccessError as exc:
-                    raise HTTPException(403, f"Java 业务权限不足: {exc}")
-                except (BusinessServerError, BusinessNetworkError) as exc:
-                    raise HTTPException(502, f"Java 服务异常: {exc}")
-                except Exception as exc:
-                    raise HTTPException(502, f"Java 业务身份核验失败: {exc}")
+        expected_owner = rec.extra.get("businessOwner")
+        token = _business_token(request)
+        if expected_owner and not token:
+            raise HTTPException(401, "缺少业务登录凭据 X-StudyPilot-Business-Token")
+        if require_business_auth and expected_owner != business_owner_id:
+            raise HTTPException(403, "业务身份与原会话不匹配")
+        if token:
+            _bind_business_session(rec, token, expected_owner or business_owner_id)
+        if official and require_key:
+            config = _resolve_effective_model_config(rec.extra.get("businessOwner"))
+            if not config.get("configured") or not config.get("apiKey"):
+                raise HTTPException(401, "official API key is not configured or was revoked")
+            return config
+        return None
 
     @app.get("/agent/v1/settings/key")
     async def get_key_status(request: Request) -> dict:
-        _assert_official_access(request)
+        business_owner_id = _assert_official_access(request)
         _assert_owner(request)
-        status = secret_store.get_status(access.owner)
+        config = await asyncio.to_thread(_resolve_effective_model_config, business_owner_id)
+        status = {
+            "configured": config["configured"],
+            "provider": "deepseek-official",
+            "source": config.get("source", "USER" if config["configured"] else "NONE"),
+            "providerName": config.get("provider"),
+        }
         assert budget_manager is not None
         bstate = budget_manager.get_state()
-        rt_source = _runtime_source()
+        rt_source = _runtime_source(config=config)
         out = {
             **status,
             "owner": access.owner,
@@ -686,8 +720,7 @@ def create_app(
                 "dispatches": bstate.dispatches,
             },
         }
-        if rt_source.get("model"):
-            out["model"] = rt_source["model"]
+        out["model"] = config.get("model") if java_model_resolution else rt_source.get("model")
         return out
 
     @app.post("/agent/v1/settings/key")
@@ -708,10 +741,12 @@ def create_app(
     @app.delete("/agent/v1/settings/key")
     @app.post("/agent/v1/settings/key/clear")
     async def clear_key(request: Request) -> JSONResponse:
-        _assert_official_access(request)
+        business_owner_id = _assert_official_access(request)
         raw = await request.body()
         body = json.loads(raw) if raw else {}
         _assert_owner(request, body)
+        if business_owner_id and java_model_resolution:
+            raise HTTPException(409, "请通过 StudyPilot 业务后端管理模型配置")
         if pairing_enabled and pairing_manager:
             pairing_manager.revoke_all()
         secret_store.clear_key(access.owner)
@@ -721,9 +756,12 @@ def create_app(
     @app.post("/agent/v1/settings/logout")
     async def logout(request: Request) -> JSONResponse:
         nonlocal authorization_revoked
-        _assert_official_access(request)
+        business_owner_id = _assert_official_access(request)
         raw = await request.body()
         _assert_owner(request, json.loads(raw) if raw else {})
+        if business_owner_id and java_model_resolution:
+            business_binding_manager.unbind_owner(business_owner_id)
+            return JSONResponse({"status": "ACCEPTED", "configured": False, "runtimeSource": _runtime_source()})
         if access.access_mode == "local-direct":
             # 直连模式：清空内存 Key 并清理 worker，不设置永久锁死，允许用户在当前实例重新录 Key
             pass
@@ -740,13 +778,47 @@ def create_app(
         with workers_lock:
             for sid, w in list(workers.items()):
                 rec = manager.get(sid)
-                if rec and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
+                if rec and not rec.extra.get("javaModelConfig") and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
                     workers.pop(sid, None)
                     try:
                         w.kill()
                     except Exception:
                         pass
                     manager.sync_worker_state(sid, worker_alive=False)
+
+    @app.post("/agent/v1/settings/recycle", dependencies=[Depends(_serialize_worker_lifecycle)])
+    async def recycle_workers(request: Request, body: dict | None = None) -> dict:
+        business_owner_id = _assert_official_access(request)
+        identity = getattr(request.state, "business_identity", None)
+        if identity is None:
+            identity = _business_identity(request, allow_bearer=True)
+            business_owner_id = identity["ownerId"]
+        recycle_all = False
+        if body and body.get("all") is True:
+            role = identity.get("role")
+            if role is None:
+                try:
+                    user = business_client.current_user(_business_token(request, allow_bearer=True))
+                except BusinessAuthError as exc:
+                    raise HTTPException(401, "StudyPilot 登录会话无效或已过期，请重新登录") from exc
+                except BusinessClientError as exc:
+                    raise HTTPException(503, "无法验证 StudyPilot 管理员身份") from exc
+                if user.get("id") == business_owner_id:
+                    role = user.get("role")
+            recycle_all = role == "ADMIN"
+        recycled = 0
+        with workers_lock:
+            for sid, worker in list(workers.items()):
+                rec = manager.get(sid)
+                if not recycle_all and (rec is None or rec.extra.get("businessOwner") != business_owner_id):
+                    continue
+                if worker.is_alive():
+                    worker.kill()
+                    recycled += 1
+                workers.pop(sid)
+                if rec is not None:
+                    manager.sync_worker_state(sid, worker_alive=False)
+        return {"status": "ACCEPTED", "recycled": recycled}
 
     @app.get("/agent/v1/settings/providers")
     async def list_providers(request: Request) -> JSONResponse:
@@ -842,23 +914,15 @@ def create_app(
         provided = (request.headers.get("x-internal-service-token") or "").strip()
         if not provided or not secrets.compare_digest(resolved_internal_token, provided):
             raise HTTPException(401, "内部服务令牌无效")
-        cfg = provider_store.get_active_runtime_config(access.owner) if access.owner else None
-        api_key = (
-            (cfg.get("apiKey") if cfg else None)
-            or (secret_store.get_key(access.owner) if access.owner else None)
-        )
+        cfg = await asyncio.to_thread(_resolve_effective_model_config, request.query_params.get("ownerId"))
+        fields = ("providerId", "provider", "baseUrl", "model", "reasoningEffort", "contextWindow", "maxTokens")
+        configured = cfg["configured"] and (java_model_resolution or bool(cfg.get("providerId")))
+        payload = {field: cfg.get(field) for field in fields}
+        payload.update(configured=configured, apiKey=cfg.get("apiKey") if configured else None)
+        if java_model_resolution:
+            payload["source"] = cfg.get("source", "NONE")
         return JSONResponse(
-            {
-                "configured": bool(cfg and api_key),
-                "providerId": cfg.get("id") if cfg else None,
-                "provider": cfg.get("name") if cfg else None,
-                "baseUrl": cfg.get("baseUrl") if cfg else None,
-                "model": cfg.get("model") if cfg else None,
-                "apiKey": api_key if (cfg and api_key) else None,
-                "reasoningEffort": cfg.get("reasoningEffort") if cfg else None,
-                "contextWindow": cfg.get("contextWindow") if cfg else None,
-                "maxTokens": cfg.get("maxTokens") if cfg else None,
-            },
+            payload,
             headers={"Cache-Control": "no-store"},
         )
 
@@ -1010,25 +1074,20 @@ def create_app(
 
     @app.get("/agent/v1/sessions")
     async def list_sessions(request: Request) -> JSONResponse:
-        business_token = request.headers.get("x-studypilot-business-token", "").strip()
-        if business_token:
-            try:
-                ident = business_client.identity(business_token)
-                biz_owner = str(ident.get("ownerId") or "")
-            except BusinessAuthError as exc:
-                return JSONResponse({"error": {"code": "UNAUTHENTICATED", "message": str(exc)}}, status_code=401)
-            except BusinessAccessError as exc:
-                return JSONResponse({"error": {"code": "FORBIDDEN", "message": str(exc)}}, status_code=403)
-            except Exception as exc:
-                return JSONResponse({"error": {"code": "UPSTREAM_FAILED", "message": str(exc)}}, status_code=502)
-            return JSONResponse({"sessions": manager.list_sessions(business_owner=biz_owner)})
         if official_only:
-            _assert_official_access(request)
+            business_owner_id = _assert_official_access(request)
+        else:
+            business_owner_id = (
+                _assert_business_session(request) if require_business_auth or _business_token(request) else None
+            )
+        if business_owner_id:
+            return JSONResponse({"sessions": manager.list_sessions(business_owner=business_owner_id)})
+        if official_only:
             return JSONResponse({"sessions": manager.list_sessions(owner=access.owner)})
         owner_q = request.query_params.get("owner") or request.headers.get("x-studypilot-owner")
         return JSONResponse({"sessions": manager.list_sessions(owner=owner_q)})
 
-    @app.post("/agent/v1/sessions")
+    @app.post("/agent/v1/sessions", dependencies=[Depends(_serialize_worker_lifecycle)])
     async def create_session(request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
@@ -1042,22 +1101,24 @@ def create_app(
         if mode not in ("offline-mock", "deepseek-official"):
             raise HTTPException(400, "unsupported runtime mode")
         identity = body.get("identity") or {}
+        business_token = _business_token(request)
         if mode == "deepseek-official":
-            _assert_official_access(request)
+            business_owner_id = _assert_official_access(request)
             _assert_owner(request, body)
             owner = access.owner
         else:
+            business_owner_id = _assert_business_session(request) if require_business_auth else None
             if not identity or identity.get("issuer") != "studypilot-java":
                 return JSONResponse(_envelope(rid, "REJECTED", error={"code": "UNAUTHENTICATED", "message": "missing or invalid identity assertion"}), status_code=401)
             owner = str((body.get("requester") or {}).get("owner") or identity.get("subjectRef") or "anonymous")
         config_version = str(body.get("configVersion") or ("cfg-m1-official-01" if mode == "deepseek-official" else "cfg-m1-offline-01"))
-
+        config = None
         if mode == "deepseek-official":
-            key = secret_store.get_key(owner)
-            if not key:
+            config = await asyncio.to_thread(_resolve_effective_model_config, business_owner_id)
+            if not config.get("configured") or not config.get("apiKey"):
                 return JSONResponse(_envelope(
                     rid, "REJECTED",
-                    error={"code": "UNAUTHENTICATED", "message": f"missing API key for {owner}; configure key before official trial"}
+                    error={"code": "UNAUTHENTICATED", "message": "missing API key; configure a model before official trial"}
                 ), status_code=401)
             assert budget_manager is not None
             bstate = budget_manager.get_state()
@@ -1070,20 +1131,17 @@ def create_app(
         _reap_closed_or_dead_workers()
         try:
             rec = manager.create(owner=owner, config_version=config_version)
-            _bind_runtime(rec, mode)
         except Conflict as exc:
-            evicted_sid = manager._reclaim_oldest_ready(grace_seconds=10)
+            evicted_sid = manager._reclaim_oldest_ready(grace_seconds=10, business_owner=business_owner_id)
             if evicted_sid:
                 _reap_closed_or_dead_workers()
                 try:
                     rec = manager.create(owner=owner, config_version=config_version)
-                    _bind_runtime(rec, mode)
                 except Conflict as exc2:
                     return _err_response(rid, exc2)
             else:
                 return _err_response(rid, exc)
 
-        business_token = request.headers.get("x-studypilot-business-token", "").strip()
         requested_source = body.get("businessSource")
         if requested_source is not None:
             if requested_source not in ("java-real", "synthetic-fixture"):
@@ -1110,58 +1168,28 @@ def create_app(
 
         if business_token:
             try:
-                binding = business_binding_manager.bind(session_id=rec.session_id, token=business_token)
-                with manager._lock:
-                    rec.extra["businessOwner"] = binding.owner_id
-                    manager._write_state(rec)
-            except BusinessAuthError as exc:
+                _bind_business_session(rec, business_token, business_owner_id)
+            except HTTPException as exc:
                 manager.close(rec.session_id)
+                code, message = {
+                    401: ("UNAUTHENTICATED", "Java 业务凭据无效"),
+                    403: ("FORBIDDEN", "Java 业务权限不足"),
+                    502: ("UPSTREAM_FAILED", "Java 服务异常"),
+                }[exc.status_code]
                 return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务凭据无效: {exc}"}
-                ), status_code=401)
-            except BusinessAccessError as exc:
-                manager.close(rec.session_id)
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "FORBIDDEN", "message": f"Java 业务权限不足: {exc}"}
-                ), status_code=403)
-            except (BusinessServerError, BusinessNetworkError) as exc:
-                manager.close(rec.session_id)
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": exc.code, "message": f"Java 服务异常: {exc}"}
-                ), status_code=502)
-            except Exception as exc:
-                manager.close(rec.session_id)
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "UPSTREAM_FAILED", "message": f"Java 业务身份核验失败: {exc}"}
-                ), status_code=502)
+                    rid, "REJECTED", error={"code": code, "message": message},
+                ), status_code=exc.status_code)
 
+        if java_model_resolution and mode == "deepseek-official":
+            rec.extra["javaModelConfig"] = True
+        _bind_runtime(rec, mode, config if config and config.get("model") else None)
         worker = None
         try:
-            worker = await asyncio.to_thread(_start_worker, rec)
-            provider = "deepseek-official" if mode == "deepseek-official" else "mock"
-            pconf = _active_provider_config(mode, rec.owner)
-            model = (
-                str(pconf.get("model") or "deepseek-flash").strip()
-                if (mode == "deepseek-official" and pconf)
-                else ("deepseek-flash" if mode == "deepseek-official" else "mock-m1")
-            )
-            max_tokens = (
-                int(pconf.get("maxTokens") or 4096)
-                if (mode == "deepseek-official" and pconf)
-                else 2048
-            )
-            result = await asyncio.to_thread(worker.call, "create", {
-                "sessionId": rec.session_id,
-                "configVersion": config_version,
-                "provider": provider,
-                "model": model,
-                "maxTokens": max_tokens,
-                **({"clientContext": clean_context} if clean_context is not None else {}),
-            })
+            worker = await asyncio.to_thread(_start_worker, rec, config)
+            params = _worker_session_params(rec, config)
+            if clean_context is not None:
+                params["clientContext"] = clean_context
+            result = await asyncio.to_thread(worker.call, "create", params)
         except (UpstreamFailed, Conflict) as exc:
             if worker is not None:
                 try:
@@ -1180,84 +1208,35 @@ def create_app(
             turn=turn,
         ))
 
-    @app.post("/agent/v1/sessions/{sid}/resume")
+    @app.post("/agent/v1/sessions/{sid}/resume", dependencies=[Depends(_serialize_worker_lifecycle)])
     async def resume_session(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        _authorize_session(sid, request, body, require_key=True)
+        config = await asyncio.to_thread(_authorize_session, sid, request, body, True)
         existing = manager.get(sid)
         owner = access.owner if existing and existing.extra.get("mode") == "deepseek-official" else str((body.get("requester") or {}).get("owner") or (body.get("identity") or {}).get("subjectRef") or "anonymous")
         _reap_closed_or_dead_workers()
+        managed_model = java_model_resolution and config is not None
         try:
-            if existing is not None:
+            if existing is not None and not managed_model:
                 _assert_runtime_binding(existing)
             rec = manager.open_for_resume(sid, owner=owner)
         except (NotFound, UpstreamFailed, Conflict) as exc:
             return _err_response(rid, exc)
-
-        business_token = request.headers.get("x-studypilot-business-token", "").strip()
-        expected_business_owner = existing.extra.get("businessOwner") if existing else None
-        if expected_business_owner:
-            if not business_token:
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "UNAUTHENTICATED", "message": "缺少业务登录凭据，请重新验证业务登录身份"}
-                ), status_code=401)
-            try:
-                business_binding_manager.bind(session_id=sid, token=business_token, expected_owner=expected_business_owner)
-            except BusinessBindingOwnerMismatch as exc:
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "FORBIDDEN", "message": f"业务身份与原会话不匹配: {exc}"}
-                ), status_code=403)
-            except Exception as exc:
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
-                ), status_code=401)
-        elif business_token:
-            try:
-                binding = business_binding_manager.bind(session_id=sid, token=business_token)
-                with manager._lock:
-                    curr = manager.get(sid)
-                    if curr:
-                        curr.extra["businessOwner"] = binding.owner_id
-                        manager._write_state(curr)
-            except Exception as exc:
-                return JSONResponse(_envelope(
-                    rid, "REJECTED",
-                    error={"code": "UNAUTHENTICATED", "message": f"Java 业务身份核验失败: {exc}"}
-                ), status_code=401)
 
         spawned_here = False
         with workers_lock:
             worker = workers.get(sid)
         try:
             if worker is None or not worker.is_alive():
-                worker = _start_worker(rec)
+                if managed_model:
+                    rec.extra["javaModelConfig"] = True
+                    _bind_runtime(rec, "deepseek-official", config)
+                worker = await asyncio.to_thread(_start_worker, rec, config)
                 spawned_here = True
                 with workers_lock:
                     workers[sid] = worker
-            mode = rec.extra.get("mode", "offline-mock")
-            provider = "deepseek-official" if mode == "deepseek-official" else "mock"
-            pconf = _active_provider_config(mode, rec.owner)
-            model = (
-                str(pconf.get("model") or "deepseek-flash").strip()
-                if (mode == "deepseek-official" and pconf)
-                else ("deepseek-flash" if mode == "deepseek-official" else "mock-m1")
-            )
-            max_tokens = (
-                int(pconf.get("maxTokens") or 4096)
-                if (mode == "deepseek-official" and pconf)
-                else 2048
-            )
-            result = await asyncio.to_thread(worker.call, "resume", {
-                "sessionId": sid,
-                "configVersion": rec.config_version,
-                "provider": provider,
-                "model": model,
-                "maxTokens": max_tokens,
-            })
+            result = await asyncio.to_thread(worker.call, "resume", _worker_session_params(rec, config))
         except WorkerOpError as exc:
             if spawned_here and worker is not None:
                 with workers_lock:
@@ -1363,7 +1342,7 @@ def create_app(
     @app.post("/agent/v1/sessions/{sid}/attachments")
     async def upload_attachment(sid: str, request: Request) -> JSONResponse:
         rid = _new_rid()
-        _authorize_session(sid, request, {}, require_key=False)
+        await asyncio.to_thread(_authorize_session, sid, request, {})
         safe_sid = _safe_id(sid, "sessionId")
         rec = manager.get(sid)
         if rec is None:
@@ -1452,7 +1431,8 @@ def create_app(
         })
 
     @app.get("/agent/v1/sessions/{sid}/attachments/{attachment_id}")
-    async def get_attachment(sid: str, attachment_id: str) -> FileResponse:
+    async def get_attachment(sid: str, attachment_id: str, request: Request) -> FileResponse:
+        await asyncio.to_thread(_authorize_session, sid, request)
         safe_sid = _safe_id(sid, "sessionId")
         safe_att = _safe_id(attachment_id, "attachmentId")
         session_dir = ATTACHMENTS_ROOT / safe_sid
@@ -1469,7 +1449,7 @@ def create_app(
     async def prompt(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        _authorize_session(sid, request, body, require_key=True)
+        await asyncio.to_thread(_authorize_session, sid, request, body, True)
         prompt_payload = body.get("prompt") or {}
         message_id = str(prompt_payload.get("messageId") or "")
         content = str(prompt_payload.get("content") or "")
@@ -1563,7 +1543,7 @@ def create_app(
     async def steer(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        _authorize_session(sid, request, body, require_key=True)
+        await asyncio.to_thread(_authorize_session, sid, request, body, True)
         steer_payload = body.get("steer") if isinstance(body.get("steer"), dict) else body
         content = str(steer_payload.get("content") or "").strip()
         if not content:
@@ -1616,7 +1596,7 @@ def create_app(
     async def respond(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        _authorize_session(sid, request, body, require_key=True)
+        await asyncio.to_thread(_authorize_session, sid, request, body, True)
         resp_payload = body.get("respondTo") if isinstance(body.get("respondTo"), dict) else body
         rec = manager.get(sid)
         if rec is None:
@@ -1661,7 +1641,7 @@ def create_app(
     @app.post("/agent/v1/sessions/{sid}/stop")
     async def stop(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
-        _authorize_session(sid, request, body)
+        await asyncio.to_thread(_authorize_session, sid, request, body)
         rid = str(body.get("requestId") or _new_rid())
         rec = manager.get(sid)
         if rec is None:
@@ -1699,7 +1679,7 @@ def create_app(
     @app.post("/agent/v1/sessions/{sid}/close")
     async def close(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
-        _authorize_session(sid, request, body)
+        await asyncio.to_thread(_authorize_session, sid, request, body)
         rid = str(body.get("requestId") or _new_rid())
         rec = manager.get(sid)
         if rec is None:
@@ -1773,7 +1753,7 @@ def create_app(
 
     @app.get("/agent/v1/sessions/{sid}/snapshot")
     async def snapshot(sid: str, request: Request) -> JSONResponse:
-        _authorize_session(sid, request)
+        await asyncio.to_thread(_authorize_session, sid, request)
         with workers_lock:
             worker = workers.get(sid)
         if worker is not None:
@@ -1788,7 +1768,7 @@ def create_app(
     @app.get("/agent/v1/sessions/{sid}/events/range")
     async def events_range(sid: str, request: Request, frm: int = 1, to: int | None = None) -> JSONResponse:
         """REST 事件区间（证据/快照恢复用）；from=1 表示首条。"""
-        _authorize_session(sid, request)
+        await asyncio.to_thread(_authorize_session, sid, request)
         try:
             events = manager.read_events(sid, subscribe_from=frm)
         except SequenceExpired as exc:
@@ -1801,7 +1781,7 @@ def create_app(
 
     @app.get("/agent/v1/sessions/{sid}/events")
     async def events(sid: str, request: Request, subscribeFrom: int = 0) -> StreamingResponse:
-        _authorize_session(sid, request)
+        await asyncio.to_thread(_authorize_session, sid, request)
         sse_token = ""
         sse_peer = request.client.host if request.client else ""
         sse_origin = request.headers.get("origin", "")
@@ -1824,11 +1804,18 @@ def create_app(
             last_seq = initial[-1]["sequence"] if initial else max(subscribeFrom, 1) - 1
             for e in initial:
                 yield f"data: {json.dumps(e, ensure_ascii=False)}\n\n".encode()
-            for _ in range(1800):  # ~3 分钟 SSE 存活窗口
+            for tick in range(1800):  # ~3 分钟 SSE 存活窗口
                 await asyncio.sleep(0.1)
                 rec = manager.get(sid)
+                if rec and rec.extra.get("businessOwner") and tick % 100 == 0:
+                    try:
+                        identity = await asyncio.to_thread(_business_identity, request)
+                    except HTTPException:
+                        return
+                    if identity["ownerId"] != rec.extra["businessOwner"]:
+                        return
                 if rec and rec.extra.get("mode") == "deepseek-official":
-                    if not secret_store.get_key(access.owner):
+                    if not rec.extra.get("javaModelConfig") and not _resolve_effective_model_config(None)["configured"]:
                         return
                     if access.access_mode == "local-direct":
                         pass

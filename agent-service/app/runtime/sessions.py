@@ -104,7 +104,9 @@ class SessionManager:
             self._write_state(rec)
             return rec
 
-    def _reclaim_oldest_ready(self, grace_seconds: float = 10.0, now: float | None = None) -> str | None:
+    def _reclaim_oldest_ready(
+        self, grace_seconds: float = 10.0, now: float | None = None, *, business_owner: str | None = None,
+    ) -> str | None:
         """当达到 worker 实例上限时，有界回收最老的一个 READY 会话（关闭释放槽位）。"""
         with self._lock:
             t = now if now is not None else time.time()
@@ -119,6 +121,8 @@ class SessionManager:
                 try:
                     raw = json.loads(st_path.read_text())
                 except Exception:
+                    continue
+                if (raw.get("extra") or {}).get("businessOwner") != business_owner:
                     continue
                 if raw.get("status") == "READY":
                     updated_str = raw.get("updatedAt", raw.get("createdAt"))
@@ -218,7 +222,7 @@ class SessionManager:
             if not is_already_active:
                 active = self._count_active_workers()
                 if active + 1 > self.worker_limit:
-                    reclaimed = self._reclaim_oldest_ready(grace_seconds=10)
+                    reclaimed = self._reclaim_oldest_ready(grace_seconds=10, business_owner=rec.extra.get("businessOwner"))
                     if not reclaimed:
                         raise Conflict(f"worker instance limit reached: {active}/{self.worker_limit}")
                 rec.worker_pid = None

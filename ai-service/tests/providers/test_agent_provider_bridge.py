@@ -15,6 +15,7 @@ from app.providers.model_factory import create_chat_model
 def test_resolve_model_config_prefers_agent_service_active_provider() -> None:
     def agent_handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/internal/runtime/active-model-config"
+        assert request.url.params["ownerId"] == "owner-1"
         assert request.headers["X-Internal-Service-Token"] == "internal-test"
         return httpx.Response(
             200,
@@ -55,6 +56,9 @@ def test_resolve_model_config_prefers_agent_service_active_provider() -> None:
 
 def test_resolve_model_config_falls_back_to_java_when_agent_unconfigured_or_down() -> None:
     def java_handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["ownerId"] == "owner-1"
+        if request.url.path == "/internal/ai-models/resolve":
+            return httpx.Response(404)
         assert request.url.path == "/internal/ai-credentials/deepseek"
         return httpx.Response(200, json={"apiKey": "java-user-key"})
 
@@ -170,3 +174,23 @@ async def test_owner_scoped_quiz_services_uses_resolved_model_config(
     assert captured == [
         ("sk-bridge-key", "https://mag.moxiao.xyz/v1", "group/mix-plus", "magpie", 4096)
     ]
+
+
+@pytest.mark.parametrize(('owner', 'source'), [('alice', 'USER'), ('bob', 'GLOBAL_DEFAULT')])
+def test_resolve_model_config_prefers_java_per_owner(owner, source):
+    def java_handler(request):
+        assert request.url.path == '/internal/ai-models/resolve'
+        assert request.url.params['ownerId'] == owner
+        assert request.headers['X-Internal-Service-Token'] == 'internal-test'
+        return httpx.Response(200, json={
+            'configured': True, 'source': source, 'provider': 'Example',
+            'baseUrl': 'https://models.example/v1', 'model': f'{source}-model',
+            'apiKey': 'synthetic-key', 'maxTokens': 2048,
+        })
+
+    settings = Settings(_env_file=None, internal_service_token=SecretStr('internal-test'))
+    java = JavaBackendClient(settings, transport=httpx.MockTransport(java_handler))
+    config = asyncio.run(CredentialResolver(java, settings).resolve_model_config(owner))
+    assert config.model_name == f'{source}-model'
+    assert config.api_key.get_secret_value() == 'synthetic-key'
+    assert config.max_tokens == 2048
