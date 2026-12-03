@@ -22,6 +22,10 @@
         </template>
       </nav>
       <div class="sidebar-footer">
+        <RouterLink v-if="auth.user?.role === 'ADMIN'" to="/admin/ai-models" class="nav-item">
+          <span class="nav-icon" aria-hidden="true">🛠️</span>
+          <span>管理后台</span>
+        </RouterLink>
         <RouterLink
           to="/settings"
           class="nav-item"

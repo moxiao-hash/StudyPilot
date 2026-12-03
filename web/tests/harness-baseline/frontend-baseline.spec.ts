@@ -29,22 +29,24 @@ function createMockStream(chunks: string[]): ReadableStream<Uint8Array> {
 
 describe('H01 Frontend Baseline Compatibility (Round 2)', () => {
   describe('1. [STRUCTURAL] Vue Named Routes & AppShell Inventory', () => {
-    it('identifies 31 named routes (28 guarded, 3 public) and legacy routes', () => {
+    it('identifies 34 named routes (31 guarded, 3 public) and legacy routes', () => {
       const allRoutes = router.getRoutes()
       const namedRoutes = allRoutes.filter((r) => typeof r.name === 'string')
-      expect(namedRoutes.length).toBe(31)
+      expect(namedRoutes.length).toBe(34)
 
       const publicRoutes = namedRoutes.filter((r) => r.meta?.public === true)
       expect(publicRoutes.map((r) => r.name).sort()).toEqual(['login', 'not-found', 'register'].sort())
 
       const guardedRoutes = namedRoutes.filter((r) => r.meta?.public !== true)
-      expect(guardedRoutes.length).toBe(28)
+      expect(guardedRoutes.length).toBe(31)
 
       const routeNames = namedRoutes.map((r) => r.name)
       expect(routeNames).toContain('assistant')
       expect(routeNames).toContain('assistant-health')
       expect(routeNames).toContain('settings-ai')
       expect(routeNames).toContain('workspace-artifacts')
+      expect(guardedRoutes.filter(route => router.resolve(route.path.replace(/:[\w]+/g, 'fixture')).meta.requiresAdmin).map(route => route.name).sort())
+        .toEqual(['admin-ai-models', 'admin-roadmaps', 'admin-users'])
 
       const legacyRoutes = namedRoutes.filter((r) => r.meta?.legacy === true)
       expect(legacyRoutes.map((r) => r.name).sort()).toEqual(['course-detail', 'courses', 'lesson'].sort())

@@ -18,13 +18,13 @@ import fixtures from './capability-consumer-fixtures.fixture.json';
 
 describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => {
   describe('1. 路由与业务能力全量覆盖审计 (Route & Business Coverage)', () => {
-    it('前端路由表严格包含 31 个具名路由，零遗漏', () => {
+    it('前端路由表包含 34 个具名路由及管理后台入口', () => {
       const namedRoutes = router
         .getRoutes()
         .map((r) => r.name)
         .filter((n): n is string => typeof n === 'string');
       const uniqueNames = new Set(namedRoutes);
-      expect(uniqueNames.size).toBe(31);
+      expect(uniqueNames.size).toBe(34);
 
       // Verify specific core routes exist
       expect(uniqueNames.has('login')).toBe(true);
@@ -34,6 +34,9 @@ describe('StudyPilot H02 Capability Consumer Verification (ZCode Owner)', () => 
       expect(uniqueNames.has('quiz')).toBe(true);
       expect(uniqueNames.has('wrong-questions')).toBe(true);
       expect(uniqueNames.has('workspace-artifacts')).toBe(true);
+      expect(uniqueNames.has('admin-ai-models')).toBe(true);
+      expect(uniqueNames.has('admin-users')).toBe(true);
+      expect(uniqueNames.has('admin-roadmaps')).toBe(true);
     });
 
     it('所有 65 个 Java 注册工具均可在业务路由中找到对应业务承载页', () => {

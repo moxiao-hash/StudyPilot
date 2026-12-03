@@ -4,12 +4,20 @@
       <div>
         <h2 class="section-title">模型提供商与参数配置</h2>
         <p class="muted subtitle">
-          管理多个模型提供商与参数；当前启用的 API Key 与模型将同时用于悬浮 AI 助手以及测验生成、资料解析、代码评估、成果评审等全站 AI 功能。
+          {{ isGlobal ? '为使用系统默认配置的账号管理 AI 模型。' : '个人模型配置随账号保存，适用于学习端的 AI 功能。' }}
         </p>
       </div>
-      <span v-if="store.directMode" class="badge-direct" data-testid="direct-mode-badge">
-        本机直连 · 真实模型模式
-      </span>
+    </div>
+
+    <div v-if="!isGlobal && effectiveSource" class="provider-default">
+      <p v-if="effectiveSource === 'GLOBAL_DEFAULT'">
+        正在使用管理端默认模型：{{ globalDefault?.name }} · {{ globalDefault?.model }}
+      </p>
+      <p v-else-if="effectiveSource === 'NONE'">当前没有可用的 AI 模型。</p>
+      <p v-else>正在使用个人模型。</p>
+      <button v-if="activeProviderId" type="button" class="btn-secondary" :disabled="busy" @click="onUseDefault">
+        切回系统默认模型
+      </button>
     </div>
 
     <p v-if="errorMessage" role="alert" class="alert-error" data-testid="provider-settings-error">
@@ -35,6 +43,7 @@
           class="pill-main"
           :data-testid="`provider-pill-${item.id}`"
           @click="selectProvider(item)"
+          :disabled="busy"
         >
           <span class="pill-name">{{ item.name }}</span>
           <span class="pill-meta">
@@ -48,7 +57,7 @@
           :data-testid="`delete-provider-pill-${item.id}`"
           :aria-label="`删除提供商 ${item.name}`"
           :title="`删除提供商 ${item.name}`"
-          :disabled="loading"
+          :disabled="busy"
           @click.stop="onDeleteProvider(item.id, item.name)"
         >
           ×
@@ -60,6 +69,7 @@
         class="provider-pill add-pill"
         :class="{ selected: isCreatingNew }"
         data-testid="add-provider-btn"
+        :disabled="busy"
         @click="startNewProvider()"
       >
         + 新增提供商
@@ -68,227 +78,215 @@
 
     <!-- 主配置表单 -->
     <form class="provider-form" @submit.prevent="onSave(true)">
-      <div class="form-grid">
-        <label class="field">
-          <span class="field-label">模型提供商名称</span>
-          <input
-            v-model="form.name"
-            type="text"
-            class="field-input"
-            data-testid="provider-name-input"
-            placeholder="自定义模型提供商名称，例如：magpie / 公司网关 / 个人中转"
-            required
-          />
-        </label>
-
-        <label class="field">
-          <span class="field-label">请求链接（必须 https:// 开头）</span>
-          <input
-            v-model="form.baseUrl"
-            type="url"
-            class="field-input"
-            data-testid="provider-url-input"
-            placeholder="https://api.example.com/v1"
-            required
-          />
-        </label>
-      </div>
-
-      <!-- API Key 统一录入 -->
-      <div class="field key-field">
-        <div class="field-head">
-          <span class="field-label">API Key</span>
-          <span v-if="!isCreatingNew && selectedProfile?.keyConfigured" class="key-badge" data-testid="provider-key-configured">
-            ✓ 已配置（{{ selectedProfile.keyMask || '已暂存' }}）
-          </span>
-          <span v-else class="key-badge is-empty" data-testid="provider-key-empty">
-            未配置
-          </span>
-        </div>
-        <div class="key-row">
-          <input
-            v-model="form.apiKey"
-            type="password"
-            class="field-input"
-            data-testid="provider-apikey-input"
-            :placeholder="!isCreatingNew && selectedProfile?.keyConfigured ? '输入新 Key 以覆盖（留空则保持当前 Key）' : '粘贴你的 API Key，提交后自动清空'"
-            autocomplete="off"
-          />
-          <button
-            v-if="!isCreatingNew && selectedProfile?.keyConfigured"
-            type="button"
-            class="btn-outline-danger"
-            data-testid="provider-clear-key-btn"
-            :disabled="loading"
-            @click="onClearKey"
-          >
-            清除 Key
-          </button>
-        </div>
-      </div>
-
-      <!-- 模型列表与自动拉取（未保存的新提供商也能直接拉取！） -->
-      <div class="model-section" data-testid="provider-models-section">
-        <div class="model-section-head">
-          <span class="field-label">模型列表（点选切换，每个模型独立配置参数）</span>
-          <button
-            type="button"
-            class="btn-secondary"
-            data-testid="fetch-models-btn"
-            :disabled="loading || fetchingModels || !form.baseUrl.trim().startsWith('https://')"
-            @click="onFetchModels"
-          >
-            {{ fetchingModels ? '正在拉取远端模型...' : '自动获取模型列表' }}
-          </button>
-        </div>
-
-        <!-- 远端拉取到的模型挑选器 -->
-        <div v-if="remoteModels.length > 0" class="remote-picker" data-testid="remote-model-picker">
-          <div class="remote-picker-head">
-            <span class="remote-title">从远端拉取到 {{ remoteModels.length }} 个模型（点击加入列表）：</span>
+      <fieldset class="provider-fields" :disabled="busy">
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">模型提供商名称</span>
             <input
-              v-model="remoteFilter"
+              v-model="form.name"
               type="text"
-              class="field-input remote-search"
-              placeholder="搜索过滤模型名..."
+              class="field-input"
+              data-testid="provider-name-input"
+              placeholder="自定义模型提供商名称，例如：magpie / 公司网关 / 个人中转"
+              required
             />
-            <button type="button" class="btn-link" @click="remoteModels = []">收起</button>
+          </label>
+
+          <label class="field">
+            <span class="field-label">请求链接（必须 https:// 开头）</span>
+            <input
+              v-model="form.baseUrl"
+              type="url"
+              class="field-input"
+              data-testid="provider-url-input"
+              placeholder="https://api.example.com/v1"
+              required
+            />
+          </label>
+        </div>
+
+        <!-- API Key 统一录入 -->
+        <div class="field key-field">
+          <div class="field-head">
+            <span class="field-label">API Key</span>
+            <span v-if="!isCreatingNew && selectedProfile?.keyConfigured" class="key-badge" data-testid="provider-key-configured">
+              ✓ 已配置（{{ selectedProfile.maskedKey || '已加密保存' }}）
+            </span>
+            <span v-else class="key-badge is-empty" data-testid="provider-key-empty">
+              未配置
+            </span>
           </div>
-          <div class="remote-list">
+          <div class="key-row">
+            <input
+              v-model="form.apiKey"
+              type="password"
+              class="field-input"
+              data-testid="provider-apikey-input"
+              :placeholder="!isCreatingNew && selectedProfile?.keyConfigured ? '可填入新 Key，修改 URL 且留空时将清除旧 Key' : '粘贴你的 API Key，提交后自动清空'"
+              autocomplete="off"
+            />
             <button
-              v-for="mid in filteredRemoteModels"
-              :key="mid"
+              v-if="!isCreatingNew && selectedProfile?.keyConfigured"
               type="button"
-              class="remote-item"
-              :class="{ added: hasModel(mid) }"
-              @click="addModelById(mid)"
+              class="btn-outline-danger"
+              data-testid="provider-clear-key-btn"
+              :disabled="busy"
+              @click="onClearKey"
             >
-              <span>{{ mid }}</span>
-              <span class="remote-badge">{{ hasModel(mid) ? '已添加' : '+ 添加' }}</span>
+              清除 Key
             </button>
           </div>
         </div>
 
-        <!-- 已配置的模型卡片列表 -->
-        <div v-if="form.models.length > 0" class="model-tags" data-testid="model-list">
-          <div
-            v-for="m in form.models"
-            :key="m.id"
-            class="model-chip"
-            :class="{ selected: form.activeModel === m.id }"
-            :data-testid="`model-chip-${m.id}`"
-          >
+        <!-- 模型列表与自动拉取（未保存的新提供商也能直接拉取！） -->
+        <div class="model-section" data-testid="provider-models-section">
+          <div class="model-section-head">
+            <span class="field-label">模型列表（点选切换，每个模型独立配置参数）</span>
             <button
               type="button"
-              class="model-select-btn"
-              @click="form.activeModel = m.id"
+              class="btn-secondary"
+              data-testid="fetch-models-btn"
+              :disabled="busy || !validBaseUrl"
+              @click="onFetchModels"
             >
-              <span v-if="form.activeModel === m.id" class="check-mark">✓</span>
-              <span class="model-id-text">{{ m.id }}</span>
-              <span class="model-sub-meta">
-                {{ formatCtx(m.contextWindow) }} · 思考:{{ effortLabel(m.reasoningEffort) }}
-              </span>
-            </button>
-            <button
-              v-if="form.models.length > 1"
-              type="button"
-              class="model-remove-btn"
-              :aria-label="`删除模型 ${m.id}`"
-              :data-testid="`remove-model-${m.id}`"
-              @click="onRemoveModel(m.id)"
-            >
-              ×
+              {{ fetchingModels ? '正在拉取远端模型...' : '自动获取模型列表' }}
             </button>
           </div>
-        </div>
-        <p v-else class="muted empty-model-hint">
-          暂无模型，请点击上方「自动获取模型列表」或在下框手动添加你的模型 ID。
-        </p>
 
-        <div class="add-model-row">
-          <input
-            v-model="newModelInput"
-            type="text"
-            class="field-input"
-            data-testid="add-model-input"
-            placeholder="手动输入模型 ID，例如 mix-plus / gpt-4o / claude-sonnet-4"
-            @keydown.enter.prevent="onAddModel"
-          />
-          <button
-            type="button"
-            class="btn-secondary"
-            data-testid="add-model-btn"
-            :disabled="!newModelInput.trim()"
-            @click="onAddModel"
-          >
-            添加模型
-          </button>
-        </div>
-
-        <!-- 当前选中模型的独立参数区（伴随每个模型！） -->
-        <div v-if="activeModelConfig" class="per-model-params" data-testid="per-model-params">
-          <div class="per-model-title">
-            当前模型独立参数：<strong>{{ activeModelConfig.id }}</strong>
-          </div>
-          <div class="params-grid">
-            <div class="field">
-              <span class="field-label">思考强度（Reasoning）</span>
-              <div class="segment-group" data-testid="reasoning-effort-group">
-                <button
-                  v-for="opt in REASONING_OPTIONS"
-                  :key="opt.value"
-                  type="button"
-                  class="segment-btn"
-                  :class="{ active: activeModelConfig.reasoningEffort === opt.value }"
-                  :data-testid="`reasoning-${opt.value}`"
-                  @click="activeModelConfig.reasoningEffort = opt.value"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
+          <!-- 远端拉取到的模型挑选器 -->
+          <div v-if="remoteModels.length > 0" class="remote-picker" data-testid="remote-model-picker">
+            <div class="remote-picker-head">
+              <span class="remote-title">从远端拉取到 {{ remoteModels.length }} 个模型（点击加入列表）：</span>
+              <input
+                v-model="remoteFilter"
+                type="text"
+                class="field-input remote-search"
+                placeholder="搜索过滤模型名..."
+              />
+              <button type="button" class="btn-link" @click="remoteModels = []">收起</button>
             </div>
-
-            <label class="field">
-              <span class="field-label">上下文窗口（Context）</span>
-              <select
-                v-model.number="activeModelConfig.contextWindow"
-                class="field-input"
-                data-testid="context-window-select"
+            <div class="remote-list">
+              <button
+                v-for="mid in filteredRemoteModels"
+                :key="mid"
+                type="button"
+                class="remote-item"
+                :class="{ added: hasModel(mid) }"
+                @click="addModelById(mid)"
               >
-                <option :value="32768">32K (32,768)</option>
-                <option :value="65536">64K (65,536)</option>
-                <option :value="128000">128K (128,000)</option>
-                <option :value="200000">200K (200,000)</option>
-                <option :value="1000000">1M (1,000,000)</option>
-              </select>
-            </label>
+                <span>{{ mid }}</span>
+                <span class="remote-badge">{{ hasModel(mid) ? '已添加' : '+ 添加' }}</span>
+              </button>
+            </div>
+          </div>
 
-            <label class="field">
-              <span class="field-label">最大输出 Token</span>
-              <select
-                v-model.number="activeModelConfig.maxTokens"
-                class="field-input"
-                data-testid="max-tokens-select"
+          <!-- 已配置的模型卡片列表 -->
+          <div v-if="form.models.length > 0" class="model-tags" data-testid="model-list">
+            <div
+              v-for="m in form.models"
+              :key="m.id"
+              class="model-chip"
+              :class="{ selected: form.activeModel === m.id }"
+              :data-testid="`model-chip-${m.id}`"
+            >
+              <button
+                type="button"
+                class="model-select-btn"
+                @click="form.activeModel = m.id"
               >
-                <option :value="2048">2,048</option>
-                <option :value="4096">4,096</option>
-                <option :value="8192">8,192</option>
-                <option :value="16384">16,384</option>
-                <option :value="32768">32,768</option>
-              </select>
-            </label>
+                <span v-if="form.activeModel === m.id" class="check-mark">✓</span>
+                <span class="model-id-text">{{ m.id }}</span>
+                <span class="model-sub-meta">
+                  {{ formatCtx(m.contextWindow) }} · 思考:{{ effortLabel(m.reasoningEffort) }}
+                </span>
+              </button>
+              <button
+                v-if="form.models.length > 1"
+                type="button"
+                class="model-remove-btn"
+                :aria-label="`删除模型 ${m.id}`"
+                :data-testid="`remove-model-${m.id}`"
+                @click="onRemoveModel(m.id)"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+          <p v-else class="muted empty-model-hint">
+            暂无模型，请点击上方「自动获取模型列表」或在下框手动添加你的模型 ID。
+          </p>
+
+          <div class="add-model-row">
+            <input
+              v-model="newModelInput"
+              type="text"
+              class="field-input"
+              data-testid="add-model-input"
+              placeholder="手动输入模型 ID，例如 mix-plus / gpt-4o / claude-sonnet-4"
+              @keydown.enter.prevent="onAddModel"
+            />
+            <button
+              type="button"
+              class="btn-secondary"
+              data-testid="add-model-btn"
+              :disabled="!newModelInput.trim()"
+              @click="onAddModel"
+            >
+              添加模型
+            </button>
+          </div>
+
+          <!-- 当前选中模型的独立参数区（伴随每个模型！） -->
+          <div v-if="activeModelConfig" class="per-model-params" data-testid="per-model-params">
+            <div class="per-model-title">
+              当前模型独立参数：<strong>{{ activeModelConfig.id }}</strong>
+            </div>
+            <div class="params-grid">
+              <div class="field">
+                <span class="field-label">思考强度（Reasoning）</span>
+                <div class="segment-group" data-testid="reasoning-effort-group">
+                  <button
+                    v-for="opt in REASONING_OPTIONS"
+                    :key="opt.value"
+                    type="button"
+                    class="segment-btn"
+                    :class="{ active: activeModelConfig.reasoningEffort === opt.value }"
+                    :data-testid="`reasoning-${opt.value}`"
+                    @click="activeModelConfig.reasoningEffort = opt.value"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+
+              <label class="field">
+                <span class="field-label">上下文窗口（Context）</span>
+                <input v-model.number="activeModelConfig.contextWindow" class="field-input"
+                  type="number" min="1" step="1" data-testid="context-window-select" required />
+              </label>
+
+              <label class="field">
+                <span class="field-label">最大输出 Token</span>
+                <input v-model.number="activeModelConfig.maxTokens" class="field-input"
+                  type="number" min="1" step="1" data-testid="max-tokens-select" required />
+              </label>
+            </div>
           </div>
         </div>
-      </div>
+
+      </fieldset>
 
       <div class="form-actions">
+        <button v-if="isGlobal" type="button" class="btn-secondary" :disabled="busy || !canSave" @click="onSave(false)">
+          保存配置
+        </button>
         <button
           type="submit"
           class="btn-primary"
           data-testid="save-activate-provider-btn"
-          :disabled="loading || !canSave"
+          :disabled="busy || !canSave"
         >
-          {{ loading ? '保存中...' : '保存并启用此配置' }}
+          {{ isGlobal ? '保存并设为全站默认' : '保存并启用此配置' }}
         </button>
 
         <button
@@ -296,10 +294,10 @@
           type="button"
           class="btn-secondary"
           data-testid="activate-only-btn"
-          :disabled="loading"
+          :disabled="busy"
           @click="onActivateOnly"
         >
-          直接切换到此提供商
+          {{ isGlobal ? '设为全站默认' : '直接切换到此提供商' }}
         </button>
 
         <button
@@ -307,7 +305,7 @@
           type="button"
           class="btn-outline-danger push-right"
           data-testid="delete-provider-btn"
-          :disabled="loading"
+          :disabled="busy"
           @click="onDeleteProvider(selectedId, selectedProfile?.name)"
         >
           删除此提供商
@@ -319,18 +317,22 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useFloatingAgentStore } from './floatingAgentStore'
+import { recycleModelWorkers } from '@/services/agentModelWorkers'
+import { useAuthStore } from '@/stores/auth'
+import { describeError } from '@/services/http'
 import {
-  activateModelProvider,
-  defaultBaseUrl,
-  deleteModelProvider,
-  fetchRemoteModelsDirect,
-  listModelProviders,
-  saveModelProvider,
+  globalModelProviders,
+  personalModelProviders,
   type ModelConfigItem,
   type ModelProviderProfile,
+  type ProviderSettings,
   type ReasoningEffort,
-} from './floatingAgentClient'
+} from '@/services/modelProviders'
+
+const props = defineProps<{ scope?: 'global' }>()
+const isGlobal = props.scope === 'global'
+const api = isGlobal ? globalModelProviders : personalModelProviders
+const auth = useAuthStore()
 
 const REASONING_OPTIONS: Array<{ value: ReasoningEffort; label: string }> = [
   { value: 'off', label: '关闭' },
@@ -339,15 +341,15 @@ const REASONING_OPTIONS: Array<{ value: ReasoningEffort; label: string }> = [
   { value: 'max', label: '最大' },
 ]
 
-const store = useFloatingAgentStore()
-const baseUrl = defaultBaseUrl()
-
 const providers = ref<ModelProviderProfile[]>([])
-const activeProviderId = ref('')
+const activeProviderId = ref<string | null>(null)
+const effectiveSource = ref<ProviderSettings['effectiveSource']>()
+const globalDefault = ref<ProviderSettings['globalDefault']>()
 const selectedId = ref<string | null>(null)
 const isCreatingNew = ref(false)
 const loading = ref(false)
 const fetchingModels = ref(false)
+const busy = computed(() => loading.value || fetchingModels.value)
 const errorMessage = ref('')
 const successMessage = ref('')
 const newModelInput = ref('')
@@ -376,10 +378,22 @@ const filteredRemoteModels = computed(() => {
   return list.slice(0, 60)
 })
 
+const validBaseUrl = computed(() => {
+  const value = form.baseUrl.trim()
+  if (!value.startsWith('https://')) return false
+  try {
+    return Boolean(new URL(value).hostname)
+  } catch {
+    return false
+  }
+})
+
 const canSave = computed(() =>
   form.name.trim().length > 0
-  && form.baseUrl.trim().startsWith('https://')
-  && (form.activeModel.trim().length > 0 || form.models.length > 0 || newModelInput.value.trim().length > 0),
+  && validBaseUrl.value
+  && form.models.every(model => Number.isInteger(model.contextWindow) && model.contextWindow > 0
+    && Number.isInteger(model.maxTokens) && model.maxTokens > 0)
+  && Boolean(form.activeModel || newModelInput.value.trim()),
 )
 
 function formatCtx(ctx: number): string {
@@ -414,6 +428,7 @@ function fillForm(item: ModelProviderProfile) {
   selectedId.value = item.id
   remoteModels.value = []
   remoteFilter.value = ''
+  newModelInput.value = ''
   form.name = item.name
   form.baseUrl = item.baseUrl
   form.apiKey = ''
@@ -434,6 +449,7 @@ function startNewProvider() {
   selectedId.value = null
   remoteModels.value = []
   remoteFilter.value = ''
+  newModelInput.value = ''
   form.name = ''
   form.baseUrl = 'https://'
   form.apiKey = ''
@@ -441,169 +457,132 @@ function startNewProvider() {
   form.models = []
 }
 
-function resetChatForNewProvider() {
-  // 切换或更新模型配置后，彻底清空当前与持久化的旧会话绑定，下次发消息自动用新模型开启会话，避免旧会话 502
-  store.resetSessionForProviderChange(baseUrl)
+function applySettings(settings: ProviderSettings) {
+  providers.value = settings.providers
+  activeProviderId.value = settings.activeProviderId
+  if (settings.effectiveSource) effectiveSource.value = settings.effectiveSource
+  if (settings.globalDefault) globalDefault.value = settings.globalDefault
+}
+
+function selectAvailableProvider() {
+  const target = providers.value.find(item => item.id === (selectedId.value || activeProviderId.value))
+    ?? providers.value[0]
+  if (target) fillForm(target)
+  else startNewProvider()
 }
 
 async function loadProviders() {
   loading.value = true
-  errorMessage.value = ''
   try {
-    const res = await listModelProviders(baseUrl)
-    providers.value = res.providers
-    activeProviderId.value = res.activeProviderId
-    const target = res.providers.find(p => p.id === (selectedId.value || res.activeProviderId)) ?? res.providers[0]
-    if (target) {
-      fillForm(target)
-    } else {
-      startNewProvider()
+    applySettings(await api.list())
+    selectAvailableProvider()
+  } catch (error) {
+    errorMessage.value = describeError(error)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function updateAgent(token: string) {
+  await recycleModelWorkers(token, isGlobal).catch(() => {})
+  if (!isGlobal && (import.meta.env.DEV || import.meta.env.VITE_AGENT_GATEWAY === 'http')) {
+    try {
+      const { useFloatingAgentStore } = await import('./floatingAgentStore')
+      if (auth.accessToken === token) useFloatingAgentStore().resetSessionForProviderChange()
+    } catch {
+      // The model configuration has already been stored by Java.
     }
-    store.runtimeMode = 'deepseek-official'
-    await store.refreshKeyStatus(baseUrl).catch(() => {})
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '无法读取模型提供商配置，请确认 Agent 服务已启动'
+  }
+}
+
+async function changeSettings(operation: () => Promise<ProviderSettings>, message: string) {
+  if (busy.value) return
+  loading.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+  const token = auth.accessToken
+  try {
+    const updated = await operation()
+    applySettings(updated)
+    selectAvailableProvider()
+    successMessage.value = message
+    if (token && auth.accessToken === token) await updateAgent(token)
+    if (!isGlobal && !updated.effectiveSource) {
+      try {
+        applySettings(await api.list())
+      } catch {
+        errorMessage.value = '配置已保存，暂时无法刷新当前模型来源。'
+      }
+    }
+  } catch (error) {
+    errorMessage.value = describeError(error)
   } finally {
     loading.value = false
   }
 }
 
 async function onSave(activate = true) {
-  if (!canSave.value) return
-  // 若用户在“手动添加模型”输入框打了字但忘了点添加，自动收纳进去
-  if (newModelInput.value.trim()) {
-    addModelById(newModelInput.value.trim())
-    newModelInput.value = ''
-  }
-  const active = form.activeModel.trim() || form.models[0]?.id || ''
-  if (!active) return
-
-  loading.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    const res = await saveModelProvider(baseUrl, {
-      id: isCreatingNew.value ? undefined : (selectedId.value ?? undefined),
+  if (!canSave.value || busy.value) return
+  if (newModelInput.value.trim()) onAddModel()
+  await changeSettings(async () => {
+    const result = await api.save({
+      id: selectedId.value ?? undefined,
       name: form.name.trim(),
       baseUrl: form.baseUrl.trim(),
-      activeModel: active,
-      models: form.models.map(m => ({ ...m })),
+      activeModel: form.activeModel,
+      models: form.models.map(model => ({ ...model })),
       apiKey: form.apiKey.trim() || undefined,
       activate,
     })
-    providers.value = res.providers
-    activeProviderId.value = res.activeProviderId
-    fillForm(res.provider)
-    store.runtimeMode = 'deepseek-official'
-    resetChatForNewProvider()
-    await store.refreshKeyStatus(baseUrl).catch(() => {})
-    if (store.open && store.keyConfigured) {
-      void store.initSession(baseUrl)
-    }
-    successMessage.value = `已保存并启用「${res.provider.name}」（模型：${res.provider.activeModel}），悬浮助手与全站 AI 功能（测验生成等）均已同步生效。`
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '保存失败'
-  } finally {
-    loading.value = false
-  }
+    selectedId.value = result.provider.id
+    return result
+  }, activate ? (isGlobal ? '已保存并设为全站默认。' : '已保存并启用个人模型。') : '已保存配置。')
 }
 
 async function onClearKey() {
-  if (!selectedProfile.value) return
-  loading.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    const res = await saveModelProvider(baseUrl, {
-      id: selectedProfile.value.id,
-      name: selectedProfile.value.name,
-      baseUrl: selectedProfile.value.baseUrl,
-      activeModel: selectedProfile.value.activeModel,
-      models: selectedProfile.value.models.map(m => ({ ...m })),
-      clearKey: true,
-    })
-    providers.value = res.providers
-    fillForm(res.provider)
-    await store.refreshKeyStatus(baseUrl).catch(() => {})
-    successMessage.value = '已清除当前提供商的 API Key。'
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '清除失败'
-  } finally {
-    loading.value = false
-  }
+  const item = selectedProfile.value
+  if (!item || !window.confirm(`确定清除「${item.name}」的 API Key 吗？`)) return
+  const { id, name, baseUrl, activeModel, models } = item
+  await changeSettings(() => api.save({ id, name, baseUrl, activeModel, models, clearKey: true }), '已清除 API Key。')
 }
 
 async function onActivateOnly() {
-  if (!selectedId.value) return
-  loading.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    const res = await activateModelProvider(baseUrl, selectedId.value)
-    providers.value = res.providers
-    activeProviderId.value = res.activeProviderId
-    store.runtimeMode = 'deepseek-official'
-    resetChatForNewProvider()
-    await store.refreshKeyStatus(baseUrl).catch(() => {})
-    if (store.open && store.keyConfigured) {
-      void store.initSession(baseUrl)
-    }
-    successMessage.value = '已切换当前启用的模型提供商，悬浮助手与全站 AI 功能已同步切换。'
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '切换失败'
-  } finally {
-    loading.value = false
-  }
+  const id = selectedId.value
+  if (!id) return
+  await changeSettings(() => api.activate(id), isGlobal ? '已设为全站默认。' : '已切换个人模型。')
 }
 
 async function onDeleteProvider(targetId?: string, targetName?: string) {
   const id = targetId ?? selectedId.value
-  if (!id) return
-  const displayName = targetName || providers.value.find(p => p.id === id)?.name || id
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    if (!window.confirm(`确定删除模型提供商「${displayName}」吗？`)) return
-  }
-  loading.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    const res = await deleteModelProvider(baseUrl, id)
-    providers.value = res.providers
-    activeProviderId.value = res.activeProviderId
-    if (res.providers.length > 0) {
-      const next = res.providers.find(p => p.id === res.activeProviderId) ?? res.providers[0]
-      if (next) fillForm(next)
-    } else {
-      startNewProvider()
-    }
-    resetChatForNewProvider()
-    await store.refreshKeyStatus(baseUrl).catch(() => {})
-    successMessage.value = `已删除模型提供商「${displayName}」。`
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '删除失败'
-  } finally {
-    loading.value = false
-  }
+  if (!id || busy.value) return
+  const name = targetName || providers.value.find(item => item.id === id)?.name || id
+  if (!window.confirm(`确定删除模型提供商「${name}」吗？`)) return
+  await changeSettings(() => api.remove(id), `已删除模型提供商「${name}」。`)
+}
+
+async function onUseDefault() {
+  await changeSettings(personalModelProviders.useDefault, '已停用个人模型配置。')
 }
 
 async function onFetchModels() {
+  if (busy.value || !validBaseUrl.value) return
   fetchingModels.value = true
   errorMessage.value = ''
   successMessage.value = ''
+  const baseUrl = form.baseUrl.trim()
   try {
-    const res = await fetchRemoteModelsDirect(baseUrl, {
-      baseUrl: form.baseUrl.trim() || undefined,
+    const response = await api.fetchModels({
+      baseUrl,
       apiKey: form.apiKey.trim() || undefined,
-      providerId: isCreatingNew.value ? undefined : (selectedId.value ?? undefined),
+      providerId: selectedProfile.value?.baseUrl === baseUrl ? selectedProfile.value.id : undefined,
     })
-    remoteModels.value = res.models
-    remoteFilter.value = ''
-    if (res.suggestedBaseUrl && res.suggestedBaseUrl !== form.baseUrl.trim()) {
-      form.baseUrl = res.suggestedBaseUrl
+    if (form.baseUrl.trim() === baseUrl) {
+      remoteModels.value = response.models
+      remoteFilter.value = ''
+      successMessage.value = `已获取 ${response.count} 个模型，请选择需要加入列表的模型。`
     }
-    successMessage.value = `已从 ${res.resolvedEndpoint} 获取 ${res.fetchedCount} 个模型，请点击下方需要使用的模型加入列表。`
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '获取模型列表失败'
+  } catch (error) {
+    errorMessage.value = describeError(error)
   } finally {
     fetchingModels.value = false
   }
@@ -631,6 +610,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.provider-fields { display: grid; gap: 16px; min-width: 0; border: 0; margin: 0; padding: 0; }
 .provider-settings {
   display: flex;
   flex-direction: column;
@@ -654,14 +634,7 @@ onMounted(() => {
   font-size: 13px;
   color: #64748b;
 }
-.badge-direct {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #dcfce7;
-  color: #166534;
-  font-size: 12px;
-  font-weight: 600;
-}
+.provider-default { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; background: var(--color-bg); border-radius: 8px; }
 .alert-error {
   margin: 0;
   padding: 10px 12px;

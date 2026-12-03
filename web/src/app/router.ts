@@ -195,6 +195,29 @@ const router = createRouter({
       ],
     },
     {
+      path: '/admin',
+      component: () => import('@/modules/admin/AdminShell.vue'),
+      meta: { requiresAdmin: true },
+      children: [
+        { path: '', redirect: { name: 'admin-ai-models' } },
+        {
+          path: 'ai-models', name: 'admin-ai-models',
+          component: () => import('@/modules/admin/AdminAiModelsView.vue'),
+          meta: { title: '默认 AI 模型' },
+        },
+        {
+          path: 'users', name: 'admin-users',
+          component: () => import('@/modules/admin/AdminUsersView.vue'),
+          meta: { title: '用户管理' },
+        },
+        {
+          path: 'roadmaps', name: 'admin-roadmaps',
+          component: () => import('@/modules/admin/AdminRoadmapsView.vue'),
+          meta: { title: '学习路线与资源' },
+        },
+      ],
+    },
+    {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
       component: () => import('@/modules/NotFoundView.vue'),
@@ -211,6 +234,7 @@ router.beforeEach(async (to) => {
   if (!to.meta.public && !auth.isAuthenticated) {
     return { name: 'login', query: to.fullPath !== '/' ? { redirect: to.fullPath } : {} }
   }
+  if (to.meta.requiresAdmin && auth.user?.role !== 'ADMIN') return { name: 'dashboard' }
   if (to.meta.public && auth.isAuthenticated && (to.name === 'login' || to.name === 'register')) {
     return { name: 'dashboard' }
   }

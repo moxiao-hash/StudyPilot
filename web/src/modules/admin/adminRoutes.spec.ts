@@ -1,0 +1,55 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import router from '@/app/router'
+import LoginView from '@/modules/auth/LoginView.vue'
+import { authApi } from '@/services/current/auth'
+import { useAuthStore } from '@/stores/auth'
+import type { User } from '@/types/api'
+
+const account: User = { id: 'test-user', email: 'admin', displayName: '测试账号', createdAt: null }
+
+beforeEach(() => {
+  sessionStorage.clear()
+  setActivePinia(createPinia())
+  useAuthStore().restored = true
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  sessionStorage.clear()
+})
+
+describe('管理后台路由与登录', () => {
+  it.each(['USER', undefined] as const)('将角色 %s 的会话重定向到学习工作台', async role => {
+    const auth = useAuthStore()
+    auth.user = { ...account, role }
+    auth.accessToken = 'test-session'
+    await router.push('/admin/users')
+    expect(router.currentRoute.value.path).toBe('/dashboard')
+  })
+
+  it('保存未登录用户访问的管理地址', async () => {
+    await router.push('/admin/roadmaps')
+    expect(router.currentRoute.value.name).toBe('login')
+    expect(router.currentRoute.value.query.redirect).toBe('/admin/roadmaps')
+  })
+
+  it.each([
+    ['/login', '/admin/ai-models'],
+    ['/login?redirect=/admin/users', '/admin/users'],
+  ])('从 %s 登录后进入 %s', async (loginPath, destination) => {
+    const login = vi.spyOn(authApi, 'login').mockResolvedValue({
+      user: { ...account, role: 'ADMIN' }, accessToken: 'test-session', tokenType: 'Bearer', expiresAt: '',
+    })
+    await router.push(loginPath)
+    const wrapper = mount(LoginView, { global: { plugins: [router] } })
+    await wrapper.get('input[type="text"]').setValue('admin')
+    await wrapper.get('input[type="password"]').setValue('example-password')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(destination))
+    expect(login).toHaveBeenCalledWith({ email: 'admin', password: 'example-password' })
+    wrapper.unmount()
+  })
+})

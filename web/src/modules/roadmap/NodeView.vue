@@ -161,6 +161,17 @@
               </div>
             </div>
 
+            <div v-if="node.resources?.length" class="study-subsection">
+              <h3>关联资源与文件</h3>
+              <ul class="node-bullets">
+                <li v-for="resource in node.resources" :key="resource.id">
+                  <strong>{{ resource.title }}</strong>
+                  <p v-if="resource.description">{{ resource.description }}</p>
+                  <RoadmapResourceAccess :resource="resource" />
+                </li>
+              </ul>
+            </div>
+
             <div class="study-subsection">
               <h3>开发高频点</h3>
               <ul class="node-bullets">
@@ -270,6 +281,7 @@
 </template>
 
 <script setup lang="ts">
+import RoadmapResourceAccess from '@/components/RoadmapResourceAccess.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import LoadingBlock from '@/components/LoadingBlock.vue'

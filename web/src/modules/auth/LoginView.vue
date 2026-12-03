@@ -13,14 +13,14 @@
 
       <form @submit.prevent="onSubmit">
         <div class="form-field">
-          <label class="form-label" for="email">邮箱</label>
+          <label class="form-label" for="email">邮箱 / 账号</label>
           <input
             id="email"
             v-model.trim="email"
             class="input"
-            type="email"
-            autocomplete="email"
-            placeholder="learner@example.com"
+            type="text"
+            autocomplete="username"
+            placeholder="邮箱或管理员账号（如 admin）"
             required
           />
         </div>
@@ -71,7 +71,9 @@ async function onSubmit() {
   loading.value = true
   try {
     await auth.login(email.value, password.value)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    const redirect = typeof route.query.redirect === 'string' && route.query.redirect
+      ? route.query.redirect
+      : auth.user?.role === 'ADMIN' ? '/admin/ai-models' : '/'
     void router.push(redirect)
   } catch (e) {
     error.value = describeError(e)
