@@ -83,6 +83,23 @@ describe('ModelProviderSettings', () => {
     expect(recycleModelWorkers).toHaveBeenCalledWith('fixture', true)
   })
 
+  it('fills in the canonical provider URL returned by model discovery', async () => {
+    const baseUrl = 'https://provider.example.invalid'
+    const canonicalUrl = `${baseUrl}/v1`
+    vi.spyOn(http, 'get').mockResolvedValue({ data: system })
+    vi.spyOn(http, 'post').mockResolvedValue({ data: { baseUrl: canonicalUrl, models: ['model-a'], count: 1 } })
+    const wrapper = render()
+    await flushPromises()
+
+    const input = wrapper.get<HTMLInputElement>('[data-testid="provider-url-input"]')
+    await input.setValue(baseUrl)
+    await wrapper.get('[data-testid="fetch-models-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(input.element.value).toBe(canonicalUrl)
+    wrapper.unmount()
+  })
+
   it('does not ask the server to reuse a stored Key after the provider URL changes', async () => {
     vi.spyOn(http, 'get').mockResolvedValue({ data: personal })
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { models: [], count: 0 } })
