@@ -21,8 +21,6 @@ class UserDataDeletion {
             "DELETE FROM audit_logs WHERE owner_id = ?",
             "DELETE FROM coding_evaluation_jobs WHERE attempt_id IN (SELECT id FROM quiz_attempts WHERE owner_id = ?)",
             "DELETE FROM learning_plan_versions WHERE plan_id IN (SELECT id FROM learning_plans WHERE owner_id = ?)",
-            "DELETE FROM legacy_learning_evidence WHERE owner_id = ?",
-            "DELETE FROM lesson_progress WHERE owner_id = ?",
             "DELETE FROM mastery_evidence WHERE owner_id = ?",
             "DELETE FROM mastery_records WHERE owner_id = ?",
             "DELETE FROM material_chunks WHERE material_id IN (SELECT id FROM materials WHERE owner_id = ?)",

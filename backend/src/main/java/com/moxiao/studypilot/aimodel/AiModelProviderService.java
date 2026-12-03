@@ -20,6 +20,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -148,14 +149,25 @@ public class AiModelProviderService {
 
     @Transactional(readOnly = true)
     public Resolution resolve(String ownerId) {
-        Stored stored = effective(ownerId);
-        if (stored != null) {
-            return resolution(ownerId, stored);
+        return effectiveProvider(ownerId)
+                .map(effective -> resolution(effective.ownerId(), effective.provider()))
+                .orElseGet(() -> new Resolution(false, "NONE", null, null, null, null, null, null, null, null));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<EffectiveModelStatus> effectiveModelStatus(String ownerId) {
+        return effectiveProvider(ownerId).map(effective -> {
+            Provider provider = effective.provider().view();
+            return new EffectiveModelStatus(scope(effective.ownerId()), provider.name(), provider.activeModel());
+        });
+    }
+
+    private Optional<EffectiveProvider> effectiveProvider(String ownerId) {
+        Stored personal = ownerId == null ? null : effective(ownerId);
+        if (personal != null) {
+            return Optional.of(new EffectiveProvider(ownerId, personal));
         }
-        stored = effective(null);
-        return stored == null
-                ? new Resolution(false, "NONE", null, null, null, null, null, null, null, null)
-                : resolution(null, stored);
+        return Optional.ofNullable(effective(null)).map(global -> new EffectiveProvider(null, global));
     }
 
     private Catalog catalog(String ownerId, Provider saved) {
@@ -292,6 +304,10 @@ public class AiModelProviderService {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Resolution(boolean configured, String source, String providerId, String provider, String baseUrl,
             String model, String apiKey, String reasoningEffort, Integer contextWindow, Integer maxTokens) {}
+
+    public record EffectiveModelStatus(String source, String provider, String model) {}
+
+    private record EffectiveProvider(String ownerId, Stored provider) {}
 
     private record Stored(Provider view, String ciphertext, String iv) {}
 }

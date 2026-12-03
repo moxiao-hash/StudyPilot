@@ -7,6 +7,7 @@ import com.moxiao.studypilot.agent.automation.AssistantAutomationService;
 import com.moxiao.studypilot.agent.automation.AutomationRuleResponse;
 import com.moxiao.studypilot.agent.automation.AutomationSettingsResponse;
 import com.moxiao.studypilot.aicredential.application.AiCredentialService;
+import com.moxiao.studypilot.aimodel.AiModelProviderService;
 import com.moxiao.studypilot.assessment.api.MasteryResponse;
 import com.moxiao.studypilot.assessment.api.QuizResponse;
 import com.moxiao.studypilot.assessment.application.QuizService;
@@ -273,9 +274,22 @@ public class AgentReadToolConfiguration {
     }
 
     @Bean
-    AgentToolHandler aiSettingsStatusTool(ObjectMapper mapper, AiCredentialService service) {
-        return read(mapper, "settings.ai_status.get", "SETTINGS", Map.of(), Set.of(),
-                (context, arguments) -> service.settings(context.ownerId()));
+    AgentToolHandler aiSettingsStatusTool(ObjectMapper mapper, AiCredentialService credentials,
+            AiModelProviderService providers) {
+        return read(mapper, "settings.ai_status.get", "SETTINGS", Map.of(), Set.of(), (context, arguments) -> {
+            var legacy = credentials.settingsWithoutMasks(context.ownerId());
+            ObjectNode status = mapper.valueToTree(legacy);
+            var effective = providers.effectiveModelStatus(context.ownerId());
+            status.put("modelConfigured", effective.isPresent() || legacy.deepseekConfigured());
+            status.put("modelSource", effective.map(AiModelProviderService.EffectiveModelStatus::source)
+                    .orElse(legacy.deepseek().source()));
+            effective.ifPresent(model -> {
+                status.put("modelProvider", model.provider());
+                status.put("modelName", model.model());
+                status.remove("warning");
+            });
+            return status;
+        });
     }
 
     @Bean

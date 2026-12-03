@@ -143,7 +143,8 @@ public final class AgentToolOutputSchemas {
     private static final Spec AI_PROVIDER = object(
             "configured", bool(), "source", strN(), "maskedSuffix", strN(), "available", bool());
     private static final Spec AI_SETTINGS = object(
-            "modelProvider", str(), "modelName", str(), "deepseek", AI_PROVIDER,
+            "modelProvider", str(), "modelName", str(), "modelConfigured", bool(), "modelSource", str(),
+            "deepseek", AI_PROVIDER,
             "tavily", AI_PROVIDER, "deepseekConfigured", bool(),
             "deepseekMaskedSuffix", strN(), "tavilyConfigured", bool(),
             "tavilyMaskedSuffix", strN(), "warning", strN());
