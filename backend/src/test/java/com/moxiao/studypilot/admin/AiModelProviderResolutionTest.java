@@ -11,6 +11,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -53,7 +54,8 @@ class AiModelProviderResolutionTest extends AdminContractRequests {
         request(post(PERSONAL + "/fetch-models"), user, """
                 {"providerId":"%s","baseUrl":"https://different.example/v1"}
                 """.formatted(personalId)).andExpect(status().isBadRequest());
-        when(modelsClient.fetch("https://personal.example/v1", PERSONAL_KEY)).thenReturn(List.of("test-model"));
+        when(modelsClient.fetch("https://personal.example/v1", PERSONAL_KEY)).thenReturn(
+                new ProviderModelsClient.Discovery("https://personal.example/v1", List.of("test-model")));
         request(post(PERSONAL + "/fetch-models"), user, """
                 {"providerId":"%s"}
                 """.formatted(personalId)).andExpect(status().isOk()).andExpect(jsonPath("$.models[0]").value("test-model"));
@@ -70,9 +72,32 @@ class AiModelProviderResolutionTest extends AdminContractRequests {
     }
 
     @Test
+    void adminDiscoveryReturnsResolvedBaseUrlAndMapsUpstreamFailureToBadRequest() throws Exception {
+        String admin = adminToken();
+        String baseUrl = "https://provider.example";
+        String body = """
+                {"baseUrl":"https://provider.example"}
+                """;
+        when(modelsClient.fetch(baseUrl, null)).thenReturn(
+                new ProviderModelsClient.Discovery(baseUrl + "/v1", List.of("a", "z")));
+        request(post(GLOBAL + "/fetch-models"), admin, body).andExpect(status().isOk())
+                .andExpect(jsonPath("$.baseUrl").value(baseUrl + "/v1"))
+                .andExpect(jsonPath("$.count").value(2));
+
+        for (String message : List.of("API Key 鉴权失败（HTTP 401），请核对 Key 是否正确",
+                "未找到模型列表接口（HTTP 404），请确认请求链接是否正确（例如末尾是否需要 /v1）",
+                "无法获取远端模型列表，请检查请求链接和网络")) {
+            doThrow(new IllegalArgumentException(message)).when(modelsClient).fetch(baseUrl, null);
+            request(post(GLOBAL + "/fetch-models"), admin, body).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(message));
+        }
+    }
+
+    @Test
     void rejectsPrivateModelDiscoveryDestinationsBeforeOpeningConnection() {
         assertThatThrownBy(() -> new ProviderModelsClient(mapper).fetch("https://127.0.0.1/v1", null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("模型列表仅能从公网 HTTPS 地址获取");
     }
 
     private String createProvider(String path, String token, String name, String url, String key) throws Exception {

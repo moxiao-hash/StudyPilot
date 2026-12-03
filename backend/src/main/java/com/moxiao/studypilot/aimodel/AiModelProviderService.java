@@ -141,9 +141,9 @@ public class AiModelProviderService {
         if (key != null) {
             validateHeaderKey(key);
         }
-        List<String> models = modelsClient.fetch(baseUrl, key);
+        ProviderModelsClient.Discovery discovery = modelsClient.fetch(baseUrl, key);
         recordGlobal(actor, ownerId, "ADMIN_FETCH_AI_MODELS", stored == null ? "models" : stored.view().id());
-        return new FetchResult(baseUrl, models, models.size());
+        return new FetchResult(discovery.resolvedBaseUrl(), discovery.models(), discovery.models().size());
     }
 
     @Transactional(readOnly = true)
