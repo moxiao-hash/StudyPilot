@@ -4,6 +4,7 @@ import com.moxiao.studypilot.agent.application.AgentGatewayException;
 import com.moxiao.studypilot.agent.tool.AgentToolTimeoutException;
 import com.moxiao.studypilot.aicredential.application.AiCredentialSecurityException;
 import com.moxiao.studypilot.shared.error.ConflictException;
+import com.moxiao.studypilot.shared.error.ForbiddenException;
 import com.moxiao.studypilot.shared.error.InvalidCredentialsException;
 import com.moxiao.studypilot.shared.error.ResourceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,6 +47,14 @@ public class GlobalExceptionHandler {
             HttpServletRequest request
     ) {
         return build(HttpStatus.CONFLICT, exception.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ApiError> handleForbidden(
+            ForbiddenException exception,
+            HttpServletRequest request
+    ) {
+        return build(HttpStatus.FORBIDDEN, exception.getMessage(), request, null);
     }
 
     @ExceptionHandler(InvalidCredentialsException.class)
