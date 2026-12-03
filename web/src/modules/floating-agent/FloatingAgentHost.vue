@@ -171,6 +171,7 @@
             v-if="canRetry"
             class="btn-retry"
             data-testid="chat-retry-btn"
+            :disabled="store.restarting"
             @click="onRetry"
           >
             重试
@@ -572,6 +573,7 @@ try {
 
 const canRetry = ref(true)
 const failureHint = ref('')
+let closedSessionError = false
 
 const workingStatusLabel = computed(() => {
   if (store.toolCalls.some((call) => call.status === 'RUNNING')) {
@@ -600,6 +602,12 @@ watch(
   () => store.lastError,
   message => {
     const text = String(message ?? '')
+    closedSessionError = /原会话不可恢复|\b(?:SESSION_)?CLOSED\b/.test(text)
+    if (closedSessionError) {
+      failureHint.value = '上次对话已结束，点击「重试」开启新对话。'
+      canRetry.value = true
+      return
+    }
     if (!text) {
       failureHint.value = ''
       return
@@ -788,7 +796,16 @@ function onQuestionRespond(answer: string | string[]) {
   void store.respondToQuestion(answer)
 }
 
-function onRetry() {
+async function onRetry() {
+  if (closedSessionError) {
+    const previousSessionId = store.sessionId
+    const message = lastSent
+    await store.restartSession()
+    if (message && store.sessionId && store.sessionId !== previousSessionId && !store.lastError) {
+      await store.sendUserMessage(message)
+    }
+    return
+  }
   store.lastError = null
   if (lastSent) void store.sendUserMessage(lastSent)
   else void store.initSession()

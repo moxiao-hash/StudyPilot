@@ -1,7 +1,7 @@
 // M1-Z1 悬浮组件交互测试（TDD RED 阶段）
 // 覆盖：无障碍键盘/触屏支持、明确离线演示标识、工具卡片展开、Stop 派发、预设快捷问题。
 import { describe, expect, it, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import FloatingAgentHost from '@/modules/floating-agent/FloatingAgentHost.vue'
@@ -107,6 +107,56 @@ describe('FloatingAgentHost.vue (M1 offline)', () => {
     store.markDisconnected()
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[data-testid="reconnecting-badge"]').exists()).toBe(false)
+  })
+
+  it.each(['原会话不可恢复（FAILED）', 'SESSION_CLOSED', 'CLOSED'])(
+    'offers a new conversation when the previous session ended: %s', async error => {
+      const store = useFloatingAgentStore()
+      store.openPanel()
+      store.lastError = error
+      const restartSession = vi.spyOn(store, 'restartSession').mockResolvedValue(undefined)
+      const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
+      try {
+        expect(wrapper.get('[data-testid="chat-error-line"]').text()).toContain('上次对话已结束，点击「重试」开启新对话。')
+        expect(wrapper.text()).not.toContain('无法连接到 Agent 服务')
+        await wrapper.get('[data-testid="chat-retry-btn"]').trigger('click')
+        expect(restartSession).toHaveBeenCalledOnce()
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
+
+  it.each([true, false])('resends the last message only if a new session opens: %s', async succeeds => {
+    const store = useFloatingAgentStore()
+    store.openPanel()
+    store.sessionId = 'closed-session'
+    const send = vi.spyOn(store, 'sendUserMessage').mockResolvedValue(undefined)
+    vi.spyOn(store, 'restartSession').mockImplementation(async () => {
+      expect(send).not.toHaveBeenCalled()
+      if (succeeds) {
+        store.sessionId = 'new-session'
+        store.lastError = null
+      } else {
+        store.lastError = 'Agent 服务暂不可用'
+      }
+    })
+    const wrapper = mount(FloatingAgentHost, { global: { plugins: [testRouter] } })
+    try {
+      await wrapper.get('[data-testid="chat-composer"]').setValue('继续今天的学习')
+      await wrapper.get('.input-form').trigger('submit')
+      expect(send).toHaveBeenCalledWith('继续今天的学习')
+      send.mockClear()
+      store.lastError = 'SESSION_CLOSED'
+      await wrapper.vm.$nextTick()
+      await wrapper.get('[data-testid="chat-retry-btn"]').trigger('click')
+      await flushPromises()
+      expect(store.restartSession).toHaveBeenCalledOnce()
+      expect(send).toHaveBeenCalledTimes(succeeds ? 1 : 0)
+      if (succeeds) expect(send).toHaveBeenCalledWith('继续今天的学习')
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('keeps history in the focusable scroll region while header/footer stay outside', async () => {
