@@ -1841,7 +1841,9 @@ def create_app(
             while True:
                 await asyncio.sleep(60)
                 try:
-                    manager.sweep_idle()
+                    async with worker_lifecycle_lock:
+                        manager.sweep_idle()
+                        await asyncio.to_thread(_reap_closed_or_dead_workers)
                 except Exception:
                     pass
         app.state.sweep_task = asyncio.create_task(sweep())

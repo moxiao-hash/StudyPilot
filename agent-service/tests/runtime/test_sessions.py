@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,26 @@ def test_create_enforces_worker_limit(state_dir):
     mgr.create(owner="u2", config_version="cfg-m1-offline")
     with pytest.raises(Exception, match="CONFLICT"):
         mgr.create(owner="u3", config_version="cfg-m1-offline")
+
+
+def test_sweep_idle_releases_worker_and_preserves_session_for_resume(state_dir):
+    mgr = make_manager(state_dir)
+    rec = mgr.create(owner="u1", config_version="cfg-m1-offline")
+    sid = rec.session_id
+    mgr.mark_worker_started(sid, pid=12345)
+    mgr.append_event(sid, "evt-aaaaaaaa", "PROGRESS", {"description": "saved"})
+    updated_at = datetime.fromisoformat(mgr.get(sid).updated_at).timestamp()
+
+    assert mgr.sweep_idle(now=updated_at + mgr.idle_seconds + 1) == [sid]
+    raw = json.loads((state_dir / sid / "state.json").read_text())
+    assert raw["status"] == "LOST"
+    assert raw["workerPid"] is None
+    assert raw["extra"]["lostDetail"] == "sweep: idle timeout"
+
+    resumed = mgr.open_for_resume(sid, owner="u1")
+    assert resumed.session_id == sid
+    assert resumed.status == "READY"
+    assert [event["eventId"] for event in mgr.read_events(sid, subscribe_from=1)] == ["evt-aaaaaaaa"]
 
 
 def test_event_persisted_before_publish(state_dir):

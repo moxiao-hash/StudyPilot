@@ -526,15 +526,15 @@ class SessionManager:
 
     # -------------------------------------------------------------- idle sweep
     def sweep_idle(self, now: float | None = None) -> list[str]:
-        """空闲回收：READY 且超时的 session 关闭释放 worker；
+        """空闲回收：READY 且超时的 session 标记 LOST，释放 worker 后可恢复；
         RUNNING/CANCELLING 但 worker 进程已死的 session 标记 LOST。"""
         import datetime
 
         with self._lock:
             t = now if now is not None else time.time()
-            closed: list[str] = []
+            lost: list[str] = []
             if not self.state_dir.is_dir():
-                return closed
+                return lost
             for child in self.state_dir.iterdir():
                 st_path = child / "state.json"
                 if not st_path.exists():
@@ -554,18 +554,20 @@ class SessionManager:
                         tmp = st_path.with_suffix(".json.tmp")
                         tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
                         os.replace(tmp, st_path)
-                        closed.append(raw["sessionId"])
+                        lost.append(raw["sessionId"])
                         continue
                 if status == "READY":
                     born = datetime.datetime.fromisoformat(raw.get("updatedAt", raw["createdAt"]).replace("Z", "+00:00")).timestamp()
                     if t - born > self.idle_seconds:
-                        raw["status"] = "CLOSED"
+                        raw["status"] = "LOST"
+                        raw["workerPid"] = None
+                        raw["extra"] = {**(raw.get("extra") or {}), "lostDetail": "sweep: idle timeout"}
                         raw["updatedAt"] = _now_iso()
                         tmp = st_path.with_suffix(".json.tmp")
                         tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
                         os.replace(tmp, st_path)
-                        closed.append(raw["sessionId"])
-            return closed
+                        lost.append(raw["sessionId"])
+            return lost
 
 
 
