@@ -2,6 +2,8 @@ package com.moxiao.studypilot.auth.application;
 
 import com.moxiao.studypilot.auth.infrastructure.UserSessionEntity;
 import com.moxiao.studypilot.auth.infrastructure.UserSessionJpaRepository;
+import com.moxiao.studypilot.shared.cache.AfterCommit;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -20,11 +22,19 @@ public class SessionTokenService {
 
     private final UserSessionJpaRepository sessionRepository;
     private final long sessionDurationDays;
+    private final AuthSessionCache cache;
 
     public SessionTokenService(
             UserSessionJpaRepository sessionRepository,
-            @Value("${studypilot.auth.session-duration-days}") long sessionDurationDays
+            long sessionDurationDays
     ) {
+        this(sessionRepository, sessionDurationDays, new NoopAuthSessionCache());
+    }
+
+    @Autowired
+    public SessionTokenService(UserSessionJpaRepository sessionRepository,
+            @Value("${studypilot.auth.session-duration-days}") long sessionDurationDays, AuthSessionCache cache) {
+        this.cache = cache;
         this.sessionRepository = sessionRepository;
         this.sessionDurationDays = sessionDurationDays;
     }
@@ -40,7 +50,9 @@ public class SessionTokenService {
     }
 
     public void revoke(String rawToken) {
-        sessionRepository.deleteById(hash(rawToken));
+        String tokenHash = hash(rawToken);
+        sessionRepository.deleteById(tokenHash);
+        AfterCommit.run(() -> cache.evictToken(tokenHash));
     }
 
     public static String hash(String rawToken) {

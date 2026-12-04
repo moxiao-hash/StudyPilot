@@ -58,9 +58,9 @@ public class RoadmapCatalogImporter {
     private final RoadmapCatalogValidator graphValidator = new RoadmapCatalogValidator();
     private final TransactionTemplate transactionTemplate;
     private final Runnable beforeInsert;
+    private final RoadmapCatalogCache cache;
     private final UnaryOperator<String> checksumTransform;
 
-    @Autowired
     public RoadmapCatalogImporter(
             RoadmapTemplateJpaRepository templateRepository,
             RoadmapStageJpaRepository stageRepository,
@@ -72,6 +72,21 @@ public class RoadmapCatalogImporter {
     ) {
         this(templateRepository, stageRepository, nodeRepository, prerequisiteRepository, moduleRepository,
                 objectMapper, transactionManager, () -> { }, UnaryOperator.identity(), CATALOGS);
+    }
+
+    @Autowired
+    public RoadmapCatalogImporter(
+            RoadmapTemplateJpaRepository templateRepository,
+            RoadmapStageJpaRepository stageRepository,
+            RoadmapNodeJpaRepository nodeRepository,
+            RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
+            RoadmapModuleJpaRepository moduleRepository,
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager,
+            RoadmapCatalogCache cache
+    ) {
+        this(templateRepository, stageRepository, nodeRepository, prerequisiteRepository, moduleRepository,
+                objectMapper, transactionManager, () -> { }, UnaryOperator.identity(), CATALOGS, cache);
     }
 
     RoadmapCatalogImporter(
@@ -101,6 +116,16 @@ public class RoadmapCatalogImporter {
             UnaryOperator<String> checksumTransform,
             List<CatalogDefinition> definitions
     ) {
+        this(templateRepository, stageRepository, nodeRepository, prerequisiteRepository, moduleRepository,
+                objectMapper, transactionManager, beforeInsert, checksumTransform, definitions, null);
+    }
+
+    private RoadmapCatalogImporter(RoadmapTemplateJpaRepository templateRepository,
+            RoadmapStageJpaRepository stageRepository, RoadmapNodeJpaRepository nodeRepository,
+            RoadmapNodePrerequisiteJpaRepository prerequisiteRepository, RoadmapModuleJpaRepository moduleRepository,
+            ObjectMapper objectMapper, PlatformTransactionManager transactionManager, Runnable beforeInsert,
+            UnaryOperator<String> checksumTransform, List<CatalogDefinition> definitions, RoadmapCatalogCache cache) {
+        this.cache = cache;
         this.templateRepository = templateRepository;
         this.stageRepository = stageRepository;
         this.nodeRepository = nodeRepository;
@@ -143,6 +168,9 @@ public class RoadmapCatalogImporter {
             throw new ConcurrentTemplateInsertException(exception);
         }
         persistChildren(parsed.catalog());
+        if (cache != null) {
+            cache.evictTemplateAfterCommit(templateId(parsed.catalog()));
+        }
     }
 
     private void recoverConcurrentInsert(ParsedCatalog parsed, ConcurrentTemplateInsertException collision) {

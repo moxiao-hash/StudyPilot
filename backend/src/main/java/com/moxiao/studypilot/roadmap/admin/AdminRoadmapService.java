@@ -1,5 +1,7 @@
 package com.moxiao.studypilot.roadmap.admin;
 
+import com.moxiao.studypilot.roadmap.application.RoadmapCatalogCache;
+
 import com.moxiao.studypilot.admin.AdminAudit;
 import com.moxiao.studypilot.roadmap.application.RoadmapCatalogValidator;
 import com.moxiao.studypilot.roadmap.domain.RoadmapPublicationStatus;
@@ -44,9 +46,12 @@ public class AdminRoadmapService {
     private final ObjectMapper mapper;
     private final AdminResourceService resources;
     private final AdminAudit audit;
+    private final RoadmapCatalogCache cache;
     private final RoadmapCatalogValidator graph = new RoadmapCatalogValidator();
 
-    AdminRoadmapService(JdbcTemplate jdbc, ObjectMapper mapper, AdminResourceService resources, AdminAudit audit) {
+    AdminRoadmapService(JdbcTemplate jdbc, ObjectMapper mapper, AdminResourceService resources, AdminAudit audit,
+            RoadmapCatalogCache cache) {
+        this.cache = cache;
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.resources = resources;
@@ -100,6 +105,7 @@ public class AdminRoadmapService {
                     """, code, version, title, description, status, id);
         }
         record(actor, old == null ? "CREATE" : "UPDATE", "ROADMAP", id);
+        cache.evictTemplateAfterCommit(id);
         return template(id);
     }
 
@@ -127,6 +133,7 @@ public class AdminRoadmapService {
         }
         markManaged(templateId);
         record(actor, old == null ? "CREATE" : "UPDATE", "STAGE", id);
+        cache.evictTemplateAfterCommit(templateId);
         return stage(id);
     }
 
@@ -152,6 +159,7 @@ public class AdminRoadmapService {
         }
         markManaged(templateId);
         record(actor, old == null ? "CREATE" : "UPDATE", "MODULE", id);
+        cache.evictTemplateAfterCommit(templateId);
         return module(id);
     }
 
@@ -215,6 +223,7 @@ public class AdminRoadmapService {
         }
         markManaged(templateId);
         record(actor, old == null ? "CREATE" : "UPDATE", "NODE", id);
+        cache.evictTemplateAfterCommit(templateId);
         return node(templateId, id);
     }
 
@@ -229,6 +238,7 @@ public class AdminRoadmapService {
         write("DELETE FROM roadmap_stages WHERE template_id = ?", id);
         write("DELETE FROM roadmap_templates WHERE id = ?", id);
         record(actor, "DELETE", "ROADMAP", id);
+        cache.evictTemplateAfterCommit(id);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -240,6 +250,7 @@ public class AdminRoadmapService {
         write("DELETE FROM roadmap_stages WHERE id = ?", id);
         markManaged(templateId);
         record(actor, "DELETE", "STAGE", id);
+        cache.evictTemplateAfterCommit(templateId);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -250,6 +261,7 @@ public class AdminRoadmapService {
         write("DELETE FROM roadmap_modules WHERE id = ?", id);
         markManaged(templateId);
         record(actor, "DELETE", "MODULE", id);
+        cache.evictTemplateAfterCommit(templateId);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -259,6 +271,7 @@ public class AdminRoadmapService {
         deleteNodes("id", id);
         markManaged(templateId);
         record(actor, "DELETE", "NODE", id);
+        cache.evictTemplateAfterCommit(templateId);
     }
 
     private void deleteNodes(String column, String id) {
@@ -269,7 +282,9 @@ public class AdminRoadmapService {
         jdbc.update("DELETE FROM roadmap_node_prerequisites WHERE node_id IN (" + selection + ") OR prerequisite_node_id IN ("
                 + selection + ")", id, id);
         jdbc.update("DELETE FROM legacy_lesson_roadmap_mappings WHERE node_id IN (" + selection + ")", id);
+        List<String> deletedNodes = jdbc.queryForList(selection, String.class, id);
         write("DELETE FROM roadmap_nodes WHERE " + column + " = ?", id);
+        cache.evictNodeResourcesAfterCommit(deletedNodes);
     }
 
     private void replacePrerequisites(String templateId, String nodeId, List<String> edges) {

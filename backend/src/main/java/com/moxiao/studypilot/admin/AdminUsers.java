@@ -1,6 +1,10 @@
 package com.moxiao.studypilot.admin;
 
+import com.moxiao.studypilot.auth.application.AuthSessionCache;
+import com.moxiao.studypilot.auth.application.NoopAuthSessionCache;
 import com.moxiao.studypilot.auth.domain.UserRole;
+import com.moxiao.studypilot.shared.cache.AfterCommit;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.moxiao.studypilot.auth.domain.UserStatus;
 import com.moxiao.studypilot.shared.error.ConflictException;
 import com.moxiao.studypilot.shared.error.ResourceNotFoundException;
@@ -41,7 +45,16 @@ public class AdminUsers {
     private final AdminAudit audit;
     private final UserDataDeletion deletion;
 
+    private final AuthSessionCache cache;
+
     public AdminUsers(JdbcTemplate jdbc, PasswordEncoder encoder, AdminAudit audit, UserDataDeletion deletion) {
+        this(jdbc, encoder, audit, deletion, new NoopAuthSessionCache());
+    }
+
+    @Autowired
+    public AdminUsers(JdbcTemplate jdbc, PasswordEncoder encoder, AdminAudit audit, UserDataDeletion deletion,
+            AuthSessionCache cache) {
+        this.cache = cache;
         this.jdbc = jdbc;
         this.encoder = encoder;
         this.audit = audit;
@@ -107,6 +120,7 @@ public class AdminUsers {
             revokeSessions(id);
         }
         audit.record(actor, "ADMIN_UPDATE_USER", "USER", id);
+        AfterCommit.run(() -> cache.evictUser(id));
         return get(id);
     }
 
@@ -116,6 +130,7 @@ public class AdminUsers {
         jdbc.update("UPDATE app_users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", encode(password), id);
         revokeSessions(id);
         audit.record(actor, "ADMIN_RESET_PASSWORD", "USER", id);
+        AfterCommit.run(() -> cache.evictUser(id));
         return get(id);
     }
 
@@ -131,6 +146,7 @@ public class AdminUsers {
             throw new ConflictException("该用户的数据仍被其他记录引用");
         }
         audit.record(actor, "ADMIN_DELETE_USER", "USER", id);
+        AfterCommit.run(() -> cache.evictUser(id));
     }
 
     private String encode(String password) {

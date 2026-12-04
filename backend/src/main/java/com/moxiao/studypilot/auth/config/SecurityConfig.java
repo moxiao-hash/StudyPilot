@@ -30,7 +30,8 @@ public class SecurityConfig {
             HttpSecurity http,
             BearerTokenAuthenticationFilter bearerTokenAuthenticationFilter,
             InternalServiceTokenFilter internalServiceTokenFilter,
-            AgentRateLimitFilter agentRateLimitFilter
+            AgentRateLimitFilter agentRateLimitFilter,
+            @Value("${studypilot.observability.prometheus-public:false}") boolean prometheusPublic
     ) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
@@ -44,7 +45,13 @@ public class SecurityConfig {
                                 response.sendError(HttpStatus.UNAUTHORIZED.value())
                         )
                 )
-                .authorizeHttpRequests(authorize -> authorize
+                .authorizeHttpRequests(authorize -> {
+                    if (prometheusPublic) {
+                        authorize.requestMatchers("/actuator/prometheus").permitAll();
+                    } else {
+                        authorize.requestMatchers("/actuator/prometheus").denyAll();
+                    }
+                    authorize
                         // 允许容器把未匹配路由转发给 /error，保留原始 404。
                         // 否则 ERROR 分发会再次被认证链拦截，前端会把“接口不存在”误判为登录过期。
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
@@ -56,8 +63,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/internal/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .anyRequest().authenticated()
-                )
+                        .anyRequest().authenticated();
+                })
                 .addFilterBefore(
                         internalServiceTokenFilter,
                         UsernamePasswordAuthenticationFilter.class

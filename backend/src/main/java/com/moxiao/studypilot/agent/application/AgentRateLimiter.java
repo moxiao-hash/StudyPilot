@@ -15,7 +15,7 @@ import java.util.function.Supplier;
  * 计数和写入，因此并发请求不会同时越过上限。每个窗口触发一次惰性全局清理，
  * 避免不活跃用户的空桶无限增长。多实例部署应在后续改用 Redis。</p>
  */
-public final class AgentRateLimiter {
+public final class AgentRateLimiter implements RateLimiter {
 
     private final int limit;
     private final Duration window;
@@ -36,6 +36,7 @@ public final class AgentRateLimiter {
         this.clock = clock;
     }
 
+    @Override
     public Decision tryAcquire(String key) {
         Instant now = clock.get();
         sweepIfDue(now);

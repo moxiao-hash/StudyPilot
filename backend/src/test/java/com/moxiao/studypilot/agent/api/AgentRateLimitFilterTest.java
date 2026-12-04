@@ -58,6 +58,29 @@ class AgentRateLimitFilterTest {
     }
 
     @Test
+    void appliesUserAndGlobalWindowsAcrossDifferentUsers() throws Exception {
+        Duration window = Duration.ofMinutes(1);
+        AgentRateLimitFilter filter = new AgentRateLimitFilter(new AgentRateLimiter(1, window),
+                new AgentRateLimiter(1, window), new AgentRateLimiter(2, window));
+        try {
+            assertEquals(200, requestAs(filter, "one"));
+            assertEquals(429, requestAs(filter, "one"));
+            assertEquals(200, requestAs(filter, "two"));
+            assertEquals(429, requestAs(filter, "three"));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private int requestAs(AgentRateLimitFilter filter, String userId) throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AuthenticatedUser(userId, "learner@example.test", "Learner"), "test", List.of()));
+        var response = new MockHttpServletResponse();
+        filter.doFilter(new MockHttpServletRequest("GET", "/api/assistant/health"), response, (req, res) -> {});
+        return response.getStatus();
+    }
+
+    @Test
     void nonAgentRoutesAreNotLimited() throws Exception {
         AgentRateLimitFilter filter = new AgentRateLimitFilter(
                 new AgentRateLimiter(1, Duration.ofMinutes(1)),

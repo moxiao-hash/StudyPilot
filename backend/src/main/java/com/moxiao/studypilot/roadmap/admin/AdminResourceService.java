@@ -1,5 +1,7 @@
 package com.moxiao.studypilot.roadmap.admin;
 
+import com.moxiao.studypilot.roadmap.application.RoadmapCatalogCache;
+
 import com.moxiao.studypilot.admin.AdminAudit;
 import com.moxiao.studypilot.shared.error.ConflictException;
 import com.moxiao.studypilot.shared.error.ResourceNotFoundException;
@@ -31,8 +33,11 @@ public class AdminResourceService {
     private final JdbcTemplate jdbc;
     private final RoadmapResourceStorage storage;
     private final AdminAudit audit;
+    private final RoadmapCatalogCache cache;
 
-    AdminResourceService(JdbcTemplate jdbc, RoadmapResourceStorage storage, AdminAudit audit) {
+    AdminResourceService(JdbcTemplate jdbc, RoadmapResourceStorage storage, AdminAudit audit,
+            RoadmapCatalogCache cache) {
+        this.cache = cache;
         this.jdbc = jdbc;
         this.storage = storage;
         this.audit = audit;
@@ -86,6 +91,10 @@ public class AdminResourceService {
                 """, scope.templateId(), scope.stageId(), scope.moduleId(), scope.nodeId(), fields.title().strip(),
                 fields.resourceType().name(), fields.description(), fields.url(), fields.sortOrder(), fields.enabled(), id);
         audit.record(actor, "ADMIN_UPDATE_RESOURCE", "ROADMAP_RESOURCE", id);
+        cache.evictNodeResourcesAfterCommit(stored.view().nodeId());
+        if (!Objects.equals(stored.view().nodeId(), scope.nodeId())) {
+            cache.evictNodeResourcesAfterCommit(scope.nodeId());
+        }
         return find(id, false).view();
     }
 
@@ -95,6 +104,7 @@ public class AdminResourceService {
         jdbc.update("DELETE FROM roadmap_resources WHERE id = ?", id);
         storage.deleteAfterCommit(stored.key());
         audit.record(actor, "ADMIN_DELETE_RESOURCE", "ROADMAP_RESOURCE", id);
+        cache.evictNodeResourcesAfterCommit(stored.view().nodeId());
     }
 
     public Download download(String id) {
@@ -136,6 +146,7 @@ public class AdminResourceService {
             throw new ConflictException("资源的关联记录已变化");
         }
         audit.record(actor, file == null ? "ADMIN_CREATE_RESOURCE" : "ADMIN_UPLOAD_RESOURCE", "ROADMAP_RESOURCE", id);
+        cache.evictNodeResourcesAfterCommit(scope.nodeId());
         return find(id, false).view();
     }
 

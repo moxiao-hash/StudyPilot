@@ -28,7 +28,14 @@ import com.moxiao.studypilot.roadmap.infrastructure.UserRoadmapNodeEntity;
 import com.moxiao.studypilot.roadmap.infrastructure.UserRoadmapNodeJpaRepository;
 import com.moxiao.studypilot.shared.error.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import com.moxiao.studypilot.roadmap.application.CachedRoadmapTemplateSnapshot.Module;
+import com.moxiao.studypilot.roadmap.application.CachedRoadmapTemplateSnapshot.Node;
+import com.moxiao.studypilot.roadmap.application.CachedRoadmapTemplateSnapshot.Prerequisite;
+import com.moxiao.studypilot.roadmap.application.CachedRoadmapTemplateSnapshot.Stage;
+import com.moxiao.studypilot.roadmap.application.CachedRoadmapTemplateSnapshot.Template;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -42,7 +49,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
 public class RoadmapQueryService {
 
     private static final String CURRENT = "CURRENT";
@@ -56,6 +63,7 @@ public class RoadmapQueryService {
     private final UserRoadmapNodeJpaRepository userNodeRepository;
     private final ObjectMapper objectMapper;
     private final AdminResourceService resources;
+    private final RoadmapCatalogCache catalog;
 
     public RoadmapQueryService(
             UserRoadmapJpaRepository userRoadmapRepository,
@@ -68,6 +76,24 @@ public class RoadmapQueryService {
             ObjectMapper objectMapper,
             AdminResourceService resources
     ) {
+        this(userRoadmapRepository, templateRepository, stageRepository, moduleRepository, nodeRepository,
+                prerequisiteRepository, userNodeRepository, objectMapper, resources, null);
+    }
+
+    @Autowired
+    public RoadmapQueryService(
+            UserRoadmapJpaRepository userRoadmapRepository,
+            RoadmapTemplateJpaRepository templateRepository,
+            RoadmapStageJpaRepository stageRepository,
+            RoadmapModuleJpaRepository moduleRepository,
+            RoadmapNodeJpaRepository nodeRepository,
+            RoadmapNodePrerequisiteJpaRepository prerequisiteRepository,
+            UserRoadmapNodeJpaRepository userNodeRepository,
+            ObjectMapper objectMapper,
+            AdminResourceService resources,
+            RoadmapCatalogCache catalog
+    ) {
+        this.catalog = catalog;
         this.userRoadmapRepository = userRoadmapRepository;
         this.templateRepository = templateRepository;
         this.stageRepository = stageRepository;
@@ -81,8 +107,10 @@ public class RoadmapQueryService {
 
     public RoadmapEnrollmentResponse current(String ownerId) {
         UserRoadmapEntity enrollment = currentEnrollment(ownerId);
-        RoadmapTemplateEntity template = template(enrollment.getTemplateId());
-        return RoadmapEnrollmentResponse.from(enrollment, template);
+        Template template = catalog == null ? Template.from(template(enrollment.getTemplateId()))
+                : snapshot(enrollment).template();
+        return new RoadmapEnrollmentResponse(enrollment.getId(), template.roadmapCode(),
+                template.templateVersion(), template.title(), enrollment.getStatus().name(), enrollment.getEnrolledAt());
     }
 
     public RoadmapMapResponse currentMap(String ownerId) {
@@ -97,6 +125,14 @@ public class RoadmapQueryService {
 
     public RoadmapStageResponse currentStage(String ownerId, String stageId) {
         UserRoadmapEntity enrollment = currentEnrollment(ownerId);
+        if (catalog != null) {
+            var snapshot = snapshot(enrollment);
+            Stage stage = snapshot.stages().stream().filter(item -> item.id().equals(stageId)).findFirst()
+                    .orElseThrow(() -> new ResourceNotFoundException("路线阶段不存在"));
+            List<Node> nodes = snapshot.nodes().stream().filter(node -> node.stageId().equals(stageId)).toList();
+            List<Module> modules = snapshot.modules().stream().filter(module -> module.stageId().equals(stageId)).toList();
+            return toStageResponse(stage, modules, nodes, scopedStates(enrollment, nodes), prerequisiteCodes(snapshot));
+        }
         RoadmapStageEntity stage = stageRepository
                 .findByIdAndTemplateId(stageId, enrollment.getTemplateId())
                 .orElseThrow(() -> new ResourceNotFoundException("路线阶段不存在"));
@@ -118,15 +154,22 @@ public class RoadmapQueryService {
         Map<String, RoadmapNodeEntity> prerequisitesById = uniqueIndex(
                 orderedPrerequisites, RoadmapNodeEntity::getId, "路线前置节点重复");
         return toStageResponse(
-                stage,
-                modules,
-                nodes,
-                stateByNodeId,
-                prerequisiteCodes(edges, prerequisitesById, orderedPrerequisites));
+                Stage.from(stage), modules.stream().map(Module::from).toList(), nodes.stream().map(Node::from).toList(),
+                stateByNodeId, legacyPrerequisiteCodes(edges, prerequisitesById, orderedPrerequisites));
     }
 
     public RoadmapModuleResponse currentModule(String ownerId, String moduleId) {
         UserRoadmapEntity enrollment = currentEnrollment(ownerId);
+        if (catalog != null) {
+            var snapshot = snapshot(enrollment);
+            Module module = snapshot.modules().stream().filter(item -> item.id().equals(moduleId)).findFirst()
+                    .orElseThrow(() -> new ResourceNotFoundException("路线模块不存在"));
+            List<Node> nodes = snapshot.nodes().stream().filter(node -> moduleId.equals(node.moduleId())).toList();
+            if (nodes.isEmpty()) {
+                throw new IllegalStateException("路线模块没有节点: " + moduleId);
+            }
+            return toModuleResponse(module, nodes, scopedStates(enrollment, nodes), prerequisiteCodes(snapshot));
+        }
         RoadmapModuleEntity module = moduleRepository
                 .findByIdAndTemplateId(moduleId, enrollment.getTemplateId())
                 .orElseThrow(() -> new ResourceNotFoundException("路线模块不存在"));
@@ -147,8 +190,8 @@ public class RoadmapQueryService {
                 enrollment.getTemplateId(), edges);
         Map<String, RoadmapNodeEntity> prerequisitesById = uniqueIndex(
                 orderedPrerequisites, RoadmapNodeEntity::getId, "路线前置节点重复");
-        return toModuleResponse(module, nodes, stateByNodeId,
-                prerequisiteCodes(edges, prerequisitesById, orderedPrerequisites));
+        return toModuleResponse(Module.from(module), nodes.stream().map(Node::from).toList(), stateByNodeId,
+                legacyPrerequisiteCodes(edges, prerequisitesById, orderedPrerequisites));
     }
 
     public RoadmapNodeResponse currentNode(String ownerId, String nodeId) {
@@ -161,13 +204,18 @@ public class RoadmapQueryService {
 
     private RoadmapNodeResponse currentNode(String ownerId, String nodeId, boolean includeResources) {
         UserRoadmapEntity enrollment = currentEnrollment(ownerId);
+        if (catalog != null) {
+            var snapshot = snapshot(enrollment);
+            Node node = snapshot.nodes().stream().filter(item -> item.id().equals(nodeId)).findFirst()
+                    .orElseThrow(() -> new ResourceNotFoundException("路线节点不存在"));
+            return toNodeResponse(node, nodeState(enrollment, nodeId),
+                    prerequisiteCodes(snapshot).getOrDefault(nodeId, List.of()),
+                    includeResources ? catalog.resources(nodeId, () -> resources.enabledForNode(nodeId)) : null);
+        }
         RoadmapNodeEntity node = nodeRepository
                 .findByIdAndTemplateId(nodeId, enrollment.getTemplateId())
                 .orElseThrow(() -> new ResourceNotFoundException("路线节点不存在"));
-        UserRoadmapNodeEntity state = userNodeRepository
-                .findByUserRoadmapIdAndNodeId(enrollment.getId(), nodeId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "用户路线节点状态不存在: " + nodeId));
+        UserRoadmapNodeEntity state = nodeState(enrollment, nodeId);
         List<RoadmapNodePrerequisiteEntity> edges = prerequisiteRepository
                 .findAllByTemplateIdAndNodeId(enrollment.getTemplateId(), nodeId);
         List<RoadmapNodeEntity> orderedPrerequisites = orderedPrerequisiteNodes(
@@ -175,47 +223,30 @@ public class RoadmapQueryService {
         Map<String, RoadmapNodeEntity> prerequisitesById = uniqueIndex(
                 orderedPrerequisites, RoadmapNodeEntity::getId, "路线前置节点重复");
         return toNodeResponse(
-                node,
+                Node.from(node),
                 state,
-                prerequisiteCodes(edges, prerequisitesById, orderedPrerequisites)
+                legacyPrerequisiteCodes(edges, prerequisitesById, orderedPrerequisites)
                         .getOrDefault(nodeId, List.of()),
                 includeResources ? resources.enabledForNode(nodeId) : null);
     }
 
     private RoadmapMapResponse loadCurrentMap(UserRoadmapEntity enrollment) {
-        RoadmapTemplateEntity template = template(enrollment.getTemplateId());
-        List<RoadmapStageEntity> stages = stageRepository
-                .findAllByTemplateIdOrderByStageOrderAsc(template.getId());
-        List<RoadmapModuleEntity> modules = moduleRepository
-                .findAllByTemplateIdOrderByStageIdAscModuleOrderAsc(template.getId());
-        List<RoadmapNodeEntity> nodes = orderedNodes(template.getId(), stages);
-        List<RoadmapNodePrerequisiteEntity> prerequisites = prerequisiteRepository
-                .findAllByTemplateId(template.getId());
+        var content = catalog == null ? legacySnapshot(enrollment) : snapshot(enrollment);
+        Template template = content.template();
         List<UserRoadmapNodeEntity> userStates = userNodeRepository
                 .findAllByUserRoadmapId(enrollment.getId());
 
         Map<String, UserRoadmapNodeEntity> stateByNodeId = uniqueIndex(
                 userStates, UserRoadmapNodeEntity::getNodeId, "用户路线节点状态重复");
-        Map<String, RoadmapNodeEntity> nodeById = uniqueIndex(
-                nodes, RoadmapNodeEntity::getId, "路线节点重复");
-        Map<String, List<String>> prerequisiteCodes = prerequisiteCodes(
-                prerequisites, nodeById, nodes);
-        Map<String, List<RoadmapNodeEntity>> nodesByStageId = nodes.stream()
-                .collect(Collectors.groupingBy(
-                        RoadmapNodeEntity::getStageId,
-                        java.util.LinkedHashMap::new,
-                        Collectors.toList()));
-        Map<String, List<RoadmapModuleEntity>> modulesByStageId = modules.stream()
-                .collect(Collectors.groupingBy(
-                        RoadmapModuleEntity::getStageId,
-                        java.util.LinkedHashMap::new,
-                        Collectors.toList()));
+        Map<String, List<String>> prerequisiteCodes = prerequisiteCodes(content);
+        Map<String, List<Node>> nodesByStageId = content.nodes().stream().collect(Collectors.groupingBy(Node::stageId));
+        Map<String, List<Module>> modulesByStageId = content.modules().stream().collect(Collectors.groupingBy(Module::stageId));
 
-        List<RoadmapStageResponse> stageResponses = stages.stream()
+        List<RoadmapStageResponse> stageResponses = content.stages().stream()
                 .map(stage -> toStageResponse(
                         stage,
-                        modulesByStageId.getOrDefault(stage.getId(), List.of()),
-                        nodesByStageId.getOrDefault(stage.getId(), List.of()),
+                        modulesByStageId.getOrDefault(stage.id(), List.of()),
+                        nodesByStageId.getOrDefault(stage.id(), List.of()),
                         stateByNodeId,
                         prerequisiteCodes))
                 .toList();
@@ -225,13 +256,43 @@ public class RoadmapQueryService {
                 .mapToInt(RoadmapStageResponse::completedRequiredNodes).sum();
         return new RoadmapMapResponse(
                 enrollment.getId(),
-                template.getRoadmapCode(),
-                template.getTemplateVersion(),
-                template.getTitle(),
-                template.getDescription(),
+                template.roadmapCode(),
+                template.templateVersion(),
+                template.title(),
+                template.description(),
                 completedRequired,
                 totalRequired,
                 stageResponses);
+    }
+
+    private CachedRoadmapTemplateSnapshot snapshot(UserRoadmapEntity enrollment) {
+        String id = enrollment.getTemplateId();
+        return catalog.template(id).orElseThrow(() -> new IllegalStateException("当前路线模板不存在: " + id));
+    }
+
+    private CachedRoadmapTemplateSnapshot legacySnapshot(UserRoadmapEntity enrollment) {
+        var template = template(enrollment.getTemplateId());
+        String id = template.getId();
+        var stages = stageRepository.findAllByTemplateIdOrderByStageOrderAsc(id);
+        return new CachedRoadmapTemplateSnapshot(Template.from(template), stages.stream().map(Stage::from).toList(),
+                moduleRepository.findAllByTemplateIdOrderByStageIdAscModuleOrderAsc(id).stream().map(Module::from).toList(),
+                orderedNodes(id, stages).stream().map(Node::from).toList(),
+                prerequisiteRepository.findAllByTemplateId(id).stream().map(Prerequisite::from).toList());
+    }
+
+    private Map<String, UserRoadmapNodeEntity> scopedStates(UserRoadmapEntity enrollment, List<Node> nodes) {
+        return uniqueIndex(userNodeRepository.findAllByUserRoadmapIdAndNodeIdIn(enrollment.getId(),
+                nodes.stream().map(Node::id).toList()), UserRoadmapNodeEntity::getNodeId, "用户路线节点状态重复");
+    }
+
+    private UserRoadmapNodeEntity nodeState(UserRoadmapEntity enrollment, String nodeId) {
+        return userNodeRepository.findByUserRoadmapIdAndNodeId(enrollment.getId(), nodeId)
+                .orElseThrow(() -> new IllegalStateException("用户路线节点状态不存在: " + nodeId));
+    }
+
+    private Map<String, List<String>> prerequisiteCodes(CachedRoadmapTemplateSnapshot snapshot) {
+        return prerequisiteCodes(snapshot.prerequisites(),
+                uniqueIndex(snapshot.nodes(), Node::id, "路线节点重复"), snapshot.nodes());
     }
 
     private List<RoadmapNodeEntity> orderedNodes(
@@ -250,22 +311,29 @@ public class RoadmapQueryService {
         return nodes;
     }
 
+    private Map<String, List<String>> legacyPrerequisiteCodes(List<RoadmapNodePrerequisiteEntity> edges,
+            Map<String, RoadmapNodeEntity> byId, List<RoadmapNodeEntity> sorted) {
+        return prerequisiteCodes(edges.stream().map(Prerequisite::from).toList(),
+                byId.values().stream().map(Node::from).collect(Collectors.toMap(Node::id, Function.identity())),
+                sorted.stream().map(Node::from).toList());
+    }
+
     private Map<String, List<String>> prerequisiteCodes(
-            List<RoadmapNodePrerequisiteEntity> prerequisites,
-            Map<String, RoadmapNodeEntity> nodeById,
-            List<RoadmapNodeEntity> orderedNodes
+            List<Prerequisite> prerequisites,
+            Map<String, Node> nodeById,
+            List<Node> orderedNodes
     ) {
         Map<String, Integer> nodeOrder = new HashMap<>();
         for (int index = 0; index < orderedNodes.size(); index++) {
-            nodeOrder.put(orderedNodes.get(index).getId(), index);
+            nodeOrder.put(orderedNodes.get(index).id(), index);
         }
-        Map<String, List<RoadmapNodePrerequisiteEntity>> byNode = prerequisites.stream()
-                .collect(Collectors.groupingBy(RoadmapNodePrerequisiteEntity::getNodeId));
+        Map<String, List<Prerequisite>> byNode = prerequisites.stream()
+                .collect(Collectors.groupingBy(Prerequisite::nodeId));
         Map<String, List<String>> result = new HashMap<>();
         byNode.forEach((nodeId, edges) -> result.put(nodeId, edges.stream()
                 .sorted(Comparator.comparingInt(edge -> nodeOrder.getOrDefault(
-                        edge.getPrerequisiteNodeId(), Integer.MAX_VALUE)))
-                .map(edge -> requiredNode(nodeById, edge.getPrerequisiteNodeId()).getNodeCode())
+                        edge.prerequisiteNodeId(), Integer.MAX_VALUE)))
+                .map(edge -> requiredNode(nodeById, edge.prerequisiteNodeId()).nodeCode())
                 .toList()));
         return result;
     }
@@ -286,40 +354,40 @@ public class RoadmapQueryService {
     }
 
     private RoadmapStageResponse toStageResponse(
-            RoadmapStageEntity stage,
-            List<RoadmapModuleEntity> modules,
-            List<RoadmapNodeEntity> nodes,
+            Stage stage,
+            List<Module> modules,
+            List<Node> nodes,
             Map<String, UserRoadmapNodeEntity> stateByNodeId,
             Map<String, List<String>> prerequisiteCodes
     ) {
         List<RoadmapNodeResponse> nodeResponses = nodes.stream()
                 .map(node -> toNodeResponse(
                         node,
-                        requiredState(stateByNodeId, node.getId()),
-                        prerequisiteCodes.getOrDefault(node.getId(), List.of())))
+                        requiredState(stateByNodeId, node.id()),
+                        prerequisiteCodes.getOrDefault(node.id(), List.of())))
                 .toList();
-        int totalRequired = (int) nodes.stream().filter(RoadmapNodeEntity::isRequiredNode).count();
+        int totalRequired = (int) nodes.stream().filter(Node::requiredNode).count();
         int completedRequired = (int) nodes.stream()
-                .filter(RoadmapNodeEntity::isRequiredNode)
-                .filter(node -> requiredState(stateByNodeId, node.getId()).getCompletionStatus()
+                .filter(Node::requiredNode)
+                .filter(node -> requiredState(stateByNodeId, node.id()).getCompletionStatus()
                         == CompletionStatus.COMPLETED)
                 .count();
-        Map<String, List<RoadmapNodeEntity>> nodesByModuleId = nodes.stream()
-                .filter(node -> node.getModuleId() != null)
-                .collect(Collectors.groupingBy(RoadmapNodeEntity::getModuleId));
+        Map<String, List<Node>> nodesByModuleId = nodes.stream()
+                .filter(node -> node.moduleId() != null)
+                .collect(Collectors.groupingBy(Node::moduleId));
         List<RoadmapModuleResponse.Summary> moduleResponses = modules.stream()
                 .map(module -> toModuleSummary(
                         module,
-                        nodesByModuleId.getOrDefault(module.getId(), List.of()),
+                        nodesByModuleId.getOrDefault(module.id(), List.of()),
                         stateByNodeId))
                 .toList();
         return new RoadmapStageResponse(
-                stage.getId(),
-                stage.getStageCode(),
-                stage.getStageOrder(),
-                stage.getTitle(),
-                stage.getDescription(),
-                stage.getGraduationProjectTitle(),
+                stage.id(),
+                stage.stageCode(),
+                stage.stageOrder(),
+                stage.title(),
+                stage.description(),
+                stage.graduationProjectTitle(),
                 completedRequired,
                 totalRequired,
                 moduleResponses,
@@ -327,53 +395,53 @@ public class RoadmapQueryService {
     }
 
     private RoadmapModuleResponse toModuleResponse(
-            RoadmapModuleEntity module,
-            List<RoadmapNodeEntity> nodes,
+            Module module,
+            List<Node> nodes,
             Map<String, UserRoadmapNodeEntity> stateByNodeId,
             Map<String, List<String>> prerequisiteCodes
     ) {
         List<RoadmapNodeResponse> nodeResponses = nodes.stream()
                 .map(node -> toNodeResponse(
                         node,
-                        requiredState(stateByNodeId, node.getId()),
-                        prerequisiteCodes.getOrDefault(node.getId(), List.of())))
+                        requiredState(stateByNodeId, node.id()),
+                        prerequisiteCodes.getOrDefault(node.id(), List.of())))
                 .toList();
         ModuleProgress progress = moduleProgress(nodes, stateByNodeId);
         return new RoadmapModuleResponse(
-                module.getId(), module.getStageId(), module.getModuleCode(),
-                module.getModuleOrder(), module.getTitle(), module.getDescription(),
+                module.id(), module.stageId(), module.moduleCode(),
+                module.moduleOrder(), module.title(), module.description(),
                 progress.completedRequired(), progress.totalRequired(), progress.displayStatus(),
                 nodeResponses.get(nodeResponses.size() - 1), nodeResponses);
     }
 
     private RoadmapModuleResponse.Summary toModuleSummary(
-            RoadmapModuleEntity module,
-            List<RoadmapNodeEntity> nodes,
+            Module module,
+            List<Node> nodes,
             Map<String, UserRoadmapNodeEntity> stateByNodeId
     ) {
         if (nodes.isEmpty()) {
-            throw new IllegalStateException("路线模块没有节点: " + module.getId());
+            throw new IllegalStateException("路线模块没有节点: " + module.id());
         }
-        RoadmapNodeEntity milestone = nodes.get(nodes.size() - 1);
+        Node milestone = nodes.get(nodes.size() - 1);
         ModuleProgress progress = moduleProgress(nodes, stateByNodeId);
         return new RoadmapModuleResponse.Summary(
-                module.getId(), module.getModuleCode(), module.getModuleOrder(),
-                module.getTitle(), module.getDescription(), progress.completedRequired(),
-                progress.totalRequired(), milestone.getId(), milestone.getNodeCode(),
+                module.id(), module.moduleCode(), module.moduleOrder(),
+                module.title(), module.description(), progress.completedRequired(),
+                progress.totalRequired(), milestone.id(), milestone.nodeCode(),
                 progress.displayStatus());
     }
 
     private ModuleProgress moduleProgress(
-            List<RoadmapNodeEntity> nodes,
+            List<Node> nodes,
             Map<String, UserRoadmapNodeEntity> stateByNodeId
     ) {
         List<UserRoadmapNodeEntity> states = nodes.stream()
-                .map(node -> requiredState(stateByNodeId, node.getId()))
+                .map(node -> requiredState(stateByNodeId, node.id()))
                 .toList();
-        int totalRequired = (int) nodes.stream().filter(RoadmapNodeEntity::isRequiredNode).count();
+        int totalRequired = (int) nodes.stream().filter(Node::requiredNode).count();
         int completedRequired = (int) nodes.stream()
-                .filter(RoadmapNodeEntity::isRequiredNode)
-                .filter(node -> requiredState(stateByNodeId, node.getId()).getCompletionStatus()
+                .filter(Node::requiredNode)
+                .filter(node -> requiredState(stateByNodeId, node.id()).getCompletionStatus()
                         == CompletionStatus.COMPLETED)
                 .count();
         String status;
@@ -401,7 +469,7 @@ public class RoadmapQueryService {
     }
 
     private RoadmapNodeResponse toNodeResponse(
-            RoadmapNodeEntity node,
+            Node node,
             UserRoadmapNodeEntity state,
             List<String> prerequisiteCodes
     ) {
@@ -409,24 +477,24 @@ public class RoadmapQueryService {
     }
 
     private RoadmapNodeResponse toNodeResponse(
-            RoadmapNodeEntity node,
+            Node node,
             UserRoadmapNodeEntity state,
             List<String> prerequisiteCodes,
             List<AdminResourceService.NodeResource> nodeResources
     ) {
         return new RoadmapNodeResponse(
-                node.getId(),
-                node.getNodeCode(),
-                node.getNodeOrder(),
-                node.getTitle(),
-                stringList(node.getObjectivesJson(), node.getId(), "objectives"),
-                stringList(node.getHighFrequencyJson(), node.getId(), "highFrequency"),
-                stringList(node.getCommonMistakesJson(), node.getId(), "commonMistakes"),
-                stringList(node.getSearchKeywordsJson(), node.getId(), "searchKeywords"),
-                node.getEstimatedMinutes(),
-                node.getPracticeMinutes(),
-                node.getDifficulty(),
-                node.isRequiredNode(),
+                node.id(),
+                node.nodeCode(),
+                node.nodeOrder(),
+                node.title(),
+                stringList(node.objectivesJson(), node.id(), "objectives"),
+                stringList(node.highFrequencyJson(), node.id(), "highFrequency"),
+                stringList(node.commonMistakesJson(), node.id(), "commonMistakes"),
+                stringList(node.searchKeywordsJson(), node.id(), "searchKeywords"),
+                node.estimatedMinutes(),
+                node.practiceMinutes(),
+                node.difficulty(),
+                node.requiredNode(),
                 prerequisiteCodes,
                 state.getAvailabilityStatus().name(),
                 state.getLearningStatus().name(),
@@ -437,7 +505,7 @@ public class RoadmapQueryService {
                 state.isDiagnosticMastered(),
                 displayStatus(state).name(),
                 state.getRowVersion(),
-                videoResources(node.getVideoResourcesJson(), node.getId()), nodeResources);
+                videoResources(node.videoResourcesJson(), node.id()), nodeResources);
     }
 
     private List<RoadmapNodeResponse.VideoResource> videoResources(String json, String nodeId) {
@@ -536,11 +604,11 @@ public class RoadmapQueryService {
         return state;
     }
 
-    private static RoadmapNodeEntity requiredNode(
-            Map<String, RoadmapNodeEntity> nodes,
+    private static Node requiredNode(
+            Map<String, Node> nodes,
             String nodeId
     ) {
-        RoadmapNodeEntity node = nodes.get(nodeId);
+        Node node = nodes.get(nodeId);
         if (node == null) {
             throw new IllegalStateException("路线前置节点不存在: " + nodeId);
         }

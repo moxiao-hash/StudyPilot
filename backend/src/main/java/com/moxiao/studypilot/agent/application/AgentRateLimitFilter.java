@@ -7,7 +7,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -18,7 +17,6 @@ import java.util.Set;
 /**
  * 公共 Agent 门面的用户级限流边界。
  */
-@Component
 public class AgentRateLimitFilter extends OncePerRequestFilter {
 
     private static final Set<String> MODEL_ROUTE_SUFFIXES = Set.of(
@@ -27,8 +25,10 @@ public class AgentRateLimitFilter extends OncePerRequestFilter {
             "/plan-adjustments/analyze"
     );
 
-    private final AgentRateLimiter allAgentRequests;
-    private final AgentRateLimiter modelRequests;
+    private final RateLimiter allAgentRequests;
+    private final RateLimiter modelRequests;
+
+    private final RateLimiter globalAgentRequests;
 
     public AgentRateLimitFilter() {
         this(
@@ -41,6 +41,12 @@ public class AgentRateLimitFilter extends OncePerRequestFilter {
             AgentRateLimiter allAgentRequests,
             AgentRateLimiter modelRequests
     ) {
+        this(allAgentRequests, modelRequests, null);
+    }
+
+    public AgentRateLimitFilter(RateLimiter allAgentRequests, RateLimiter modelRequests,
+            RateLimiter globalAgentRequests) {
+        this.globalAgentRequests = globalAgentRequests;
         this.allAgentRequests = allAgentRequests;
         this.modelRequests = modelRequests;
     }
@@ -73,6 +79,13 @@ public class AgentRateLimitFilter extends OncePerRequestFilter {
             AgentRateLimiter.Decision modelDecision = modelRequests.tryAcquire(user.id());
             if (!modelDecision.allowed()) {
                 reject(response, modelDecision.retryAfterSeconds());
+                return;
+            }
+        }
+        if (globalAgentRequests != null) {
+            AgentRateLimiter.Decision globalDecision = globalAgentRequests.tryAcquire("all");
+            if (!globalDecision.allowed()) {
+                reject(response, globalDecision.retryAfterSeconds());
                 return;
             }
         }
