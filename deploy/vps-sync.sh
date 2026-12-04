@@ -17,7 +17,16 @@ if ! flock -n 9; then
 fi
 
 cd "$REPO_DIR"
-git fetch origin main
+for attempt in 1 2 3; do
+  if GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch origin main; then
+    break
+  fi
+  if [[ "$attempt" -eq 3 ]]; then
+    echo "Failed to fetch origin main after 3 attempts." >&2
+    exit 1
+  fi
+  sleep 5
+done
 
 OLD_REV="$(git rev-parse HEAD)"
 NEW_REV="$(git rev-parse origin/main)"
