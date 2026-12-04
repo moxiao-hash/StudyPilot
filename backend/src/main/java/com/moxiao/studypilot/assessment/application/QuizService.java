@@ -1,5 +1,6 @@
 package com.moxiao.studypilot.assessment.application;
 
+import com.moxiao.studypilot.shared.jobs.JobClaimMetrics;
 import com.moxiao.studypilot.assessment.api.CreateQuizRequest;
 import com.moxiao.studypilot.assessment.api.QuizAttemptResponse;
 import com.moxiao.studypilot.assessment.api.SubmitQuizAttemptRequest;
@@ -34,6 +35,7 @@ import com.moxiao.studypilot.roadmap.infrastructure.UserRoadmapJpaRepository;
 import com.moxiao.studypilot.roadmap.application.RoadmapQuizProgressService;
 import com.moxiao.studypilot.roadmap.application.RoadmapStageGraduationService;
 import com.moxiao.studypilot.roadmap.application.RoadmapDiagnosticService;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,7 +71,10 @@ public class QuizService {
     private final RoadmapDiagnosticService roadmapDiagnosticService;
     private final WrongQuestionService wrongQuestionService;
 
+    private final JobClaimMetrics claimMetrics;
+
     public QuizService(
+            JobClaimMetrics claimMetrics,
             UserAccountJpaRepository userRepository,
             QuizJpaRepository quizRepository,
             QuestionJpaRepository questionRepository,
@@ -90,6 +95,7 @@ public class QuizService {
             RoadmapDiagnosticService roadmapDiagnosticService,
             WrongQuestionService wrongQuestionService
     ) {
+        this.claimMetrics = claimMetrics;
         this.userRepository = userRepository;
         this.quizRepository = quizRepository;
         this.questionRepository = questionRepository;
@@ -466,10 +472,8 @@ public class QuizService {
     @Transactional
     public CodingJobPayload claimCodingJob(String workerId, int leaseSeconds) {
         Instant now = Instant.now();
-        CodingEvaluationJobEntity job = codingJobRepository.findAll().stream()
-                .filter(item -> item.claimable(now))
-                .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("暂无代码评估任务"));
+        CodingEvaluationJobEntity job = claimMetrics.requireCandidate("coding",
+                codingJobRepository.findClaimable(now, PageRequest.of(0, 1)), "暂无代码评估任务");
         job.claim(workerId, leaseSeconds, now);
         codingJobRepository.save(job);
         QuizAttemptEntity attempt = attemptRepository.findById(job.getAttemptId())
@@ -492,6 +496,7 @@ public class QuizService {
                     );
                 })
                 .toList();
+        claimMetrics.claimed("coding");
         return new CodingJobPayload(
                 job.getId(),
                 attempt.getId(),

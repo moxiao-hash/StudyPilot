@@ -1,5 +1,9 @@
 package com.moxiao.studypilot.agent.usage;
 
+import com.moxiao.studypilot.auth.infrastructure.UserAccountJpaRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Metrics;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -30,6 +34,8 @@ public class AssistantUsageService {
     private final ModelPricingCatalog pricingCatalog;
     private final AssistantBudgetProperties budgetProperties;
     private final TransactionTemplate transactionTemplate;
+    private final UserAccountJpaRepository userRepository;
+    private final MeterRegistry meterRegistry;
 
     public AssistantUsageService(
             AssistantModelUsageJpaRepository usageRepository,
@@ -39,6 +45,23 @@ public class AssistantUsageService {
             AssistantBudgetProperties budgetProperties,
             PlatformTransactionManager transactionManager
     ) {
+        this(usageRepository, budgetRepository, reservationRepository, pricingCatalog,
+                budgetProperties, transactionManager, null, Metrics.globalRegistry);
+    }
+
+    @Autowired
+    public AssistantUsageService(
+            AssistantModelUsageJpaRepository usageRepository,
+            AssistantUsageBudgetJpaRepository budgetRepository,
+            AssistantUsageReservationJpaRepository reservationRepository,
+            ModelPricingCatalog pricingCatalog,
+            AssistantBudgetProperties budgetProperties,
+            PlatformTransactionManager transactionManager,
+            UserAccountJpaRepository userRepository,
+            MeterRegistry meterRegistry
+    ) {
+        this.userRepository = userRepository;
+        this.meterRegistry = meterRegistry;
         this.usageRepository = usageRepository;
         this.budgetRepository = budgetRepository;
         this.reservationRepository = reservationRepository;
@@ -75,6 +98,11 @@ public class AssistantUsageService {
     }
 
     private AssistantUsageRecord persistNewUsage(RecordUsageCommand command) {
+        lockOwner(command.ownerId());
+        var existing = usageRepository.findById(command.usageId());
+        if (existing.isPresent()) {
+            return duplicate(existing.get(), command);
+        }
         // 幂等键是全局的，但由调用方提供：先确认它没有被另一个 owner 的预占占用，
         // 否则这次"新记录"会顺手终结对方的许可。
         var reservation = reservationRepository.findById(command.usageId());
@@ -167,6 +195,7 @@ public class AssistantUsageService {
      */
     @Transactional
     public boolean release(String reservationId, String ownerId, Instant at) {
+        lockOwner(ownerId);
         var existing = reservationRepository.findById(reservationId);
         if (existing.isEmpty()) {
             return false;
@@ -179,8 +208,19 @@ public class AssistantUsageService {
 
     private BudgetPermit reserveInTransaction(ReserveUsageCommand command, Instant at) {
         ZoneId zone = budgetProperties.zoneId();
-        var configured = budgetRepository.findByOwnerIdForUpdate(command.ownerId());
-        AssistantUsageBudgetEntity budget = configured.orElse(null);
+        AssistantUsageBudgetEntity budget = lockOwner(command.ownerId());
+        var existing = reservationRepository.findById(command.usageId());
+        if (existing.isPresent()) {
+            return existingPermit(existing.get(), command);
+        }
+        var recorded = usageRepository.findById(command.usageId());
+        if (recorded.isPresent()) {
+            if (!recorded.get().getOwnerId().equals(command.ownerId())) {
+                return observe("owner_conflict", denied(REASON_IDEMPOTENCY_OWNER_MISMATCH, null, zone));
+            }
+            return observe("idempotent_hit", new BudgetPermit(
+                    command.usageId(), false, "RESERVATION_FINALIZED", null, zone.getId(), null));
+        }
         Integer maxOutputTokens = null;
         BigDecimal holdCost = null;
         boolean hasBudget = false;
@@ -199,26 +239,26 @@ public class AssistantUsageService {
                             at);
             long calls = today.size() + holds.size();
             if (budget.getDailyModelCalls() != null && calls >= budget.getDailyModelCalls()) {
-                return denied("DAILY_MODEL_CALLS_EXHAUSTED", maxOutputTokens, zone);
+                return observe("denied", denied("DAILY_MODEL_CALLS_EXHAUSTED", maxOutputTokens, zone));
             }
             if (costCeiling) {
                 // 费用上限必须能保守执行，否则宁可拒绝这次模型调用。
                 if (command.inputTokensUpperBound() == null) {
-                    return denied(REASON_INPUT_BOUND_MISSING, maxOutputTokens, zone);
+                    return observe("denied", denied(REASON_INPUT_BOUND_MISSING, maxOutputTokens, zone));
                 }
                 if (maxOutputTokens == null || maxOutputTokens <= 0) {
-                    return denied(REASON_OUTPUT_CAP_MISSING, maxOutputTokens, zone);
+                    return observe("denied", denied(REASON_OUTPUT_CAP_MISSING, maxOutputTokens, zone));
                 }
                 holdCost = pricingCatalog.holdCost(
                                 command.modelName(), command.inputTokensUpperBound(),
                                 maxOutputTokens, at)
                         .orElse(null);
                 if (holdCost == null) {
-                    return denied(REASON_PRICE_UNKNOWN, maxOutputTokens, zone);
+                    return observe("denied", denied(REASON_PRICE_UNKNOWN, maxOutputTokens, zone));
                 }
                 BigDecimal cost = sumCost(today).add(sumReservedCost(holds));
                 if (cost.add(holdCost).compareTo(budget.getDailyEstimatedCost()) > 0) {
-                    return denied("DAILY_ESTIMATED_COST_EXHAUSTED", maxOutputTokens, zone);
+                    return observe("denied", denied("DAILY_ESTIMATED_COST_EXHAUSTED", maxOutputTokens, zone));
                 }
             } else if (maxOutputTokens != null) {
                 // 只有调用次数预算：输出上界仅作诊断，未知价格不阻塞。
@@ -241,13 +281,13 @@ public class AssistantUsageService {
                 holdCost,
                 at,
                 expiresAt));
-        return new BudgetPermit(
+        return observe("allowed", new BudgetPermit(
                 command.usageId(),
                 true,
                 hasBudget ? "WITHIN_BUDGET" : "NO_BUDGET_CONFIGURED",
                 maxOutputTokens,
                 zone.getId(),
-                expiresAt);
+                expiresAt));
     }
 
     /**
@@ -261,10 +301,24 @@ public class AssistantUsageService {
             ReserveUsageCommand command
     ) {
         if (!reservation.getOwnerId().equals(command.ownerId())) {
-            return denied(REASON_IDEMPOTENCY_OWNER_MISMATCH,
-                    reservation.getMaxOutputTokens(), budgetProperties.zoneId());
+            return observe("owner_conflict", denied(REASON_IDEMPOTENCY_OWNER_MISMATCH,
+                    reservation.getMaxOutputTokens(), budgetProperties.zoneId()));
         }
-        return settlePermit(reservation);
+        return observe("idempotent_hit", settlePermit(reservation));
+    }
+
+    private AssistantUsageBudgetEntity lockOwner(String ownerId) {
+        var budget = budgetRepository.findByOwnerIdForUpdate(ownerId);
+        if (budget.isEmpty() && userRepository != null) {
+            // Without a budget the account row still serializes this owner's usage lifecycle.
+            userRepository.findByIdForUpdate(ownerId);
+        }
+        return budget.orElse(null);
+    }
+
+    private BudgetPermit observe(String result, BudgetPermit permit) {
+        meterRegistry.counter("studypilot_budget_reserve_total", "result", result).increment();
+        return permit;
     }
 
     private BudgetPermit settlePermit(AssistantUsageReservationEntity reservation) {

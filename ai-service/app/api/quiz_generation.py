@@ -51,6 +51,9 @@ class OwnerScopedQuizServices:
                 get_hybrid_index(
                     self._settings.qdrant_path,
                     self._settings.fastembed_cache_path,
+                    qdrant_url=self._settings.qdrant_url,
+                    api_key=self._settings.qdrant_api_key,
+                    timeout=self._settings.qdrant_timeout_seconds,
                 )
             ),
             WebSearchService(

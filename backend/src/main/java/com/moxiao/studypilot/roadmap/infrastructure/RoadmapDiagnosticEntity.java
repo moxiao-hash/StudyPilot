@@ -6,13 +6,15 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "roadmap_diagnostics")
+@Table(name = "roadmap_diagnostics", indexes =
+        @Index(name = "idx_roadmap_diagnostic_claim_order", columnList = "created_at"))
 public class RoadmapDiagnosticEntity {
     @Id
     @Column(nullable = false, length = 36)

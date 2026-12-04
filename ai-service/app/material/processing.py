@@ -1,5 +1,6 @@
 """领取一个 Java 持久化任务并完成资料解析的应用服务。"""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from typing import Protocol
@@ -68,6 +69,7 @@ class MaterialProcessingService:
             Callable[[str], Awaitable[MaterialAnalysisService]] | None
         ) = None,
         worker_id: str,
+        lease_seconds: int = 120,
         parser: MaterialParser | None = None,
         chunker: MaterialChunker | None = None,
         index: MaterialIndex | None = None,
@@ -77,13 +79,15 @@ class MaterialProcessingService:
         self._analyzer = analyzer
         self._analyzer_factory = analyzer_factory
         self._worker_id = worker_id
+        self._lease_seconds = lease_seconds
         self._parser = parser or MaterialParser()
         self._chunker = chunker or MaterialChunker()
         self._index = index
         self._web_fetcher = web_fetcher
 
-    async def process_once(self) -> bool:
-        job = await self._backend.claim_material_job(self._worker_id, 120)
+    async def process_once(self, worker_id: str | None = None) -> bool:
+        worker_id = worker_id or self._worker_id
+        job = await self._backend.claim_material_job(worker_id, self._lease_seconds)
         if job is None:
             return False
         try:
@@ -95,11 +99,12 @@ class MaterialProcessingService:
             else:
                 content = await self._backend.download_material_content(job.material_id)
                 parse_type = job.material_type
-            document = self._parser.parse(parse_type, content)
-            chunks = self._chunker.split(document)
+            document = await asyncio.to_thread(self._parser.parse, parse_type, content)
+            chunks = await asyncio.to_thread(self._chunker.split, document)
             analysis = await self._analyze(job, chunks)
             if self._index is not None:
-                self._index.upsert(
+                await asyncio.to_thread(
+                    self._index.upsert,
                     IndexMaterial(
                         material_id=job.material_id,
                         owner_id=job.owner_id,
@@ -112,7 +117,7 @@ class MaterialProcessingService:
             await self._backend.complete_material_job(
                 job.job_id,
                 {
-                    "workerId": self._worker_id,
+                    "workerId": worker_id,
                     "summary": analysis.summary,
                     "tags": list(analysis.tags),
                     "knowledgePoints": list(analysis.knowledge_points),
@@ -128,13 +133,13 @@ class MaterialProcessingService:
         except ScannedPdfError:
             await self._backend.fail_material_job(
                 job.job_id,
-                self._worker_id,
+                worker_id,
                 "PDF 没有可提取文本层，需要 OCR",
             )
         except Exception:
             await self._backend.fail_material_job(
                 job.job_id,
-                self._worker_id,
+                worker_id,
                 "资料处理失败，请检查文件格式或稍后重试",
             )
         return True

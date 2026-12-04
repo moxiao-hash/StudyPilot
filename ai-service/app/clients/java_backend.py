@@ -73,6 +73,7 @@ class JavaBackendClient:
         self._internal_token = settings.internal_service_token.get_secret_value()
         self._transport = transport
         self._timeout = timeout_seconds
+        self._worker_lease_seconds = settings.worker_job_lease_seconds
 
     async def get_learning_context(self, owner_id: str) -> LearningContext:
         """读取某个用户生成计划所需的聚合上下文。"""
@@ -124,7 +125,7 @@ class JavaBackendClient:
             response = await self._request(
                 "POST",
                 "/internal/roadmap-quiz-generation-jobs/claim",
-                json={"workerId": worker_id, "leaseSeconds": 120},
+                json={"workerId": worker_id, "leaseSeconds": self._worker_lease_seconds},
             )
         except JavaBackendError as exc:
             if exc.status_code == 404:
@@ -137,7 +138,7 @@ class JavaBackendClient:
             response = await self._request(
                 "POST",
                 "/internal/roadmap-diagnostic-jobs/claim",
-                json={"workerId": worker_id, "leaseSeconds": 120},
+                json={"workerId": worker_id, "leaseSeconds": self._worker_lease_seconds},
             )
         except JavaBackendError as exc:
             if exc.status_code == 404:
@@ -173,7 +174,7 @@ class JavaBackendClient:
             response = await self._request(
                 "POST",
                 "/internal/roadmap-graduation-jobs/claim",
-                json={"workerId": worker_id, "leaseSeconds": 120},
+                json={"workerId": worker_id, "leaseSeconds": self._worker_lease_seconds},
             )
         except JavaBackendError as exc:
             if exc.status_code == 404:
@@ -220,7 +221,7 @@ class JavaBackendClient:
         await self._request(
             "POST",
             f"/internal/roadmap-quiz-generation-jobs/{job_id}/heartbeat",
-            json={"workerId": worker_id, "leaseToken": lease_token, "leaseSeconds": 120},
+            json={"workerId": worker_id, "leaseToken": lease_token, "leaseSeconds": self._worker_lease_seconds},
         )
 
     async def complete_roadmap_quiz_job(
@@ -252,7 +253,7 @@ class JavaBackendClient:
             response = await self._request(
                 "POST",
                 "/internal/coding-evaluation-jobs/claim",
-                json={"workerId": worker_id, "leaseSeconds": 120},
+                json={"workerId": worker_id, "leaseSeconds": self._worker_lease_seconds},
             )
         except JavaBackendError as exc:
             if exc.status_code == 404:
@@ -279,7 +280,7 @@ class JavaBackendClient:
         await self._request(
             "POST",
             f"/internal/coding-evaluation-jobs/{job_id}/heartbeat",
-            json={"workerId": worker_id, "leaseSeconds": 120},
+            json={"workerId": worker_id, "leaseSeconds": self._worker_lease_seconds},
         )
 
     async def fail_coding_evaluation_job(

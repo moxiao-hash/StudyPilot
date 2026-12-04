@@ -1,5 +1,6 @@
 package com.moxiao.studypilot.roadmap.application;
 
+import com.moxiao.studypilot.shared.jobs.JobClaimMetrics;
 import com.moxiao.studypilot.assessment.api.CreateQuizRequest;
 import com.moxiao.studypilot.assessment.application.QuizService;
 import com.moxiao.studypilot.roadmap.api.CompleteRoadmapQuizJobRequest;
@@ -21,11 +22,15 @@ public class RoadmapGraduationJobService {
     private final RoadmapStageGraduationService graduationService;
     private final QuizService quizService;
 
+    private final JobClaimMetrics claimMetrics;
+
     public RoadmapGraduationJobService(
+            JobClaimMetrics claimMetrics,
             RoadmapStageGraduationJpaRepository repository,
             RoadmapStageGraduationService graduationService,
             QuizService quizService
     ) {
+        this.claimMetrics = claimMetrics;
         this.repository = repository;
         this.graduationService = graduationService;
         this.quizService = quizService;
@@ -33,10 +38,10 @@ public class RoadmapGraduationJobService {
 
     @Transactional
     public RoadmapGraduationJobResponse claim(String workerId, int leaseSeconds) {
-        RoadmapStageGraduationEntity entity = repository.findClaimable(
-                        Instant.now(), PageRequest.of(0, 1)).stream().findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("暂无待生成阶段毕业测验"));
+        RoadmapStageGraduationEntity entity = claimMetrics.requireCandidate("graduation",
+                repository.findClaimable(Instant.now(), PageRequest.of(0, 1)), "暂无待生成阶段毕业测验");
         entity.claim(workerId, leaseSeconds, Instant.now());
+        claimMetrics.claimed("graduation");
         return response(entity);
     }
 

@@ -71,14 +71,15 @@ class ProactiveAutomationWorker:
             else max(1.0, lease_seconds / 3)
         )
 
-    async def run_once(self, at: datetime) -> bool:
+    async def run_once(self, at: datetime, worker_id: str | None = None) -> bool:
+        worker_id = worker_id or self._worker_id
         job = await self._java.claim_automation_job(
-            self._worker_id, self._lease_seconds
+            worker_id, self._lease_seconds
         )
         if job is None:
             return False
         try:
-            heartbeat = asyncio.create_task(self._heartbeat(job))
+            heartbeat = asyncio.create_task(self._heartbeat(job, worker_id))
             handler = asyncio.create_task(self._handle(job, at))
             try:
                 done, _ = await asyncio.wait(
@@ -95,7 +96,7 @@ class ProactiveAutomationWorker:
                 await asyncio.gather(heartbeat, handler, return_exceptions=True)
             await self._java.complete_automation_job(
                 job.id,
-                self._worker_id,
+                worker_id,
                 job.lease_token,
                 summary,
             )
@@ -103,18 +104,18 @@ class ProactiveAutomationWorker:
             # 错误正文可能包含外部服务细节或敏感内容，只写稳定、安全的摘要。
             await self._java.fail_automation_job(
                 job.id,
-                self._worker_id,
+                worker_id,
                 job.lease_token,
                 "主动自动化执行失败",
             )
         return True
 
-    async def _heartbeat(self, job: AutomationJob) -> None:
+    async def _heartbeat(self, job: AutomationJob, worker_id: str) -> None:
         while True:
             await asyncio.sleep(self._heartbeat_interval)
             await self._java.heartbeat_automation_job(
                 job.id,
-                self._worker_id,
+                worker_id,
                 job.lease_token,
                 self._lease_seconds,
             )

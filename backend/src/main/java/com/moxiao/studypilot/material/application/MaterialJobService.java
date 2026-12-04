@@ -1,5 +1,6 @@
 package com.moxiao.studypilot.material.application;
 
+import com.moxiao.studypilot.shared.jobs.JobClaimMetrics;
 import com.moxiao.studypilot.material.api.MaterialJobResponse;
 import com.moxiao.studypilot.material.api.CompleteMaterialJobRequest;
 import com.moxiao.studypilot.material.infrastructure.MaterialChunkEntity;
@@ -22,11 +23,15 @@ public class MaterialJobService {
     private final MaterialJpaRepository materialRepository;
     private final MaterialChunkJpaRepository chunkRepository;
 
+    private final JobClaimMetrics claimMetrics;
+
     public MaterialJobService(
+            JobClaimMetrics claimMetrics,
             MaterialProcessingJobJpaRepository jobRepository,
             MaterialJpaRepository materialRepository,
             MaterialChunkJpaRepository chunkRepository
     ) {
+        this.claimMetrics = claimMetrics;
         this.jobRepository = jobRepository;
         this.materialRepository = materialRepository;
         this.chunkRepository = chunkRepository;
@@ -35,14 +40,12 @@ public class MaterialJobService {
     @Transactional
     public MaterialJobResponse claim(String workerId, int leaseSeconds) {
         Instant now = Instant.now();
-        MaterialProcessingJobEntity job = jobRepository
-                .findClaimable(now, PageRequest.of(0, 1))
-                .stream()
-                .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("暂无待处理资料"));
+        MaterialProcessingJobEntity job = claimMetrics.requireCandidate("material",
+                jobRepository.findClaimable(now, PageRequest.of(0, 1)), "暂无待处理资料");
         job.claim(workerId, now.plusSeconds(leaseSeconds), now);
         MaterialEntity material = material(job.getMaterialId());
         material.markProcessing(now);
+        claimMetrics.claimed("material");
         return MaterialJobResponse.from(job, material);
     }
 

@@ -3,13 +3,15 @@ package com.moxiao.studypilot.roadmap.infrastructure;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "roadmap_stage_graduations")
+@Table(name = "roadmap_stage_graduations", indexes =
+        @Index(name = "idx_stage_graduation_claim_order", columnList = "created_at"))
 public class RoadmapStageGraduationEntity {
     @Id private String id;
     @Column(name = "owner_id", nullable = false) private String ownerId;

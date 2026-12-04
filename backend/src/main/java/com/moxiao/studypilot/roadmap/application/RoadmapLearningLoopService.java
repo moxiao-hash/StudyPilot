@@ -1,5 +1,6 @@
 package com.moxiao.studypilot.roadmap.application;
 
+import com.moxiao.studypilot.shared.jobs.JobClaimMetrics;
 import com.moxiao.studypilot.assessment.infrastructure.QuizAttemptJpaRepository;
 import com.moxiao.studypilot.assessment.infrastructure.QuizEntity;
 import com.moxiao.studypilot.assessment.infrastructure.QuizJpaRepository;
@@ -60,7 +61,10 @@ public class RoadmapLearningLoopService {
     private final RoadmapScheduleRefreshService scheduleRefreshService;
     private final QuizAttemptJpaRepository attemptRepository;
 
+    private final JobClaimMetrics claimMetrics;
+
     public RoadmapLearningLoopService(
+            JobClaimMetrics claimMetrics,
             UserRoadmapJpaRepository enrollmentRepository,
             UserRoadmapNodeJpaRepository stateRepository,
             RoadmapNodeCheckInJpaRepository checkInRepository,
@@ -75,6 +79,7 @@ public class RoadmapLearningLoopService {
             RoadmapScheduleRefreshService scheduleRefreshService,
             QuizAttemptJpaRepository attemptRepository
     ) {
+        this.claimMetrics = claimMetrics;
         this.enrollmentRepository = enrollmentRepository;
         this.stateRepository = stateRepository;
         this.checkInRepository = checkInRepository;
@@ -305,10 +310,10 @@ public class RoadmapLearningLoopService {
     public RoadmapQuizJobPayload claimQuizJob(String workerId, int leaseSeconds) {
         Instant now = Instant.now();
         leaseReaper.reapExhausted(now);
-        RoadmapQuizGenerationJobEntity job = jobRepository.findClaimable(now, PageRequest.of(0, 1))
-                .stream().findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("暂无待生成路线测验"));
+        RoadmapQuizGenerationJobEntity job = claimMetrics.requireCandidate("quiz",
+                jobRepository.findClaimable(now, PageRequest.of(0, 1)), "暂无待生成路线测验");
         job.claim(workerId, leaseSeconds, now);
+        claimMetrics.claimed("quiz");
         return payload(job);
     }
 

@@ -7,8 +7,10 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 
 public interface RoadmapStageGraduationJpaRepository
         extends JpaRepository<RoadmapStageGraduationEntity, String> {
@@ -22,6 +24,7 @@ public interface RoadmapStageGraduationJpaRepository
     Optional<RoadmapStageGraduationEntity> findByIdForUpdate(String id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             select g from RoadmapStageGraduationEntity g
             where g.attemptCount < 3 and g.quizId is null and

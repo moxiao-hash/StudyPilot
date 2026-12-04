@@ -25,13 +25,20 @@ def test_full_stack_is_private_persistent_and_health_checked() -> None:
     root = Path(__file__).resolve().parents[2]
     compose = (root / "infra" / "docker-compose.yml").read_text()
 
-    for service in ("mysql:", "backend:", "ai-service:", "web:", "prometheus:"):
+    for service in ("mysql:", "backend:", "qdrant:", "ai-service:", "web:", "prometheus:"):
         assert service in compose
     assert 'profiles: ["observability"]' in compose
     assert "JAVA_BACKEND_BASE_URL: http://backend:8081" in compose
     assert "AI_SERVICE_BASE_URL: http://ai-service:8000" in compose
     assert "AGENT_STATE_DB_PATH: /data/agent-state.sqlite3" in compose
-    assert "QDRANT_PATH: /data/qdrant" in compose
+    services = yaml.safe_load(compose)["services"]
+    qdrant = services["qdrant"]
+    assert qdrant["image"] == "qdrant/qdrant:v1.13.6"
+    assert qdrant["volumes"] == ["studypilot-qdrant-data:/qdrant/storage"]
+    assert "ports" not in qdrant
+    assert "/readyz" in qdrant["healthcheck"]["test"][-1]
+    assert services["ai-service"]["environment"]["QDRANT_URL"] == "http://qdrant:6333"
+    assert services["ai-service"]["depends_on"]["qdrant"] == {"condition": "service_healthy"}
     assert "studypilot-agent-data:/data" in compose
     assert "studypilot-hf-cache:/home/studypilot/.cache/huggingface" in compose
     assert '"127.0.0.1:${WEB_PORT:-5173}:8080"' in compose

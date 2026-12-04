@@ -4,7 +4,9 @@
 的模块中，避免应用入口随着功能增加而变成难以测试的大文件。
 """
 
+import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -41,6 +43,7 @@ from app.persistence.lifecycle import open_agent_persistence
 from app.providers.credentials import CredentialProvider, CredentialResolver, resolve_owner_model_config
 from app.providers.model_factory import ModelConfigurationError, create_chat_model
 from app.retrieval.factory import get_hybrid_index
+from app.scheduler.concurrent_runner import BoundedConcurrentJobRunner
 from app.scheduler.proactive_automation import ProactiveAutomationWorker
 from app.search.service import WebSearchService
 from app.search.tavily import TavilySearchClient
@@ -53,6 +56,25 @@ _coding_evaluation_worker: CodingEvaluationWorker | None = None
 _roadmap_quiz_worker: RoadmapQuizWorker | None = None
 _roadmap_diagnostic_worker: RoadmapDiagnosticWorker | None = None
 _roadmap_graduation_worker: RoadmapGraduationWorker | None = None
+
+_worker_runners: dict[str, BoundedConcurrentJobRunner] = {}
+_accepting_worker_polls = True
+
+
+async def drain_worker(
+    queue: str,
+    worker_id: str,
+    process_once: Callable[[str], Awaitable[bool]],
+    concurrency: int,
+    timeout: float,
+) -> None:
+    if not _accepting_worker_polls:
+        return
+    runner = _worker_runners.get(queue)
+    if runner is None:
+        runner = BoundedConcurrentJobRunner(queue, worker_id, process_once, concurrency, timeout)
+        _worker_runners[queue] = runner
+    await runner.drain()
 
 
 async def build_owner_material_analyzer(
@@ -92,7 +114,7 @@ async def build_owner_adjustment_service(
 
 
 async def run_nightly_adjustment_job() -> None:
-    """从 Java 租约队列领取一次主动任务，重启后可继续补跑。"""
+    """消费 Java 主动自动化租约队列。"""
 
     settings = get_settings()
     try:
@@ -101,12 +123,17 @@ async def run_nightly_adjustment_job() -> None:
         async def service_for(owner_id: str):
             return await build_owner_adjustment_service(owner_id, settings, java)
 
-        runner = ProactiveAutomationWorker(
+        worker = ProactiveAutomationWorker(
             java,
             worker_id=settings.automation_worker_id,
             adjustment_service_factory=service_for,
         )
-        await runner.run_once(datetime.now(UTC))
+
+        async def process(worker_id: str) -> bool:
+            return await worker.run_once(datetime.now(UTC), worker_id)
+
+        await drain_worker("automation", settings.automation_worker_id, process,
+                           settings.automation_worker_concurrency, settings.worker_job_timeout_seconds)
     except ModelConfigurationError:
         logger.warning("未配置模型，跳过本轮夜间计划调整")
     except Exception:
@@ -114,7 +141,7 @@ async def run_nightly_adjustment_job() -> None:
 
 
 async def run_material_processing_job() -> None:
-    """领取至多一个持久化资料任务，避免一次轮询长时间占用事件循环。"""
+    """消费资料解析队列。"""
 
     settings = get_settings()
     global _material_processing_service
@@ -130,13 +157,19 @@ async def run_material_processing_job() -> None:
                 None,
                 analyzer_factory=analyzer_for,
                 worker_id=settings.material_worker_id,
+                lease_seconds=settings.worker_job_lease_seconds,
                 index=get_hybrid_index(
                     settings.qdrant_path,
                     settings.fastembed_cache_path,
+                    qdrant_url=settings.qdrant_url,
+                    api_key=settings.qdrant_api_key,
+                    timeout=settings.qdrant_timeout_seconds,
                 ),
                 web_fetcher=SafeWebFetcher(),
             )
-        await _material_processing_service.process_once()
+        await drain_worker("material", settings.material_worker_id,
+                           _material_processing_service.process_once,
+                           settings.material_worker_concurrency, settings.worker_job_timeout_seconds)
     except ModelConfigurationError:
         logger.warning("未配置模型，暂不处理普通资料")
     except Exception:
@@ -161,7 +194,9 @@ async def run_coding_evaluation_job() -> None:
                 evaluator_factory=evaluator_for,
                 worker_id=settings.coding_evaluation_worker_id,
             )
-        await _coding_evaluation_worker.process_once()
+        await drain_worker("coding", settings.coding_evaluation_worker_id,
+                           _coding_evaluation_worker.process_once,
+                           settings.coding_worker_concurrency, settings.worker_job_timeout_seconds)
     except ModelConfigurationError:
         logger.warning("未配置模型，暂不评估代码文本")
     except Exception:
@@ -169,7 +204,7 @@ async def run_coding_evaluation_job() -> None:
 
 
 async def run_roadmap_quiz_job() -> None:
-    """领取至多一个持久化路线节点测验任务。"""
+    """并发消费路线测验、诊断和毕业测验队列。"""
 
     settings = get_settings()
     global _roadmap_quiz_worker, _roadmap_diagnostic_worker, _roadmap_graduation_worker
@@ -200,7 +235,6 @@ async def run_roadmap_quiz_job() -> None:
                 worker_id=settings.roadmap_quiz_worker_id,
                 model_name=settings.model_name,
             )
-        await _roadmap_quiz_worker.process_once()
         if _roadmap_diagnostic_worker is None:
             diagnostic_java = JavaBackendClient(settings)
             diagnostic_resolver = CredentialResolver(diagnostic_java, settings)
@@ -220,7 +254,6 @@ async def run_roadmap_quiz_job() -> None:
                 worker_id=settings.roadmap_quiz_worker_id + "-diagnostic",
                 model_name=settings.model_name,
             )
-        await _roadmap_diagnostic_worker.process_once()
         if _roadmap_graduation_worker is None:
             graduation_java = JavaBackendClient(settings)
             graduation_resolver = CredentialResolver(graduation_java, settings)
@@ -240,7 +273,15 @@ async def run_roadmap_quiz_job() -> None:
                 worker_id=settings.roadmap_quiz_worker_id + "-graduation",
                 model_name=settings.model_name,
             )
-        await _roadmap_graduation_worker.process_once()
+        await asyncio.gather(*(
+            drain_worker(queue, base_id, worker.process_once,
+                         settings.roadmap_quiz_worker_concurrency, settings.worker_job_timeout_seconds)
+            for queue, base_id, worker in (
+                ("quiz", settings.roadmap_quiz_worker_id, _roadmap_quiz_worker),
+                ("diagnostic", settings.roadmap_quiz_worker_id + "-diagnostic", _roadmap_diagnostic_worker),
+                ("graduation", settings.roadmap_quiz_worker_id + "-graduation", _roadmap_graduation_worker),
+            )
+        ))
     except ModelConfigurationError:
         logger.warning("未配置模型，暂不生成路线节点测验")
     except Exception:
@@ -297,6 +338,7 @@ async def lifespan(application: FastAPI):
             max_instances=1,
             replace_existing=True,
         )
+        _accepting_worker_polls = True
         scheduler.start()
         scheduler_started = True
         yield
@@ -304,15 +346,24 @@ async def lifespan(application: FastAPI):
         original_error = exc
         raise
     finally:
-        _roadmap_quiz_worker = None
-        _roadmap_diagnostic_worker = None
-        _roadmap_graduation_worker = None
+        _accepting_worker_polls = False
+        _roadmap_quiz_worker = _roadmap_diagnostic_worker = _roadmap_graduation_worker = None
+        _material_processing_service = _coding_evaluation_worker = None
         cleanup_errors: list[Exception] = []
         if scheduler_started and scheduler is not None:
+            try:
+                scheduler.pause()
+                await asyncio.gather(*(
+                    runner.shutdown(timeout=settings.worker_job_timeout_seconds)
+                    for runner in _worker_runners.values()
+                ))
+            except Exception as exc:
+                cleanup_errors.append(exc)
             try:
                 scheduler.shutdown(wait=False)
             except Exception as exc:
                 cleanup_errors.append(exc)
+        _worker_runners.clear()
         # 优雅关停前排空已派发但未完成的用量上报，避免成功的模型调用丢失计费证据。
         try:
             await drain_pending_usage_reports()

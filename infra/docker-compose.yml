@@ -89,6 +89,25 @@ services:
       backend-2:
         condition: service_healthy
 
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    volumes:
+      - studypilot-qdrant-data:/qdrant/storage
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/6333;
+          printf 'GET /readyz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n' >&3;
+          read -r status <&3;
+          [[ "$$status" == HTTP/*' 200 '* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   ai-service:
     build:
       context: ../ai-service
@@ -97,7 +116,7 @@ services:
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set INTERNAL_SERVICE_TOKEN in infra/.env}
       LANGGRAPH_AES_KEY: ${LANGGRAPH_AES_KEY:?set LANGGRAPH_AES_KEY in infra/.env}
       AGENT_STATE_DB_PATH: /data/agent-state.sqlite3
-      QDRANT_PATH: /data/qdrant
+      QDRANT_URL: http://qdrant:6333
       FASTEMBED_CACHE_PATH: /cache/fastembed
       AGENT_WORKER_COUNT: "1"
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
@@ -110,6 +129,8 @@ services:
       - studypilot-fastembed-cache:/cache/fastembed
     depends_on:
       backend:
+        condition: service_healthy
+      qdrant:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
@@ -157,6 +178,7 @@ volumes:
   studypilot-mysql-data:
   studypilot-backend-data:
   studypilot-agent-data:
+  studypilot-qdrant-data:
   studypilot-hf-cache:
   studypilot-fastembed-cache:
   studypilot-prometheus-data:

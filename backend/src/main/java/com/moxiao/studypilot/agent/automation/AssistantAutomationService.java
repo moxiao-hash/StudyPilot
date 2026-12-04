@@ -1,5 +1,6 @@
 package com.moxiao.studypilot.agent.automation;
 
+import com.moxiao.studypilot.shared.jobs.JobClaimMetrics;
 import com.moxiao.studypilot.agent.api.CreateAgentExecutionRequest;
 import com.moxiao.studypilot.agent.api.UpdateAgentExecutionRequest;
 import com.moxiao.studypilot.agent.application.AgentGovernanceService;
@@ -39,7 +40,10 @@ public class AssistantAutomationService {
     private final NotificationService notificationService;
     private final AgentGovernanceService governanceService;
 
+    private final JobClaimMetrics claimMetrics;
+
     public AssistantAutomationService(
+            JobClaimMetrics claimMetrics,
             AssistantAutomationRuleJpaRepository ruleRepository,
             AssistantAutomationSettingsJpaRepository settingsRepository,
             AssistantAutomationJobJpaRepository jobRepository,
@@ -48,6 +52,7 @@ public class AssistantAutomationService {
             NotificationService notificationService,
             AgentGovernanceService governanceService
     ) {
+        this.claimMetrics = claimMetrics;
         this.ruleRepository = ruleRepository;
         this.settingsRepository = settingsRepository;
         this.jobRepository = jobRepository;
@@ -197,8 +202,10 @@ public class AssistantAutomationService {
             job.claim(workerId, UUID.randomUUID().toString(), execution.getId(),
                     now.plusSeconds(leaseSeconds), now);
             audit(job.getOwnerId(), "AUTOMATION_JOB_CLAIMED", job.getId(), workerId);
+            claimMetrics.claimed("automation");
             return job;
         }
+        claimMetrics.empty("automation");
         return null;
     }
 

@@ -6,12 +6,14 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 
 @Entity
-@Table(name = "assistant_automation_jobs")
+@Table(name = "assistant_automation_jobs", indexes =
+        @Index(name = "idx_assistant_automation_job_claim_order", columnList = "scheduled_for, created_at"))
 public class AssistantAutomationJobEntity {
 
     @Id

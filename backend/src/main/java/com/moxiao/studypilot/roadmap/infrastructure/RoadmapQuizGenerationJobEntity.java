@@ -7,13 +7,15 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "roadmap_quiz_generation_jobs")
+@Table(name = "roadmap_quiz_generation_jobs", indexes =
+        @Index(name = "idx_roadmap_quiz_job_claim_order", columnList = "created_at, retry_sequence"))
 public class RoadmapQuizGenerationJobEntity {
     @Id
     @Column(nullable = false, length = 36)

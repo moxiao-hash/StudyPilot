@@ -1,12 +1,15 @@
-"""使用 Qdrant dense + sparse 向量和 RRF 的本地混合索引。"""
+"""使用 Qdrant dense + sparse 向量和 RRF 的混合索引。"""
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from threading import RLock
 from typing import Protocol
 from uuid import NAMESPACE_URL, uuid5
 
 from fastembed import SparseTextEmbedding, TextEmbedding
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from app.material.models import MaterialChunk
 from app.retrieval.models import IndexMaterial, RetrievedEvidence
@@ -67,10 +70,12 @@ class QdrantHybridIndex:
         embeddings: EmbeddingProvider,
         *,
         collection_name: str = "studypilot_material_chunks",
+        local: bool = True,
     ) -> None:
         self._client = client
         self._embeddings = embeddings
         self._collection = collection_name
+        self._access = RLock() if local else nullcontext()
         self._ensure_collection()
 
     @classmethod
@@ -83,8 +88,22 @@ class QdrantHybridIndex:
         if cache_dir is not None:
             Path(cache_dir).mkdir(parents=True, exist_ok=True)
         return cls(
-            QdrantClient(path=path),
+            QdrantClient(path=path, force_disable_check_same_thread=True),
             FastEmbedProvider(cache_dir=cache_dir),
+        )
+
+    @classmethod
+    def remote(
+        cls,
+        url: str,
+        api_key: str | None = None,
+        cache_dir: str | None = None,
+        timeout: float = 10.0,
+    ) -> "QdrantHybridIndex":
+        return cls(
+            QdrantClient(url=url, api_key=api_key, timeout=timeout),
+            FastEmbedProvider(cache_dir=cache_dir),
+            local=False,
         )
 
     def upsert(
@@ -121,7 +140,8 @@ class QdrantHybridIndex:
             )
             for chunk, vector in zip(chunks, vectors, strict=True)
         ]
-        self._client.upsert(self._collection, points=points, wait=True)
+        with self._access:
+            self._client.upsert(self._collection, points=points, wait=True)
 
     def search(
         self,
@@ -139,30 +159,31 @@ class QdrantHybridIndex:
                 )
             ]
         )
-        results = self._client.query_points(
-            collection_name=self._collection,
-            prefetch=[
-                models.Prefetch(
-                    query=vector.dense,
-                    using="dense",
-                    filter=owner_filter,
-                    limit=max(limit * 3, 20),
-                ),
-                models.Prefetch(
-                    query=models.SparseVector(
-                        indices=vector.sparse.indices,
-                        values=vector.sparse.values,
+        with self._access:
+            results = self._client.query_points(
+                collection_name=self._collection,
+                prefetch=[
+                    models.Prefetch(
+                        query=vector.dense,
+                        using="dense",
+                        filter=owner_filter,
+                        limit=max(limit * 3, 20),
                     ),
-                    using="sparse",
-                    filter=owner_filter,
-                    limit=max(limit * 3, 20),
-                ),
-            ],
-            query=models.FusionQuery(fusion=models.Fusion.RRF),
-            query_filter=owner_filter,
-            limit=limit,
-            with_payload=True,
-        ).points
+                    models.Prefetch(
+                        query=models.SparseVector(
+                            indices=vector.sparse.indices,
+                            values=vector.sparse.values,
+                        ),
+                        using="sparse",
+                        filter=owner_filter,
+                        limit=max(limit * 3, 20),
+                    ),
+                ],
+                query=models.FusionQuery(fusion=models.Fusion.RRF),
+                query_filter=owner_filter,
+                limit=limit,
+                with_payload=True,
+            ).points
         evidence = [
             RetrievedEvidence(
                 material_id=str(point.payload["materialId"]),
@@ -184,17 +205,21 @@ class QdrantHybridIndex:
     def _ensure_collection(self) -> None:
         if self._client.collection_exists(self._collection):
             return
-        self._client.create_collection(
-            collection_name=self._collection,
-            vectors_config={
-                "dense": models.VectorParams(
-                    size=self._embeddings.dimension,
-                    distance=models.Distance.COSINE,
-                )
-            },
-            sparse_vectors_config={
-                "sparse": models.SparseVectorParams(
-                    index=models.SparseIndexParams(on_disk=False)
-                )
-            },
-        )
+        try:
+            self._client.create_collection(
+                collection_name=self._collection,
+                vectors_config={
+                    "dense": models.VectorParams(
+                        size=self._embeddings.dimension,
+                        distance=models.Distance.COSINE,
+                    )
+                },
+                sparse_vectors_config={
+                    "sparse": models.SparseVectorParams(
+                        index=models.SparseIndexParams(on_disk=False)
+                    )
+                },
+            )
+        except UnexpectedResponse as exc:
+            if exc.status_code != 409 or not self._client.collection_exists(self._collection):
+                raise

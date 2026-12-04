@@ -5,9 +5,10 @@
 """
 
 from functools import lru_cache
+from math import ceil
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +38,14 @@ class Settings(BaseSettings):
     coding_evaluation_worker_id: str = "studypilot-ai-coding-local"
     roadmap_quiz_interval_seconds: int = 5
     roadmap_quiz_worker_id: str = "studypilot-ai-roadmap-quiz-local"
+    material_worker_concurrency: int = Field(default=4, ge=1)
+    coding_worker_concurrency: int = Field(default=4, ge=1)
+    roadmap_quiz_worker_concurrency: int = Field(default=4, ge=1)
+    automation_worker_concurrency: int = Field(default=2, ge=1)
+    worker_job_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+    qdrant_url: str = ""
+    qdrant_api_key: SecretStr = SecretStr("")
+    qdrant_timeout_seconds: float = Field(default=10.0, gt=0)
     qdrant_path: str = "./data/qdrant"
     fastembed_cache_path: str = "./data/fastembed"
     tavily_api_key: SecretStr = SecretStr("")
@@ -63,6 +72,12 @@ class Settings(BaseSettings):
         """只暴露是否配置 Key，不暴露 Key 的实际内容。"""
 
         return bool(self.deepseek_api_key.get_secret_value())
+
+
+    @property
+    def worker_job_lease_seconds(self) -> int:
+        # Java accepts leases up to 600s. Keep the lease valid for the full attempt.
+        return max(120, ceil(self.worker_job_timeout_seconds))
 
 
 @lru_cache

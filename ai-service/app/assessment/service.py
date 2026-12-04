@@ -280,8 +280,9 @@ class RoadmapQuizWorker:
         self._model_name = model_name
         self._heartbeat_interval_seconds = heartbeat_interval_seconds
 
-    async def process_once(self) -> bool:
-        job = await self._backend.claim_roadmap_quiz_job(self._worker_id)
+    async def process_once(self, worker_id: str | None = None) -> bool:
+        worker_id = worker_id or self._worker_id
+        job = await self._backend.claim_roadmap_quiz_job(worker_id)
         if job is None:
             return False
         job_id = job["id"]
@@ -289,11 +290,11 @@ class RoadmapQuizWorker:
         stop_heartbeat = asyncio.Event()
         lease_lost = asyncio.Event()
         heartbeat = asyncio.create_task(
-            self._heartbeat(job_id, lease_token, stop_heartbeat, lease_lost)
+            self._heartbeat(job_id, worker_id, lease_token, stop_heartbeat, lease_lost)
         )
         try:
             context = await self._backend.get_roadmap_quiz_context(
-                job_id, self._worker_id, lease_token
+                job_id, worker_id, lease_token
             )
             sources = self._catalog_sources(context)
             if self._is_explicitly_time_sensitive(context):
@@ -333,13 +334,13 @@ class RoadmapQuizWorker:
             }
             try:
                 await self._backend.complete_roadmap_quiz_job(
-                    job_id, self._worker_id, lease_token, quiz_payload
+                    job_id, worker_id, lease_token, quiz_payload
                 )
             except JavaBackendError as exc:
                 if exc.status_code is not None:
                     raise
                 await self._backend.complete_roadmap_quiz_job(
-                    job_id, self._worker_id, lease_token, quiz_payload
+                    job_id, worker_id, lease_token, quiz_payload
                 )
         except RoadmapQuizLeaseLostError:
             logger.info("路线测验任务租约已失效，停止生成: %s", job_id)
@@ -347,7 +348,7 @@ class RoadmapQuizWorker:
             try:
                 await self._backend.fail_roadmap_quiz_job(
                     job_id,
-                    self._worker_id,
+                    worker_id,
                     lease_token,
                     humanize_quiz_generation_error(exc),
                 )
@@ -361,6 +362,7 @@ class RoadmapQuizWorker:
     async def _heartbeat(
         self,
         job_id: str,
+        worker_id: str,
         lease_token: str,
         stopped: asyncio.Event,
         lease_lost: asyncio.Event,
@@ -374,7 +376,7 @@ class RoadmapQuizWorker:
             except TimeoutError:
                 try:
                     await self._backend.heartbeat_roadmap_quiz_job(
-                        job_id, self._worker_id, lease_token
+                        job_id, worker_id, lease_token
                     )
                 except JavaBackendError as exc:
                     if exc.status_code in {404, 409}:
@@ -532,9 +534,10 @@ class RoadmapDiagnosticWorker:
         self._model_name = model_name
         self._job_kind = job_kind
 
-    async def process_once(self) -> bool:
+    async def process_once(self, worker_id: str | None = None) -> bool:
+        worker_id = worker_id or self._worker_id
         claim = getattr(self._backend, f"claim_roadmap_{self._job_kind}_job")
-        job = await claim(self._worker_id)
+        job = await claim(worker_id)
         if job is None:
             return False
         job_id = job["id"]
@@ -586,7 +589,7 @@ class RoadmapDiagnosticWorker:
             )
             await complete(
                 job_id,
-                self._worker_id,
+                worker_id,
                 lease_token,
                 {
                     "title": generated.title,
@@ -599,7 +602,7 @@ class RoadmapDiagnosticWorker:
                 fail = getattr(self._backend, f"fail_roadmap_{self._job_kind}_job")
                 await fail(
                     job_id,
-                    self._worker_id,
+                    worker_id,
                     lease_token,
                     humanize_quiz_generation_error(exc),
                 )

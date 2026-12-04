@@ -79,17 +79,18 @@ class CodingEvaluationWorker:
         self._evaluator_factory = evaluator_factory
         self._worker_id = worker_id
 
-    async def process_once(self) -> bool:
-        job = await self._java.claim_coding_evaluation_job(self._worker_id)
+    async def process_once(self, worker_id: str | None = None) -> bool:
+        worker_id = worker_id or self._worker_id
+        job = await self._java.claim_coding_evaluation_job(worker_id)
         if job is None:
             return False
         await self._java.heartbeat_coding_evaluation_job(
             job["jobId"],
-            self._worker_id,
+            worker_id,
         )
         stop_heartbeat = asyncio.Event()
         heartbeat_task = asyncio.create_task(
-            self._maintain_lease(job["jobId"], stop_heartbeat)
+            self._maintain_lease(job["jobId"], worker_id, stop_heartbeat)
         )
         try:
             evaluator = self._evaluator
@@ -101,7 +102,7 @@ class CodingEvaluationWorker:
             await self._java.complete_coding_evaluation_job(
                 job["jobId"],
                 {
-                    "workerId": self._worker_id,
+                    "workerId": worker_id,
                     "evaluations": [
                         item.model_dump(by_alias=True, mode="json")
                         for item in result.evaluations
@@ -113,7 +114,7 @@ class CodingEvaluationWorker:
             await self._java.fail_coding_evaluation_job(
                 job["jobId"],
                 {
-                    "workerId": self._worker_id,
+                    "workerId": worker_id,
                     "error": f"代码文本评估失败: {type(exc).__name__}",
                 },
             )
@@ -125,6 +126,7 @@ class CodingEvaluationWorker:
     async def _maintain_lease(
         self,
         job_id: str,
+        worker_id: str,
         stop: asyncio.Event,
     ) -> None:
         """模型调用期间每 30 秒续租；第一次在评估前立即执行。"""
@@ -135,5 +137,5 @@ class CodingEvaluationWorker:
             except TimeoutError:
                 await self._java.heartbeat_coding_evaluation_job(
                     job_id,
-                    self._worker_id,
+                    worker_id,
                 )

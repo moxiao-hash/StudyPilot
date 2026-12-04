@@ -18,14 +18,16 @@ async def test_scheduler_runner_builds_one_durable_owner_scoped_roadmap_worker(
         def __init__(self, backend, generator, web_search, **kwargs) -> None:
             constructed.append((backend, generator, web_search, kwargs))
 
-        async def process_once(self) -> bool:
-            return True
+        async def process_once(self, worker_id: str) -> bool:
+            assert worker_id.startswith("roadmap-worker-test-slot-")
+            return False
 
     settings = Settings(_env_file=None, roadmap_quiz_worker_id="roadmap-worker-test")
     monkeypatch.setattr(main_module, "get_settings", lambda: settings)
     monkeypatch.setattr(main_module, "JavaBackendClient", FakeJava)
     monkeypatch.setattr(main_module, "RoadmapQuizWorker", FakeWorker, raising=False)
     monkeypatch.setattr(main_module, "_roadmap_quiz_worker", None, raising=False)
+    monkeypatch.setattr(main_module, "_worker_runners", {})
 
     runner = getattr(main_module, "run_roadmap_quiz_job", None)
     assert runner is not None, "应用调度器尚未接入路线节点测验 worker"

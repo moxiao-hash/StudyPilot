@@ -163,7 +163,7 @@ async def test_owner_scoped_quiz_services_uses_resolved_model_config(
 
     monkeypatch.setattr("app.api.quiz_generation.CredentialResolver", FakeResolver)
     monkeypatch.setattr("app.api.quiz_generation.create_chat_model", fake_create_chat_model)
-    monkeypatch.setattr("app.api.quiz_generation.get_hybrid_index", lambda *_a: object())
+    monkeypatch.setattr("app.api.quiz_generation.get_hybrid_index", lambda *_a, **_kw: object())
     monkeypatch.setattr("app.api.quiz_generation.AsyncHybridRetriever", lambda _i: object())
     monkeypatch.setattr("app.api.quiz_generation.TavilySearchClient", lambda *_a, **_k: object())
     monkeypatch.setattr("app.api.quiz_generation.WebSearchService", lambda *_a: object())

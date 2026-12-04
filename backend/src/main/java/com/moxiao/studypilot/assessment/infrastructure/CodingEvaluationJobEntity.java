@@ -3,12 +3,14 @@ package com.moxiao.studypilot.assessment.infrastructure;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 
 @Entity
-@Table(name = "coding_evaluation_jobs")
+@Table(name = "coding_evaluation_jobs", indexes =
+        @Index(name = "idx_coding_job_claim_order", columnList = "created_at"))
 public class CodingEvaluationJobEntity {
     @Id
     private String id;
@@ -39,11 +41,6 @@ public class CodingEvaluationJobEntity {
         this.attemptCount = 0;
         this.createdAt = now;
         this.updatedAt = now;
-    }
-
-    public boolean claimable(Instant now) {
-        return status.equals("PENDING")
-                || (status.equals("PROCESSING") && leaseUntil != null && leaseUntil.isBefore(now));
     }
 
     public void claim(String workerId, int leaseSeconds, Instant now) {
