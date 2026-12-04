@@ -16,11 +16,13 @@ import os
 import secrets
 import threading
 import time
+from collections import Counter
+from datetime import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from .errors import CancelBlocked, Conflict, NotFound, SequenceExpired, UpstreamFailed
+from .errors import CancelBlocked, Conflict, NotFound, SequenceExpired, UpstreamFailed, WorkerCapacityConflict
 
 STATE_VERSION = 1
 
@@ -55,17 +57,36 @@ class SessionManager:
         state_dir: Path,
         worker_limit: int = 4,
         queue_limit: int = 200,
-        idle_seconds: int = 1800,
+        idle_seconds: float = 1800,
+        *,
+        per_owner_worker_limit: int | None = None,
+        reclaim_grace_seconds: float = 10.0,
+        on_capacity_change: Callable[[], None] | None = None,
     ) -> None:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
+        if worker_limit < 1 or (per_owner_worker_limit is not None and per_owner_worker_limit < 1):
+            raise ValueError('worker limits must be positive')
+        if min(idle_seconds, reclaim_grace_seconds) < 0:
+            raise ValueError('worker time limits must be nonnegative')
         self.worker_limit = worker_limit
+        self.per_owner_worker_limit = per_owner_worker_limit
+        self.reclaim_grace_seconds = reclaim_grace_seconds
         if queue_limit < 1:
             raise ValueError("queue_limit must be positive")
         self.queue_limit = queue_limit  # per-client delivery batch; durable history has no queue cap
         self.idle_seconds = idle_seconds
         self._lock = threading.RLock()
-        self._workers_in_use = 0  # �(public worker counter; per-session workers)
+        self._active: dict[str, tuple[str, str, float]] = {}
+        self._active_by_owner: Counter[str] = Counter()
+        self._busy: Counter[str] = Counter()
+        self._running = 0
+        self._on_capacity_change = on_capacity_change
+        self.suspended_total = 0
+        for path in self.state_dir.glob('*/state.json'):
+            rec = self.get(path.parent.name)
+            if rec is not None:
+                self._index(rec)
 
     def _sess_dir(self, sid: str) -> Path:
         return self.state_dir / sid
@@ -81,11 +102,10 @@ class SessionManager:
         # 一业务 session 一隔离 worker；id 派生自 session，保证不跨 session 污染
         return f"wk-{sid.split('sess-', 1)[-1]}"
 
-    def create(self, owner: str, config_version: str) -> SessionRecord:
+    def create(self, owner: str, config_version: str, *, business_owner: str | None = None,
+               reclaim: bool = True) -> SessionRecord:
         with self._lock:
-            active = self._count_active_workers()
-            if active + 1 > self.worker_limit:
-                raise Conflict(f"worker instance limit reached: {active}/{self.worker_limit}")
+            self._require_capacity(business_owner or owner, reclaim=reclaim)
             sid = self._new_session_id()
             self._sess_dir(sid).mkdir(parents=True, exist_ok=True)
             rec = SessionRecord(
@@ -101,61 +121,115 @@ class SessionManager:
                 created_at=_now_iso(),
                 updated_at=_now_iso(),
             )
+            if business_owner:
+                rec.extra['businessOwner'] = business_owner
             self._write_state(rec)
             return rec
 
-    def _reclaim_oldest_ready(
-        self, grace_seconds: float = 10.0, now: float | None = None, *, business_owner: str | None = None,
-    ) -> str | None:
-        """当达到 worker 实例上限时，有界回收最老的一个 READY 会话（关闭释放槽位）。"""
+    def _require_capacity(self, owner: str, *, reclaim: bool = True) -> None:
+        active = len(self._active)
+        global_needed = max(0, active + 1 - self.worker_limit)
+        owner_needed = (max(0, self._active_by_owner[owner] + 1 - self.per_owner_worker_limit)
+                        if self.per_owner_worker_limit is not None else 0)
+        needed = max(global_needed, owner_needed)
+        if not needed:
+            return
+        if not reclaim:
+            raise WorkerCapacityConflict(f'worker instance limit reached: {active}/{self.worker_limit}')
+
+        own = []
+        others = []
+        for sid, (principal, status, updated) in self._active.items():
+            if status == 'READY' and sid not in self._busy:
+                (own if principal == owner else others).append((updated, sid))
+        if len(own) < owner_needed:
+            raise WorkerCapacityConflict('per-owner worker instance limit reached')
+
+        victims = sorted(own)[:needed]
+        if len(victims) < needed:
+            additional = needed - len(victims)
+            cross_owner = sorted(others)[:additional]
+            if len(cross_owner) < additional:
+                raise WorkerCapacityConflict(f'worker instance limit reached: {active}/{self.worker_limit}')
+            retry_in = cross_owner[-1][0] + self.reclaim_grace_seconds - time.time()
+            if retry_in > 0:
+                raise WorkerCapacityConflict('idle workers are within the cross-owner grace period',
+                                             retry_in=retry_in)
+            victims.extend(cross_owner)
+        for _, sid in victims:
+            self._suspend(self._require(sid), 'worker limit reclaim')
+
+    def _reclaim_oldest_ready(self, grace_seconds: float = 0, now: float | None = None,
+                              *, owner: str | None = None) -> str | None:
         with self._lock:
-            t = now if now is not None else time.time()
-            import datetime
-            candidates = []
-            if not self.state_dir.is_dir():
+            cutoff = (time.time() if now is None else now) - grace_seconds
+            oldest = min(
+                ((updated, sid) for sid, (principal, status, updated) in self._active.items()
+                 if status == 'READY' and sid not in self._busy and updated <= cutoff
+                 and (owner is None or owner == principal)),
+                default=None,
+            )
+            if oldest is None:
                 return None
-            for child in self.state_dir.iterdir():
-                st_path = child / "state.json"
-                if not st_path.exists():
-                    continue
-                try:
-                    raw = json.loads(st_path.read_text())
-                except Exception:
-                    continue
-                if (raw.get("extra") or {}).get("businessOwner") != business_owner:
-                    continue
-                if raw.get("status") == "READY":
-                    updated_str = raw.get("updatedAt", raw.get("createdAt"))
-                    try:
-                        updated = datetime.datetime.fromisoformat(updated_str.replace("Z", "+00:00")).timestamp()
-                    except Exception:
-                        continue
-                    if t - updated >= grace_seconds:
-                        candidates.append((updated, raw["sessionId"], st_path, raw))
-            if not candidates:
-                return None
-            candidates.sort(key=lambda x: x[0])
-            _, sid, st_path, raw = candidates[0]
-            with self._lock:
-                raw["status"] = "CLOSED"
-                raw["updatedAt"] = _now_iso()
-                raw["extra"] = {**(raw.get("extra") or {}), "evicted": "worker limit reclaim"}
-                tmp = st_path.with_suffix(".json.tmp")
-                tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-                os.replace(tmp, st_path)
+            sid = oldest[1]
+            self._suspend(self._require(sid), 'worker limit reclaim')
             return sid
 
-    def _count_active_workers(self) -> int:
-        n = 0
-        if self.state_dir.is_dir():
-            for child in self.state_dir.iterdir():
-                st_path = child / "state.json"
-                if st_path.exists():
-                    with open(st_path) as f:
-                        st = json.load(f)
-                    if st.get("status") not in ("CLOSED", "LOST"):
-                        n += 1
-        return n
+    def _suspend(self, rec: SessionRecord, reason: str) -> None:
+        rec.status = 'LOST'
+        rec.worker_pid = None
+        rec.extra['suspendedReason'] = reason
+        if reason == 'idle timeout':
+            rec.extra['lostDetail'] = 'sweep: idle timeout'
+        rec.updated_at = _now_iso()
+        self._write_state(rec)
+        self.suspended_total += 1
+
+    def pin(self, sid: str) -> None:
+        with self._lock:
+            if sid in self._busy:
+                raise Conflict(f'session {sid} has a worker operation in progress')
+            self._busy[sid] = 1
+
+    def protect(self, sid: str) -> None:
+        with self._lock:
+            self._busy[sid] += 1
+
+    def unpin(self, sid: str) -> None:
+        with self._lock:
+            self._busy[sid] -= 1
+            if self._busy[sid]:
+                return
+            del self._busy[sid]
+            if self._on_capacity_change:
+                self._on_capacity_change()
+
+    def _index(self, rec: SessionRecord) -> None:
+        old = self._active.pop(rec.session_id, None)
+        if old is not None:
+            owner, status, _ = old
+            self._active_by_owner[owner] -= 1
+            if self._active_by_owner[owner] == 0:
+                del self._active_by_owner[owner]
+            self._running -= status in ('RUNNING', 'CANCELLING')
+        if rec.status in ('READY', 'RUNNING', 'CANCELLING'):
+            owner = rec.extra.get('businessOwner') or rec.owner
+            self._active[rec.session_id] = (owner, rec.status, datetime.fromisoformat(rec.updated_at).timestamp())
+            self._active_by_owner[owner] += 1
+            self._running += rec.status in ('RUNNING', 'CANCELLING')
+        if (old is not None and rec.status != old[1] and self._on_capacity_change
+                and rec.status in ('READY', 'LOST', 'CLOSED')):
+            self._on_capacity_change()
+
+    def _count_active_workers(self, owner: str | None = None) -> int:
+        with self._lock:
+            return len(self._active) if owner is None else self._active_by_owner[owner]
+
+    def capacity_snapshot(self) -> dict:
+        with self._lock:
+            return {'workerLimit': self.worker_limit, 'perOwnerWorkerLimit': self.per_owner_worker_limit,
+                    'activeWorkers': len(self._active), 'runningWorkers': self._running,
+                    'suspendedTotal': self.suspended_total}
 
     def _write_state(self, rec: SessionRecord) -> None:
         payload = {
@@ -175,6 +249,7 @@ class SessionManager:
         }
         self._atomic_write(self._state_path(rec.session_id),
                            json.dumps(payload, ensure_ascii=False, indent=1))
+        self._index(rec)
 
     # --------------------------------------------------------------------- get
     def get(self, sid: str) -> SessionRecord | None:
@@ -205,7 +280,7 @@ class SessionManager:
         return rec
 
     # ------------------------------------------------------------------ resume
-    def open_for_resume(self, sid: str, owner: str) -> SessionRecord:
+    def open_for_resume(self, sid: str, owner: str, *, pin: bool = False) -> SessionRecord:
         """重启恢复：原 session ID resume，不重发旧 prompt。
 
         CLOSED 是持久终态（H01 契约 SESSION_CLOSED 后不可恢复），立即拒绝，不改变状态；
@@ -213,6 +288,8 @@ class SessionManager:
         仅当会话此前不处于活跃态（LOST/需要重新准入）时才申请额外槽位与有界准入。
         """
         with self._lock:
+            if pin and sid in self._busy:
+                raise Conflict(f'session {sid} has a worker operation in progress')
             rec = self._require(sid)
             if rec.owner != owner:
                 raise NotFound(f"unknown session {sid}")
@@ -220,16 +297,15 @@ class SessionManager:
                 raise Conflict(f"session {sid} ended with a durable SESSION_CLOSED; resume is forbidden after the terminal state")
             is_already_active = rec.status in ("READY", "RUNNING", "CANCELLING")
             if not is_already_active:
-                active = self._count_active_workers()
-                if active + 1 > self.worker_limit:
-                    reclaimed = self._reclaim_oldest_ready(grace_seconds=10, business_owner=rec.extra.get("businessOwner"))
-                    if not reclaimed:
-                        raise Conflict(f"worker instance limit reached: {active}/{self.worker_limit}")
+                self._require_capacity(rec.extra.get('businessOwner') or rec.owner)
                 rec.worker_pid = None
-            rec.status = "READY"
+            if rec.status != "CANCELLING" and rec.status != "RUNNING":
+                rec.status = "READY"
             rec.stopped = False
             rec.updated_at = _now_iso()
             self._write_state(rec)
+            if pin:
+                self.pin(sid)
         return rec
 
     # ------------------------------------------------------------------ prompt
@@ -283,6 +359,7 @@ class SessionManager:
         with self._lock:
             rec = self._require(sid)
             rec.status = "LOST"
+            rec.worker_pid = None
             rec.extra["lostDetail"] = detail
             rec.updated_at = _now_iso()
             self._write_state(rec)
@@ -329,6 +406,11 @@ class SessionManager:
                 rec.extra["pendingInteraction"] = payload
             elif type_ == "TURN_FINISHED" or (type_ == "PROGRESS" and (payload or {}).get("stage") == "interaction"):
                 rec.extra["pendingInteraction"] = None
+            if (type_ == 'TURN_FINISHED' and rec.status in ('RUNNING', 'CANCELLING')
+                    and rec.active_turn_id in (None, turn_id)):
+                rec.status = 'READY'
+                rec.stopped = False
+                rec.active_turn_id = None
             rec.updated_at = _now_iso()
             self._write_state(rec)
         if publish:
@@ -500,6 +582,7 @@ class SessionManager:
         with self._lock:
             rec = self._require(sid)
             rec.worker_pid = pid
+            rec.extra.pop('suspendedReason', None)
             if worker_meta:
                 rec.extra["worker"] = worker_meta
             rec.updated_at = _now_iso()
@@ -511,6 +594,7 @@ class SessionManager:
             rec = self._require(sid)
             if not worker_alive and rec.worker_pid is not None and rec.status in ("READY", "RUNNING", "CANCELLING"):
                 rec.status = "LOST"
+                rec.worker_pid = None
                 rec.extra["lostDetail"] = "worker process exited unexpectedly"
                 rec.updated_at = _now_iso()
                 self._write_state(rec)
@@ -525,50 +609,28 @@ class SessionManager:
             self._write_state(rec)
 
     # -------------------------------------------------------------- idle sweep
-    def sweep_idle(self, now: float | None = None) -> list[str]:
-        """空闲回收：READY 且超时的 session 标记 LOST，释放 worker 后可恢复；
-        RUNNING/CANCELLING 但 worker 进程已死的 session 标记 LOST。"""
-        import datetime
-
+    def sweep_idle(self, now: float | None = None, *, managed_workers: set[str] | frozenset[str] = frozenset()) -> list[str]:
+        """Suspend idle sessions and detect stale worker PIDs on startup recovery."""
         with self._lock:
-            t = now if now is not None else time.time()
-            lost: list[str] = []
-            if not self.state_dir.is_dir():
-                return lost
-            for child in self.state_dir.iterdir():
-                st_path = child / "state.json"
-                if not st_path.exists():
+            t = time.time() if now is None else now
+            lost = []
+            for sid, (_, status, updated) in list(self._active.items()):
+                if sid in self._busy:
                     continue
-                raw = json.loads(st_path.read_text())
-                status = raw.get("status")
-                if status in ("CLOSED", "LOST"):
-                    continue
-                pid = raw.get("workerPid")
-                if status in ("RUNNING", "CANCELLING") and isinstance(pid, int) and pid > 0:
-                    try:
-                        os.kill(pid, 0)
-                    except OSError:
-                        raw["status"] = "LOST"
-                        raw["extra"] = {**(raw.get("extra") or {}), "lostDetail": "sweep: worker pid not alive"}
-                        raw["updatedAt"] = _now_iso()
-                        tmp = st_path.with_suffix(".json.tmp")
-                        tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-                        os.replace(tmp, st_path)
-                        lost.append(raw["sessionId"])
-                        continue
-                if status == "READY":
-                    born = datetime.datetime.fromisoformat(raw.get("updatedAt", raw["createdAt"]).replace("Z", "+00:00")).timestamp()
-                    if t - born > self.idle_seconds:
-                        raw["status"] = "LOST"
-                        raw["workerPid"] = None
-                        raw["extra"] = {**(raw.get("extra") or {}), "lostDetail": "sweep: idle timeout"}
-                        raw["updatedAt"] = _now_iso()
-                        tmp = st_path.with_suffix(".json.tmp")
-                        tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=1))
-                        os.replace(tmp, st_path)
-                        lost.append(raw["sessionId"])
+                if status == 'READY' and t - updated > self.idle_seconds:
+                    self._suspend(self._require(sid), 'idle timeout')
+                    lost.append(sid)
+                elif status in ('RUNNING', 'CANCELLING') and sid not in managed_workers:
+                    pid = self._require(sid).worker_pid
+                    if pid and pid > 0:
+                        try:
+                            os.kill(pid, 0)
+                        except ProcessLookupError:
+                            self.record_worker_lost(sid, 'sweep: worker pid not alive')
+                            lost.append(sid)
+                        except PermissionError:
+                            pass
             return lost
-
 
 
 class _shared_lock:

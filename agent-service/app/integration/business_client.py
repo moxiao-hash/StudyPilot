@@ -11,6 +11,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 import urllib.request
 
+from app.runtime.circuit_breaker import CircuitBreaker
+
 ALLOWED_BUSINESS_TOOLS = (
     "roadmap.current.get",
     "roadmap.node.get",
@@ -144,6 +146,9 @@ class JavaBusinessClient:
                 )
 
         # 禁用系统代理与重定向，确保仅直连本机目标
+        self.circuit_breaker = CircuitBreaker(is_failure=lambda exc: isinstance(
+            exc, (BusinessServerError, BusinessNetworkError, TimeoutError, ConnectionError),
+        ))
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
             _NoRedirectHandler(),
@@ -157,6 +162,13 @@ class JavaBusinessClient:
         return message[:500]
 
     def _request(
+        self, method: str, path: str, token: str, body: dict | None = None,
+        *, internal: bool = False,
+    ) -> dict | list:
+        return self.circuit_breaker.call(self._request_unprotected, method, path, token, body,
+                                         internal=internal)
+
+    def _request_unprotected(
         self, method: str, path: str, token: str, body: dict | None = None,
         *, internal: bool = False,
     ) -> dict | list:
@@ -208,8 +220,8 @@ class JavaBusinessClient:
                 raise BusinessServerError(clean_msg or f"Java server error {err.code}") from err
             else:
                 raise BusinessClientError(f"HTTP error {err.code}: {clean_msg}") from err
-        except URLError as err:
-            clean_msg = self._sanitize(str(err.reason or err), token)
+        except (URLError, OSError) as err:
+            clean_msg = self._sanitize(str(getattr(err, "reason", None) or err), token)
             raise BusinessNetworkError(f"Cannot connect to Java backend at {self.base_url}: {clean_msg}") from err
         except BusinessClientError:
             raise

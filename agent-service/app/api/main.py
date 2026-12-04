@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -18,15 +19,19 @@ import subprocess
 import tempfile
 import threading
 import urllib.parse
+from collections import Counter
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 from decimal import Decimal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
 from app.integration.worker import ControlWorker, WorkerOpError, build_worker_command
+from app.runtime.circuit_breaker import CircuitBreaker, CircuitBreakerRegistry
+from app.runtime.concurrency import AdmissionController, LimitedEventStream, SSECapacity
 from app.runtime.config import OfficialTrialAccess, is_loopback_host
 from app.runtime.local_pairing import (
     LocalPairingManager,
@@ -40,12 +45,15 @@ from app.runtime.local_pairing import (
 )
 from app.runtime.errors import (
     CancelBlocked,
+    CapacityExhausted,
+    CircuitOpen,
     Conflict,
     NotFound,
     QueueFull,
     RuntimeErrorBase,
     SequenceExpired,
     UpstreamFailed,
+    WorkerCapacityConflict,
 )
 from app.runtime.secret_store import DevEphemeralSecretStore, InvalidKeyError
 from app.runtime.sessions import SessionManager
@@ -59,6 +67,8 @@ from app.integration.business_client import (
 from app.integration.task_actions import ACTION_ID, FixtureTaskActions
 from app.runtime.business_binding import BusinessBindingManager, BusinessBindingOwnerMismatch
 from app.runtime.provider_profiles import ProviderProfileStore
+
+logger = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = "1.0-draft"
 
@@ -183,6 +193,16 @@ def create_app(
     official_task_preview: bool = False,
     internal_service_token: str | None = None,
     require_business_auth: bool = False,
+    worker_limit: int = 4,
+    per_owner_worker_limit: int | None = None,
+    idle_seconds: float = 3600,
+    reclaim_grace_seconds: float = 10.0,
+    idle_sweep_interval_seconds: float = 30.0,
+    admission_wait_seconds: float = 0.0,
+    max_waiters: int = 8,
+    backpressure_429: bool = False,
+    max_sse_connections: int = 64,
+    max_sse_per_session: int = 4,
 ) -> FastAPI:
     """integration: {runtime_root, harness_root, plugin_worktree, mock_requests}。
 
@@ -194,9 +214,31 @@ def create_app(
     if integration is None and worker_factory is None:
         integration = _integration_from_env()
     sd = Path(state_dir or os.environ.get("STUDYPILOT_AGENT_STATE_DIR", ".agent-state"))
-    manager = SessionManager(state_dir=sd, worker_limit=4, queue_limit=2000, idle_seconds=3600)
+    worker_limit = int(os.environ.get('STUDYPILOT_AGENT_WORKER_LIMIT', worker_limit))
+    owner_limit_override = os.environ.get('STUDYPILOT_AGENT_PER_OWNER_WORKER_LIMIT')
+    if owner_limit_override is not None:
+        per_owner_worker_limit = int(owner_limit_override)
+    idle_seconds = float(os.environ.get('STUDYPILOT_AGENT_IDLE_SECONDS', idle_seconds))
+    idle_sweep_interval_seconds = float(os.environ.get(
+        'STUDYPILOT_AGENT_IDLE_SWEEP_INTERVAL_SECONDS', idle_sweep_interval_seconds,
+    ))
+    if idle_sweep_interval_seconds <= 0:
+        raise ValueError('idle sweep interval must be positive')
+    admission = AdmissionController(admission_wait_seconds, max_waiters, backpressure_429)
+    sse_capacity = SSECapacity(max_sse_connections, max_sse_per_session)
+    manager = SessionManager(
+        state_dir=sd, worker_limit=worker_limit, queue_limit=2000, idle_seconds=idle_seconds,
+        per_owner_worker_limit=per_owner_worker_limit, reclaim_grace_seconds=reclaim_grace_seconds,
+        on_capacity_change=admission.notify,
+    )
+    worker_breaker = CircuitBreaker(is_failure=lambda exc: (
+        isinstance(exc, WorkerOpError) and exc.op_code == 'UPSTREAM_FAILED'
+        or isinstance(exc, (UpstreamFailed, OSError, subprocess.TimeoutExpired))
+        and not isinstance(exc, WorkerOpError)
+    ))
     workers: dict[str, ControlWorker] = {}
     workers_lock = threading.Lock()
+    worker_config_epochs: Counter[tuple[str, str | None]] = Counter()
     worker_lifecycle_lock = asyncio.Lock()
     inflight_prompts: dict[str, int] = {}
 
@@ -238,6 +280,7 @@ def create_app(
     def _on_key_revoked(owner: str) -> None:
         """Key 撤销时立即清理关联会话的活跃 worker，不留无密钥进程。"""
         with workers_lock:
+            worker_config_epochs['local', owner] += 1
             for sid, w in list(workers.items()):
                 rec = manager.get(sid)
                 if rec and not rec.extra.get("javaModelConfig") and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
@@ -260,13 +303,45 @@ def create_app(
         else os.environ.get("INTERNAL_SERVICE_TOKEN", "")
     ).strip()
 
-    app = FastAPI(title="StudyPilot Agent Service (M1 offline & official)", version="0.3.0")
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        async def sweep() -> None:
+            while True:
+                await asyncio.sleep(idle_sweep_interval_seconds)
+                try:
+                    async with worker_lifecycle_lock:
+                        with workers_lock:
+                            managed_workers = set(workers)
+                        manager.sweep_idle(managed_workers=managed_workers)
+                        await _reap_workers()
+                except Exception:
+                    logger.exception('idle worker sweep failed')
+
+        sweep_task = asyncio.create_task(sweep())
+        try:
+            yield
+        finally:
+            sweep_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await sweep_task
+            if pairing_manager is not None:
+                pairing_manager.close()
+            with workers_lock:
+                alive = list(workers.values())
+                workers.clear()
+            await asyncio.gather(*(asyncio.to_thread(worker.shutdown) for worker in alive),
+                                 return_exceptions=True)
+
+    java_breaker = getattr(business_client, 'circuit_breaker', CircuitBreaker())
+    app = FastAPI(lifespan=lifespan, title="StudyPilot Agent Service (M1 offline & official)", version="0.3.0")
+    breakers = CircuitBreakerRegistry(java=java_breaker, worker=worker_breaker)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(dict.fromkeys(["http://localhost:5173", "http://127.0.0.1:5173", *access.allowed_origins])),
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Retry-After"],
     )
     app.state.manager = manager
     app.state.workers = workers
@@ -282,6 +357,9 @@ def create_app(
     def _err_response(request_id: str, exc: RuntimeErrorBase) -> JSONResponse:
         status_code_by_name = {
             "Conflict": 409,
+            "WorkerCapacityConflict": 409,
+            "CapacityExhausted": 429,
+            "CircuitOpen": 503,
             "CancelBlocked": 409,
             "QueueFull": 409,
             "SequenceExpired": 410,
@@ -295,7 +373,13 @@ def create_app(
         prefix = f"{exc.code}: "
         if message.startswith(prefix):
             message = message[len(prefix):]
-        return JSONResponse(_envelope(request_id, "REJECTED", error={"code": exc.code, "message": message}), status_code=code)
+        headers = {'Retry-After': str(exc.retry_after)} if isinstance(exc, (CapacityExhausted, CircuitOpen)) else None
+        return JSONResponse(_envelope(request_id, "REJECTED", error={"code": exc.code, "message": message}),
+                            status_code=code, headers=headers)
+
+    @app.exception_handler(CircuitOpen)
+    async def upstream_unavailable(_: Request, exc: CircuitOpen) -> JSONResponse:
+        return _err_response(_new_rid(), exc)
 
     def _worker_op_error(exc: WorkerOpError) -> RuntimeErrorBase:
         """把控制插件错误码映射为管理面语义（409/404/502），不吞码。"""
@@ -303,56 +387,58 @@ def create_app(
             return Conflict(str(exc))
         if exc.op_code == "NOT_FOUND":
             return NotFound(str(exc))
+        if exc.op_code == "UPSTREAM_FAILED":
+            return UpstreamFailed(str(exc))
         return exc
 
     def _on_worker_event(session_id: str, event: dict) -> None:
         """worker 投影事件 → 先落盘（去重/单调）再发布。"""
-        etype = str(event.get("type"))
-        payload = event.get("payload") or {}
-        with manager._lock:
-            appended = manager.append_event(
-                session_id,
-                event_id=str(event.get("eventId")),
-                type_=etype,
-                payload=payload,
-                turn_id=event.get("turnId"),
-                call_id=event.get("callId"),
-                publish=None,
-            )
-            if appended is None:
-                return  # A replay cannot change the current turn's state.
-            if etype == "TURN_FINISHED":
-                rec = manager.get(session_id)
-                if (rec and rec.status in ("RUNNING", "CANCELLING")
-                        and rec.active_turn_id in (None, event.get("turnId"))):
-                    rec.status = "READY"
-                    rec.stopped = False
-                    rec.active_turn_id = None
-                    rec.updated_at = _now_iso()
-                    manager._write_state(rec)
+        manager.append_event(
+            session_id,
+            event_id=str(event.get('eventId')),
+            type_=str(event.get('type')),
+            payload=event.get('payload') or {},
+            turn_id=event.get('turnId'),
+            call_id=event.get('callId'),
+        )
 
     def _reap_closed_or_dead_workers() -> list[str]:
         """清理已终结或已死亡的 worker 进程，释放 slot。"""
-        reaped: list[str] = []
+        retired = []
         with workers_lock:
             for sid, worker in list(workers.items()):
                 rec = manager.get(sid)
-                if rec is None or rec.status in ("CLOSED", "LOST") or not worker.is_alive():
-                    workers.pop(sid, None)
-                    if worker.is_alive():
-                        if rec and rec.status == "CLOSED":
-                            try:
-                                # 向原控制插件派发真实 close，落盘 SESSION_CLOSED 终态
-                                worker.call("close", {"sessionId": sid}, timeout_seconds=2.0)
-                            except Exception:
-                                pass
-                        try:
-                            worker.kill()
-                        except Exception:
-                            pass
-                    manager.sync_worker_state(sid, worker_alive=False)
-                    reaped.append(sid)
-        return reaped
+                if (rec is None or rec.worker_pid is None or rec.status in ('CLOSED', 'LOST')
+                        or not worker.is_alive()):
+                    workers.pop(sid)
+                    if rec is not None and rec.status not in ('CLOSED', 'LOST'):
+                        manager.sync_worker_state(sid, worker_alive=False)
+                    retired.append((rec, worker))
+        for rec, worker in retired:
+            if worker.is_alive():
+                if rec is not None and rec.status == 'CLOSED':
+                    with suppress(UpstreamFailed):
+                        worker.call('close', {'sessionId': rec.session_id}, timeout_seconds=2.0)
+                    worker.kill()
+                else:
+                    try:
+                        worker.shutdown()
+                    except UpstreamFailed:
+                        worker.kill()
+        return [rec.session_id for rec, _ in retired if rec is not None]
+
+    async def _reap_workers() -> None:
+        await _finish_thread(_reap_closed_or_dead_workers)
+
+    async def _finish_thread(operation, *args):
+        task = asyncio.create_task(asyncio.to_thread(operation, *args))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # Keep the lifecycle reservation until the underlying thread is done.
+            with suppress(Exception):
+                await task
+            raise
 
     def _active_provider_config(mode: str, owner: str | None) -> dict | None:
         if mode != "deepseek-official":
@@ -365,20 +451,25 @@ def create_app(
         return provider_store.get_active_runtime_config(target_owner)
 
     def _resolve_effective_model_config(business_owner_id: str | None) -> dict:
+        scope = ('java', business_owner_id) if java_model_resolution else ('local', access.owner)
+        with workers_lock:
+            generation = (worker_config_epochs['all', None], worker_config_epochs[scope])
         if java_model_resolution:
             if not business_owner_id:
                 return {"configured": False, "source": "NONE"}
             try:
-                return business_client.resolve_ai_model_config(
+                config = business_client.resolve_ai_model_config(
                     business_owner_id, internal_token=resolved_internal_token,
                 )
+                return {**config, '_workerConfigEpoch': (scope, generation)}
             except BusinessClientError as exc:
                 raise HTTPException(503, "无法解析 StudyPilot 模型配置") from exc
 
         profile = _active_provider_config("deepseek-official", access.owner) or {}
         key = profile.get("apiKey") or secret_store.get_key(access.owner)
         return {**profile, "configured": bool(key), "apiKey": key,
-                "providerId": profile.get("id"), "provider": profile.get("name")}
+                "providerId": profile.get("id"), "provider": profile.get("name"),
+                '_workerConfigEpoch': (scope, generation)}
 
     async def _serialize_worker_lifecycle():
         async with worker_lifecycle_lock:
@@ -557,7 +648,11 @@ def create_app(
             business_binding_manager=business_binding_manager,
             task_actions=task_actions if mode == action_mode and business_source == "java-real" else None,
         )
-        worker.start()
+        try:
+            worker.start()
+        except (OSError, UpstreamFailed, TimeoutError, subprocess.TimeoutExpired):
+            worker.kill()
+            raise
         return worker
 
     def _start_worker(rec, config: dict | None) -> ControlWorker:
@@ -567,6 +662,55 @@ def create_app(
         if integration is None:
             raise UpstreamFailed("agent-service runtime integration is not configured; refusing to fake success")
         return _start_real_worker(rec, config)
+
+    async def _open_worker(rec, config, op, *, client_context=None):
+        async with worker_lifecycle_lock:
+            await _reap_workers()
+        params = _worker_session_params(rec, config)
+        if client_context is not None:
+            params['clientContext'] = client_context
+        sid = rec.session_id
+        with workers_lock:
+            worker = workers.get(sid)
+        spawned = worker is None
+
+        def assert_config_current():
+            epoch = (config or {}).get('_workerConfigEpoch')
+            if epoch is not None:
+                scope, generation = epoch
+                if generation != (worker_config_epochs['all', None], worker_config_epochs[scope]):
+                    raise Conflict('worker configuration changed during startup; retry with the current configuration')
+
+        def open_and_call():
+            nonlocal worker
+            if spawned:
+                with workers_lock:
+                    assert_config_current()
+                worker = _start_worker(rec, config)
+                with workers_lock:
+                    assert_config_current()
+            return worker.call(op, params)
+
+        try:
+            try:
+                result = await _finish_thread(worker_breaker.call, open_and_call)
+            except (OSError, TimeoutError, subprocess.TimeoutExpired) as exc:
+                raise UpstreamFailed('worker transport failed') from exc
+            with workers_lock:
+                assert_config_current()
+                manager.mark_worker_started(sid, worker.pid or 0, worker.ready_info)
+                workers[sid] = worker
+            return result
+        except BaseException:
+            if spawned and worker is not None:
+                await _finish_thread(worker.kill)
+            raise
+
+    def _call_worker(sid: str, op: str, params: dict) -> dict:
+        try:
+            return worker_breaker.call(lambda: _worker_for(sid).call(op, params))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise UpstreamFailed('worker transport failed') from exc
 
     def _worker_for(sid: str) -> ControlWorker:
         with workers_lock:
@@ -652,6 +796,8 @@ def create_app(
             raise HTTPException(403, "业务身份与原会话不匹配或权限不足") from exc
         except BusinessAuthError as exc:
             raise HTTPException(401, "StudyPilot 登录会话无效或已过期，请重新登录") from exc
+        except CircuitOpen:
+            raise
         except Exception as exc:
             raise HTTPException(502, "Java 业务身份核验失败") from exc
         if not rec.extra.get("businessOwner"):
@@ -776,6 +922,7 @@ def create_app(
 
     def _recycle_owner_workers(owner: str) -> None:
         with workers_lock:
+            worker_config_epochs['local', owner] += 1
             for sid, w in list(workers.items()):
                 rec = manager.get(sid)
                 if rec and not rec.extra.get("javaModelConfig") and rec.owner == owner and rec.extra.get("mode") == "deepseek-official":
@@ -808,6 +955,8 @@ def create_app(
             recycle_all = role == "ADMIN"
         recycled = 0
         with workers_lock:
+            scope = ('all', None) if recycle_all else ('java', business_owner_id)
+            worker_config_epochs[scope] += 1
             for sid, worker in list(workers.items()):
                 rec = manager.get(sid)
                 if not recycle_all and (rec is None or rec.extra.get("businessOwner") != business_owner_id):
@@ -1070,7 +1219,37 @@ def create_app(
             "status": "OK",
             "offline": True,
             "integration": bool(integration or worker_factory),
+            "capacity": {**manager.capacity_snapshot(), "waiters": admission.waiters,
+                         "backpressureRejectedTotal": admission.rejected_total},
+            "sse": sse_capacity.snapshot(),
+            "circuitBreakers": breakers.snapshot(),
         }
+
+    @app.get('/agent/v1/metrics')
+    async def metrics() -> PlainTextResponse:
+        capacity = manager.capacity_snapshot()
+        rows = [
+            ('workers_active', 'gauge', capacity['activeWorkers']),
+            ('workers_limit', 'gauge', capacity['workerLimit']),
+            ('sessions_suspended_total', 'counter', capacity['suspendedTotal']),
+            ('backpressure_rejected_total', 'counter', admission.rejected_total),
+            ('sse_connections_active', 'gauge', sse_capacity.snapshot()['activeConnections']),
+        ]
+        lines = []
+        for metric, kind, value in rows:
+            name = f'studypilot_agent_{metric}'
+            lines.extend([f'# TYPE {name} {kind}', f'{name} {value}'])
+        prefix = 'studypilot_agent_circuit_breaker'
+        snapshot = breakers.snapshot()
+        lines.append(f'# TYPE {prefix}_state gauge')
+        for dependency, breaker in snapshot.items():
+            for state in ('CLOSED', 'OPEN', 'HALF_OPEN'):
+                lines.append(f'{prefix}_state{{dependency="{dependency}",state="{state}"}} '
+                             f'{int(breaker["state"] == state)}')
+        lines.append(f'# TYPE {prefix}_trips_total counter')
+        for dependency, breaker in snapshot.items():
+            lines.append(f'{prefix}_trips_total{{dependency="{dependency}"}} {breaker["tripsTotal"]}')
+        return PlainTextResponse('\n'.join(lines) + '\n', media_type='text/plain; version=0.0.4')
 
     @app.get("/agent/v1/sessions")
     async def list_sessions(request: Request) -> JSONResponse:
@@ -1087,7 +1266,17 @@ def create_app(
         owner_q = request.query_params.get("owner") or request.headers.get("x-studypilot-owner")
         return JSONResponse({"sessions": manager.list_sessions(owner=owner_q)})
 
-    @app.post("/agent/v1/sessions", dependencies=[Depends(_serialize_worker_lifecycle)])
+    def _create_binding_error(rid: str, exc: HTTPException) -> JSONResponse:
+        status = 502 if exc.status_code == 503 else exc.status_code
+        code, message = {
+            401: ('UNAUTHENTICATED', 'Java 业务凭据无效'),
+            403: ('FORBIDDEN', 'Java 业务权限不足'),
+            502: ('UPSTREAM_FAILED', 'Java 服务异常'),
+        }[status]
+        return JSONResponse(_envelope(rid, 'REJECTED', error={'code': code, 'message': message}),
+                            status_code=status)
+
+    @app.post("/agent/v1/sessions")
     async def create_session(request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
@@ -1103,11 +1292,12 @@ def create_app(
         identity = body.get("identity") or {}
         business_token = _business_token(request)
         if mode == "deepseek-official":
-            business_owner_id = _assert_official_access(request)
+            business_owner_id = await asyncio.to_thread(_assert_official_access, request)
             _assert_owner(request, body)
             owner = access.owner
         else:
-            business_owner_id = _assert_business_session(request) if require_business_auth else None
+            business_owner_id = (await asyncio.to_thread(_assert_business_session, request)
+                                 if require_business_auth else None)
             if not identity or identity.get("issuer") != "studypilot-java":
                 return JSONResponse(_envelope(rid, "REJECTED", error={"code": "UNAUTHENTICATED", "message": "missing or invalid identity assertion"}), status_code=401)
             owner = str((body.get("requester") or {}).get("owner") or identity.get("subjectRef") or "anonymous")
@@ -1128,30 +1318,14 @@ def create_app(
                     error={"code": "BUDGET_EXHAUSTED", "message": f"trial budget of 5 CNY is exhausted (spent: {bstate.spent_cny} CNY)"}
                 ), status_code=409)
 
-        _reap_closed_or_dead_workers()
-        try:
-            rec = manager.create(owner=owner, config_version=config_version)
-        except Conflict as exc:
-            evicted_sid = manager._reclaim_oldest_ready(grace_seconds=10, business_owner=business_owner_id)
-            if evicted_sid:
-                _reap_closed_or_dead_workers()
-                try:
-                    rec = manager.create(owner=owner, config_version=config_version)
-                except Conflict as exc2:
-                    return _err_response(rid, exc2)
-            else:
-                return _err_response(rid, exc)
-
         requested_source = body.get("businessSource")
         if requested_source is not None:
             if requested_source not in ("java-real", "synthetic-fixture"):
-                manager.close(rec.session_id)
                 return JSONResponse(_envelope(
                     rid, "REJECTED",
                     error={"code": "INVALID_REQUEST", "message": f"unknown businessSource: {requested_source}"}
                 ), status_code=400)
             if requested_source == "java-real" and not business_token:
-                manager.close(rec.session_id)
                 return JSONResponse(_envelope(
                     rid, "REJECTED",
                     error={"code": "UNAUTHENTICATED", "message": "java-real 模式必须提供有效的业务登录身份"}
@@ -1160,106 +1334,105 @@ def create_app(
         else:
             business_source = "java-real" if business_token else "synthetic-fixture"
 
-        with manager._lock:
-            rec.extra["businessSource"] = business_source
-            if clean_context is not None:
-                rec.extra["clientContext"] = clean_context
-            manager._write_state(rec)
-
-        if business_token:
+        if business_token and business_owner_id is None:
             try:
-                _bind_business_session(rec, business_token, business_owner_id)
+                business_owner_id = (await asyncio.to_thread(_business_identity, request))['ownerId']
             except HTTPException as exc:
-                manager.close(rec.session_id)
-                code, message = {
-                    401: ("UNAUTHENTICATED", "Java 业务凭据无效"),
-                    403: ("FORBIDDEN", "Java 业务权限不足"),
-                    502: ("UPSTREAM_FAILED", "Java 服务异常"),
-                }[exc.status_code]
-                return JSONResponse(_envelope(
-                    rid, "REJECTED", error={"code": code, "message": message},
-                ), status_code=exc.status_code)
+                return _create_binding_error(rid, exc)
 
-        if java_model_resolution and mode == "deepseek-official":
-            rec.extra["javaModelConfig"] = True
-        _bind_runtime(rec, mode, config if config and config.get("model") else None)
-        worker = None
+        def reserve_create():
+            worker_breaker.check_available()
+            rec = manager.create(owner, config_version, business_owner=business_owner_id)
+            manager.pin(rec.session_id)
+            return rec
+
         try:
-            worker = await asyncio.to_thread(_start_worker, rec, config)
-            params = _worker_session_params(rec, config)
-            if clean_context is not None:
-                params["clientContext"] = clean_context
-            result = await asyncio.to_thread(worker.call, "create", params)
-        except (UpstreamFailed, Conflict) as exc:
-            if worker is not None:
-                try:
-                    await asyncio.to_thread(worker.shutdown)
-                except Exception:
-                    await asyncio.to_thread(worker.kill)
-            manager.record_worker_lost(rec.session_id, detail=str(exc))
+            rec = await admission.reserve(reserve_create)
+        except (WorkerCapacityConflict, CapacityExhausted, CircuitOpen) as exc:
             return _err_response(rid, exc)
-        manager.mark_worker_started(rec.session_id, worker.pid or 0, worker.ready_info)
-        with workers_lock:
-            workers[rec.session_id] = worker
-        turn = result.get("turn")
+
+        try:
+            if business_token:
+                await _finish_thread(_bind_business_session, rec, business_token, business_owner_id)
+            rec.extra['businessSource'] = business_source
+            if clean_context is not None:
+                rec.extra['clientContext'] = clean_context
+            if java_model_resolution and mode == 'deepseek-official':
+                rec.extra['javaModelConfig'] = True
+            _bind_runtime(rec, mode, config if config and config.get('model') else None)
+            result = await _open_worker(rec, config, 'create', client_context=clean_context)
+        except HTTPException as exc:
+            manager.close(rec.session_id)
+            return _create_binding_error(rid, exc)
+        except (UpstreamFailed, Conflict, CircuitOpen) as exc:
+            manager.record_worker_lost(rec.session_id, detail=str(exc))
+            return _err_response(rid, _worker_op_error(exc) if isinstance(exc, WorkerOpError) else exc)
+        except BaseException:
+            manager.record_worker_lost(rec.session_id, detail='create interrupted')
+            business_binding_manager.unbind(rec.session_id)
+            raise
+        finally:
+            manager.unpin(rec.session_id)
         return JSONResponse(_envelope(
-            rid, "ACCEPTED",
-            session={"sessionId": rec.session_id, "configVersion": config_version, "runtimeSource": _runtime_source(manager.get(rec.session_id))},
-            turn=turn,
+            rid, 'ACCEPTED',
+            session={'sessionId': rec.session_id, 'configVersion': config_version,
+                     'runtimeSource': _runtime_source(manager.get(rec.session_id))},
+            turn=result.get('turn'),
         ))
 
-    @app.post("/agent/v1/sessions/{sid}/resume", dependencies=[Depends(_serialize_worker_lifecycle)])
+    async def _restore_session(sid, owner, existing, config):
+        managed_model = java_model_resolution and config is not None
+
+        async with worker_lifecycle_lock:
+            await _reap_workers()
+
+        if existing is not None and not managed_model:
+            _assert_runtime_binding(existing)
+        def reserve_resume():
+            worker_breaker.check_available()
+            return manager.open_for_resume(sid, owner=owner, pin=True)
+
+        rec = await admission.reserve(reserve_resume)
+
+        with workers_lock:
+            had_worker = rec.worker_pid is not None and sid in workers
+        try:
+            if managed_model and not had_worker:
+                rec.extra['javaModelConfig'] = True
+                _bind_runtime(rec, 'deepseek-official', config)
+            await _open_worker(rec, config, 'resume')
+        except (UpstreamFailed, Conflict, NotFound, CircuitOpen) as exc:
+            mapped = _worker_op_error(exc) if isinstance(exc, WorkerOpError) else exc
+            if isinstance(exc, WorkerOpError) and isinstance(mapped, Conflict):
+                manager.close(sid)
+            elif not had_worker:
+                manager.record_worker_lost(sid, detail=str(exc))
+            if mapped is exc:
+                raise
+            raise mapped from exc
+        except BaseException:
+            if not had_worker:
+                manager.record_worker_lost(sid, detail='resume interrupted')
+            raise
+        finally:
+            manager.unpin(sid)
+        return rec
+
+    @app.post("/agent/v1/sessions/{sid}/resume")
     async def resume_session(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
         config = await asyncio.to_thread(_authorize_session, sid, request, body, True)
         existing = manager.get(sid)
         owner = access.owner if existing and existing.extra.get("mode") == "deepseek-official" else str((body.get("requester") or {}).get("owner") or (body.get("identity") or {}).get("subjectRef") or "anonymous")
-        _reap_closed_or_dead_workers()
-        managed_model = java_model_resolution and config is not None
         try:
-            if existing is not None and not managed_model:
-                _assert_runtime_binding(existing)
-            rec = manager.open_for_resume(sid, owner=owner)
-        except (NotFound, UpstreamFailed, Conflict) as exc:
+            rec = await _restore_session(sid, owner, existing, config)
+        except (NotFound, UpstreamFailed, Conflict, CapacityExhausted, CircuitOpen) as exc:
             return _err_response(rid, exc)
-
-        spawned_here = False
-        with workers_lock:
-            worker = workers.get(sid)
-        try:
-            if worker is None or not worker.is_alive():
-                if managed_model:
-                    rec.extra["javaModelConfig"] = True
-                    _bind_runtime(rec, "deepseek-official", config)
-                worker = await asyncio.to_thread(_start_worker, rec, config)
-                spawned_here = True
-                with workers_lock:
-                    workers[sid] = worker
-            result = await asyncio.to_thread(worker.call, "resume", _worker_session_params(rec, config))
-        except WorkerOpError as exc:
-            if spawned_here and worker is not None:
-                with workers_lock:
-                    workers.pop(sid, None)
-                try: worker.kill()
-                except Exception: pass
-            mapped = _worker_op_error(exc)
-            if isinstance(mapped, Conflict):
-                manager.close(sid)
-                return _err_response(rid, mapped)
-            if isinstance(mapped, NotFound):
-                return _err_response(rid, mapped)
-            return _err_response(rid, exc)
-        except (UpstreamFailed, Conflict, NotFound) as exc:
-            if spawned_here and worker is not None:
-                with workers_lock:
-                    workers.pop(sid, None)
-                try: worker.kill()
-                except Exception: pass
-            manager.record_worker_lost(sid, detail=str(exc))
-            return _err_response(rid, exc)
-        manager.mark_worker_started(sid, worker.pid or 0, worker.ready_info)
-        return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid, "configVersion": rec.config_version, "runtimeSource": _runtime_source(manager.get(sid))}))
+        return JSONResponse(_envelope(
+            rid, 'ACCEPTED', session={'sessionId': sid, 'configVersion': rec.config_version,
+                                      'runtimeSource': _runtime_source(manager.get(sid))},
+        ))
 
     MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
     ATTACHMENTS_ROOT = Path(
@@ -1449,7 +1622,7 @@ def create_app(
     async def prompt(sid: str, request: Request) -> JSONResponse:
         body = await request.json()
         rid = str(body.get("requestId") or _new_rid())
-        await asyncio.to_thread(_authorize_session, sid, request, body, True)
+        config = await asyncio.to_thread(_authorize_session, sid, request, body, True)
         prompt_payload = body.get("prompt") or {}
         message_id = str(prompt_payload.get("messageId") or "")
         content = str(prompt_payload.get("content") or "")
@@ -1491,16 +1664,21 @@ def create_app(
         if rec is None:
             return _err_response(rid, NotFound(f"unknown session {sid}"))
         if rec.status == "LOST":
-            return _err_response(rid, UpstreamFailed(f"session {sid} worker is not running; call resume to restart it"))
+            if not rec.extra.get('suspendedReason') or rec.stopped:
+                return _err_response(rid, UpstreamFailed(f"session {sid} worker is not running; call resume to restart it"))
+            try:
+                rec = await _restore_session(sid, rec.owner, rec, config)
+            except (NotFound, UpstreamFailed, Conflict, CapacityExhausted, CircuitOpen) as exc:
+                return _err_response(rid, exc)
         if rec.stopped or rec.status in ("CANCELLING", "CLOSED"):
             return _err_response(rid, CancelBlocked(f"session {sid} is stopped; new prompts rejected (call resume to continue)"))
 
         anchor_sequence = manager.snapshot(sid)["lastSequence"]
+        manager.protect(sid)
         with workers_lock:
             inflight_prompts[sid] = inflight_prompts.get(sid, 0) + 1
         try:
-            worker = _worker_for(sid)
-            result = await asyncio.to_thread(worker.call, "prompt", {
+            result = await _finish_thread(_call_worker, sid, "prompt", {
                 "sessionId": sid,
                 "messageId": message_id,
                 "content": worker_content,
@@ -1516,6 +1694,7 @@ def create_app(
         except (UpstreamFailed, NotFound) as exc:
             return _err_response(rid, exc)
         finally:
+            manager.unpin(sid)
             with workers_lock:
                 remaining = inflight_prompts.get(sid, 1) - 1
                 if remaining:
@@ -1563,8 +1742,7 @@ def create_app(
             return _err_response(rid, CancelBlocked(f"session {sid} is stopped or closed; steer rejected"))
         anchor_sequence = manager.snapshot(sid)["lastSequence"]
         try:
-            worker = _worker_for(sid)
-            result = await asyncio.to_thread(worker.call, "steer", {
+            result = await _finish_thread(_call_worker, sid, "steer", {
                 "sessionId": sid,
                 "content": content,
                 **({"clientContext": clean_context} if clean_context is not None else {}),
@@ -1605,12 +1783,11 @@ def create_app(
             return _err_response(rid, UpstreamFailed(f"session {sid} worker is not running; call resume to restart it"))
         anchor_sequence = manager.snapshot(sid)["lastSequence"]
         try:
-            worker = _worker_for(sid)
             params: dict[str, Any] = {"sessionId": sid}
             for key in ("interactionId", "kind", "questionId", "answer", "actionId", "expectedVersion", "decision", "confirmed"):
                 if key in resp_payload:
                     params[key] = resp_payload[key]
-            result = await asyncio.to_thread(worker.call, "respond", params)
+            result = await _finish_thread(_call_worker, sid, "respond", params)
         except WorkerOpError as exc:
             if exc.op_code == "ALREADY_SETTLED":
                 return JSONResponse(_envelope(rid, "REJECTED", error={"code": "ALREADY_SETTLED", "message": str(exc)}), status_code=409)
@@ -1652,9 +1829,8 @@ def create_app(
         with workers_lock:
             prompt_was_inflight = inflight_prompts.get(sid, 0) > 0
         try:
-            worker = _worker_for(sid)
             before_sequence = manager.snapshot(sid)["lastSequence"]
-            cancelled = await asyncio.to_thread(worker.call, "cancel", {"sessionId": sid})
+            cancelled = await _finish_thread(_call_worker, sid, "cancel", {"sessionId": sid})
         except WorkerOpError as exc:
             mapped = _worker_op_error(exc)
             if isinstance(mapped, WorkerOpError):
@@ -1686,24 +1862,28 @@ def create_app(
             return JSONResponse(_envelope(rid, "ACCEPTED"))  # 幂等：未知会话视为已关
         if rec.status == "CLOSED":
             return JSONResponse(_envelope(rid, "NO_OP", session={"sessionId": sid}))
-        with workers_lock:
-            worker = workers.pop(sid, None)
-        if worker is not None and worker.is_alive():
-            try:
-                result = await asyncio.to_thread(worker.call, "close", {"sessionId": sid})
-                if str(result.get("status")) == "NO_OP":
-                    manager.close(sid)
-                    business_binding_manager.unbind(sid)
-                    return JSONResponse(_envelope(rid, "NO_OP", session={"sessionId": sid}))
-            except (UpstreamFailed, NotFound) as exc:
-                manager.close(sid)
-                business_binding_manager.unbind(sid)
-                return _err_response(rid, exc)
-            finally:
-                threading.Thread(target=worker.shutdown, daemon=True).start()
-        manager.close(sid)
-        business_binding_manager.unbind(sid)
-        return JSONResponse(_envelope(rid, "ACCEPTED", session={"sessionId": sid}))
+        try:
+            manager.pin(sid)
+        except Conflict as exc:
+            return _err_response(rid, exc)
+        try:
+            with workers_lock:
+                worker = workers.pop(sid, None)
+            status = 'ACCEPTED'
+            if worker is not None and worker.is_alive():
+                try:
+                    result = await _finish_thread(worker.call, 'close', {'sessionId': sid})
+                    if result.get('status') == 'NO_OP':
+                        status = 'NO_OP'
+                finally:
+                    await _finish_thread(worker.shutdown)
+            return JSONResponse(_envelope(rid, status, session={'sessionId': sid}))
+        except (UpstreamFailed, NotFound) as exc:
+            return _err_response(rid, exc)
+        finally:
+            manager.close(sid)
+            business_binding_manager.unbind(sid)
+            manager.unpin(sid)
 
     def _action_binding(sid: str, action_id: str, request: Request):
         rec = manager.get(sid)
@@ -1810,7 +1990,7 @@ def create_app(
                 if rec and rec.extra.get("businessOwner") and tick % 100 == 0:
                     try:
                         identity = await asyncio.to_thread(_business_identity, request)
-                    except HTTPException:
+                    except (HTTPException, CircuitOpen):
                         return
                     if identity["ownerId"] != rec.extra["businessOwner"]:
                         return
@@ -1833,34 +2013,10 @@ def create_app(
                     yield f"data: {json.dumps(e, ensure_ascii=False)}\n\n".encode()
             yield f'data: {json.dumps({"type": "keepalive"}, ensure_ascii=False)}\n\n'.encode()
 
-        return StreamingResponse(gen(), media_type="text/event-stream")
-
-    @app.on_event("startup")
-    async def on_startup() -> None:
-        async def sweep() -> None:
-            while True:
-                await asyncio.sleep(60)
-                try:
-                    async with worker_lifecycle_lock:
-                        manager.sweep_idle()
-                        await asyncio.to_thread(_reap_closed_or_dead_workers)
-                except Exception:
-                    pass
-        app.state.sweep_task = asyncio.create_task(sweep())
-
-    @app.on_event("shutdown")
-    async def on_shutdown() -> None:
-        sweep_task = getattr(app.state, "sweep_task", None)
-        if sweep_task is not None:
-            sweep_task.cancel()
-        if pairing_manager is not None:
-            pairing_manager.close()
-        with workers_lock:
-            alive = list(workers.values())
-            workers.clear()
-        # Wait for the workers owned by this app instance; daemon threads can be
-        # abandoned when the management process exits before worker shutdown.
-        await asyncio.gather(*(asyncio.to_thread(worker.shutdown) for worker in alive),
-                             return_exceptions=True)
+        try:
+            sse_capacity.acquire(sid)
+        except CapacityExhausted as exc:
+            return _err_response(_new_rid(), exc)
+        return LimitedEventStream(gen(), sse_capacity, sid)
 
     return app

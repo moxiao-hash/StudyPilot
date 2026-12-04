@@ -191,24 +191,21 @@ def test_resume_on_closed_session_rejected_and_preserves_closed_state(client):
 
 
 def test_resume_on_evicted_session_cannot_exceed_cap(client):
-    # R-Z4: 实例达到上限后，被驱逐标为 CLOSED 的会话如果尝试 resume，必须被拒绝或受统一配额限制，存活 worker 绝不得超过 4
-    sids = []
     for i in range(4):
-        sids.append(_create(client, owner=f"user-{i}")["session"]["sessionId"])
+        _create(client, owner=f"user-{i}")
 
     mgr = client.app.state.manager
-    # 驱逐最老的一个 READY 会话
     evicted_sid = mgr._reclaim_oldest_ready(grace_seconds=0)
     assert evicted_sid is not None
-    assert mgr.get(evicted_sid).status == "CLOSED"
+    assert mgr.get(evicted_sid).status == "LOST"
 
-    # 尝试 resume 被驱逐的已 CLOSED 会话 -> 必须 409 拒绝，不得复活增加第 5 个 worker
     evicted_owner = mgr.get(evicted_sid).owner
     r_res = client.post(
         f"/agent/v1/sessions/{evicted_sid}/resume",
         json={"requester": {"owner": evicted_owner}, "identity": identity()},
     )
-    assert r_res.status_code == 409
+    assert r_res.status_code == 200
+    assert mgr.get(evicted_sid).status == "READY"
 
     workers = client.app.state.workers
     live_workers = [w for w in workers.values() if w.is_alive()]

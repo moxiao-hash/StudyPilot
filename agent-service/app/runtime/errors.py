@@ -31,3 +31,24 @@ class UpstreamFailed(RuntimeErrorBase):
 
 class NotFound(RuntimeErrorBase):
     code = "NOT_FOUND"
+
+
+class WorkerCapacityConflict(Conflict):
+    """A capacity conflict that may be retried once a worker becomes available."""
+
+    def __init__(self, message: str, *, retry_in: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_in = retry_in
+
+
+class CapacityExhausted(RuntimeErrorBase):
+    code = 'CAPACITY_EXHAUSTED'
+    retry_after = 1
+
+
+class CircuitOpen(RuntimeErrorBase):
+    code = 'UPSTREAM_CIRCUIT_OPEN'
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__('upstream circuit is open')
+        self.retry_after = retry_after

@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from app.runtime.errors import UpstreamFailed
+from app.runtime.errors import CircuitOpen, UpstreamFailed
 
 LOCKED_HARNESS_COMMIT = "ddefc45fbc7f8e46dd73185e68295696d1297887"
 # M3 candidate assembly: exact plugin pin; acceptance evidence must be collected for this version.
@@ -536,6 +536,9 @@ class ControlWorker:
                         },
                     })
                 response = (True, res, None)
+            except CircuitOpen as exc:
+                response = (False, None, {"code": exc.code, "message": str(exc),
+                                          "retryAfter": exc.retry_after})
             except BusinessClientError as exc:
                 clean = self._sanitize_error(str(exc), token)
                 response = (False, None, {"code": exc.code, "message": clean})

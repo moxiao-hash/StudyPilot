@@ -74,6 +74,11 @@ def main() -> None:
         task_action_fixture=False,
         official_task_preview=True,
         require_business_auth=require_business_auth,
+        worker_limit=16,
+        per_owner_worker_limit=4,
+        idle_seconds=600,
+        admission_wait_seconds=2.0,
+        backpressure_429=True,
     )
 
     host = os.environ.get("AGENT_HOST") or "127.0.0.1"

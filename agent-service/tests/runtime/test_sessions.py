@@ -43,8 +43,9 @@ def test_create_persists_session_mapping(state_dir):
 
 def test_create_enforces_worker_limit(state_dir):
     mgr = make_manager(state_dir)
-    mgr.create(owner="u1", config_version="cfg-m1-offline")
-    mgr.create(owner="u2", config_version="cfg-m1-offline")
+    for owner in ("u1", "u2"):
+        rec = mgr.create(owner=owner, config_version="cfg-m1-offline")
+        mgr.mark_running(rec.session_id)
     with pytest.raises(Exception, match="CONFLICT"):
         mgr.create(owner="u3", config_version="cfg-m1-offline")
 
