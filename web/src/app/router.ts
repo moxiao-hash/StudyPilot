@@ -187,10 +187,10 @@ const router = createRouter({
           redirect: { name: 'settings', query: { section: 'ai' } },
         },
         {
+          // 兼容旧引用：保留具名路由，但不再提供/渲染工作区与成果页面
           path: 'workspaces',
           name: 'workspace-artifacts',
-          component: () => import('@/modules/roadmap/WorkspaceArtifactsView.vue'),
-          meta: { title: '工作区与成果' },
+          redirect: { name: 'roadmap' },
         },
       ],
     },

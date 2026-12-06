@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { http } from '@/services/http'
 import { roadmapApi } from '@/services/roadmap'
 import router from '@/app/router'
+import { useAuthStore } from '@/stores/auth'
 import AppShell from '@/components/AppShell.vue'
 import RoadmapView from '@/modules/roadmap/RoadmapView.vue'
 import StageView from '@/modules/roadmap/StageView.vue'
@@ -238,6 +239,22 @@ describe('production roadmap routes', () => {
     const resolved = router.resolve(path)
 
     expect(resolved.matched.at(-1)?.redirect).toEqual({ name: 'roadmap' })
+  })
+
+  // Run after lazy-loading assertions because navigation caches the loaded route component.
+  it('redirects /workspaces to /roadmap while preserving the legacy route name', async () => {
+    setActivePinia(createPinia())
+    const auth = useAuthStore()
+    auth.accessToken = 'fixture-jwt'
+    auth.restored = true
+
+    await router.push('/workspaces')
+
+    expect(router.currentRoute.value.path).toBe('/roadmap')
+    expect(router.currentRoute.value.name).toBe('roadmap')
+    const legacyRoute = router.resolve({ name: 'workspace-artifacts' })
+    expect(legacyRoute.path).toBe('/workspaces')
+    expect(legacyRoute.matched.at(-1)?.components?.default).toBeUndefined()
   })
 })
 
