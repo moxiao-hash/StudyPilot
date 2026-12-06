@@ -271,9 +271,10 @@ describe('roadmap-first navigation', () => {
     expect(groups.map((group) => group.text())).toEqual(['总览', '学习', '系统监测'])
     expect(groupLinks(0)).toEqual(['/dashboard', '/notifications'])
     expect(groupLinks(1)).toEqual([
-      '/roadmap', '/today', '/materials', '/wrong-questions', '/mastery', '/workspaces',
+      '/roadmap', '/today', '/materials', '/wrong-questions', '/mastery',
     ])
     expect(groupLinks(2)).toEqual(['/activity', '/assistant/health'])
+    expect(wrapper.find('a[href="/workspaces"]').exists()).toBe(false)
     expect(wrapper.find('a[href="/knowledge"]').exists()).toBe(false)
     expect(wrapper.find('a[href="/agent/plan"]').exists()).toBe(false)
     expect(wrapper.find('a[href="/agent/tasks"]').exists()).toBe(false)
