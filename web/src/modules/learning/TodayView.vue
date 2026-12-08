@@ -5,7 +5,13 @@
     </div>
 
     <section class="card roadmap-today" aria-labelledby="roadmap-today-title">
-      <div class="row"><div><h2 id="roadmap-today-title">今日路线学习</h2><p class="muted">路线节点会按每日容量滚动安排，打卡后自动生成测验。</p></div><span class="spacer" /><RouterLink to="/roadmap" class="btn btn-secondary btn-sm">查看完整路线</RouterLink></div>
+      <div class="roadmap-header">
+        <div class="roadmap-heading">
+          <h2 id="roadmap-today-title">今日路线学习</h2>
+          <p class="muted">按每日容量排期，打卡后生成测验。</p>
+        </div>
+        <RouterLink to="/roadmap" class="btn btn-secondary btn-sm">查看完整路线</RouterLink>
+      </div>
       <LoadingBlock v-if="scheduleLoading" text="正在读取路线安排…" />
       <p v-else-if="scheduleError" class="field-error" role="alert">{{ scheduleError }}</p>
       <p v-else-if="roadmapItems.length === 0" class="muted roadmap-empty">该日期没有路线学习节点。</p>
@@ -16,6 +22,10 @@
             <p class="muted">{{ item.nodeCode }} · {{ item.plannedMinutes }} 分钟 · {{ scheduleStatusLabel(item.status) }}</p>
           </div>
           <div class="roadmap-actions">
+            <RouterLink
+              :to="{ name: 'roadmap-node', params: { id: item.nodeId } }"
+              :class="['btn', 'btn-sm', item.status === 'COMPLETED' ? 'btn-secondary' : 'btn-primary']"
+            >{{ scheduleStartLabels[item.status] }}</RouterLink>
             <span v-if="quizBusy(item.nodeId)" role="status" aria-live="polite">生成中…</span>
             <RouterLink v-if="roadmapQuizzes[item.nodeId]?.quizId" class="btn btn-primary btn-sm" :to="{ name: 'quiz', params: { id: roadmapQuizzes[item.nodeId]!.quizId } }">{{ roadmapQuizzes[item.nodeId]?.status === 'FAILED' ? '再次作答' : '开始测验' }}</RouterLink>
             <RouterLink v-if="roadmapQuizzes[item.nodeId]?.latestAttemptId" class="btn btn-secondary btn-sm" :to="{ name: 'attempt', params: { id: roadmapQuizzes[item.nodeId]!.latestAttemptId } }">查看解析</RouterLink>
@@ -32,7 +42,7 @@
     <div class="card" style="margin-top: 16px">
       <LoadingBlock v-if="loading" /><ErrorState v-else-if="error" :message="error" @retry="load" />
       <EmptyState v-else-if="tasks.length === 0" icon="🌤️" :title="date === today ? '今天没有传统计划任务' : '该日期没有传统计划任务'" description="路线学习仍可在上方继续；也可以到计划详情页添加任务。"><RouterLink to="/plans" class="btn btn-primary">查看学习计划</RouterLink></EmptyState>
-      <TaskList v-else :tasks="tasks" show-quiz-gen @changed="load" />
+      <TaskList v-else :tasks="tasks" :resolve-start-link="resolveTaskStartLink" show-quiz-gen @changed="load" />
     </div>
   </div>
 </template>
@@ -43,9 +53,9 @@ import { getActivePinia } from 'pinia'
 import { learningApi } from '@/services/current/learning'
 import { describeError } from '@/services/http'
 import { roadmapApi } from '@/services/roadmap'
-import { formatMinutes, todayString } from '@/utils/datetime'
+import { addDays, formatMinutes, todayString } from '@/utils/datetime'
 import type { LearningTask } from '@/types/api'
-import type { RoadmapNodeQuiz, RoadmapScheduleItem } from '@/types/roadmap'
+import type { RoadmapNode, RoadmapNodeQuiz, RoadmapScheduleItem } from '@/types/roadmap'
 import { useUiActionAdapterStore, type PageAdapters } from '@/stores/uiActionAdapter'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -56,6 +66,7 @@ const uiActionAdapterStore = getActivePinia() ? useUiActionAdapterStore() : null
 const today = todayString()
 const date = ref(today)
 const tasks = ref<LearningTask[]>([])
+const roadmapNodes = ref<Pick<RoadmapNode, 'id' | 'title' | 'code'>[] | null>(null)
 const roadmapItems = ref<RoadmapScheduleItem[]>([])
 const roadmapQuizzes = ref<Record<string, RoadmapNodeQuiz>>({})
 const retryingNodes = ref<Record<string, boolean>>({})
@@ -90,6 +101,51 @@ const summary = computed(() => {
   return { total, done, estimated, progress: Math.round((done / total) * 100) }
 })
 
+const scheduleStartLabels: Record<RoadmapScheduleItem['status'], string> = {
+  PLANNED: '开始学习',
+  STARTED: '继续学习',
+  COMPLETED: '查看节点',
+}
+
+function normalizeMatchText(value: string) {
+  return value.trim().toLowerCase()
+}
+
+function resolveTaskStartLink(task: LearningTask) {
+  const nodes = roadmapNodes.value ?? []
+  const title = normalizeMatchText(task.title)
+  const knowledgePoint = normalizeMatchText(task.knowledgePoint ?? '')
+  let node = nodes.find((candidate) => candidate.title === title)
+
+  if (!node && knowledgePoint) {
+    node = nodes.find((candidate) => candidate.title === knowledgePoint || candidate.code === knowledgePoint)
+    if (!node) {
+      let closestTitleDistance = Infinity
+      for (const candidate of nodes) {
+        const matches = [candidate.title, candidate.code].some((text) =>
+          text && (text.includes(knowledgePoint) || knowledgePoint.includes(text)),
+        )
+        const titleDistance = Math.abs(candidate.title.length - knowledgePoint.length)
+        if (matches && titleDistance < closestTitleDistance) {
+          closestTitleDistance = titleDistance
+          node = candidate
+        }
+      }
+    }
+  }
+
+  if (node) {
+    return {
+      to: { name: 'roadmap-node', params: { id: node.id } },
+      label: task.status === 'TODO' ? '开始学习' : '查看节点',
+    }
+  }
+  if (task.sourceAttemptId) {
+    return { to: { name: 'attempt', params: { id: task.sourceAttemptId } }, label: '开始复习' }
+  }
+  return { to: { name: 'roadmap' }, label: '开始学习' }
+}
+
 function scheduleStatusLabel(status: RoadmapScheduleItem['status']) {
   return { PLANNED: '待学习', STARTED: '学习中', COMPLETED: '已完成' }[status]
 }
@@ -119,7 +175,7 @@ async function loadRoadmapQuizzes(sequence: number) {
 }
 async function loadSchedule(sequence: number, selectedDate: string): Promise<void> {
   try {
-    const schedule = await roadmapApi.getSchedule(selectedDate, selectedDate)
+    const schedule = await roadmapApi.getSchedule(selectedDate, addDays(selectedDate, 6))
     if (!active || sequence !== requestSequence) return
     roadmapItems.value = schedule.days.find((day) => day.date === selectedDate)?.items ?? []
     await loadRoadmapQuizzes(sequence)
@@ -135,6 +191,21 @@ async function loadSchedule(sequence: number, selectedDate: string): Promise<voi
     if (active && sequence === requestSequence) scheduleLoading.value = false
   }
 }
+async function loadRoadmapNodes(sequence: number) {
+  let nodes = null
+  try {
+    const map = await roadmapApi.getCurrentMap?.()
+    nodes = map?.stages.flatMap((stage) => stage.nodes.map((node) => ({
+      id: node.id,
+      title: normalizeMatchText(node.title),
+      code: normalizeMatchText(node.code),
+    }))) ?? null
+  } catch {
+    // Task links can still use a review attempt or the roadmap overview.
+  }
+  if (active && sequence === requestSequence) roadmapNodes.value = nodes
+}
+
 async function loadTasks(sequence: number, selectedDate: string): Promise<void> {
   try {
     const result = await learningApi.listTasks(selectedDate)
@@ -177,6 +248,7 @@ async function reloadCurrentDate(): Promise<boolean> {
   roadmapQuizzes.value = {}
   retryingNodes.value = {}
 
+  void loadRoadmapNodes(sequence)
   let invocationError: unknown = null
   await Promise.all([
     loadTasks(sequence, selectedDate).catch((err) => {
@@ -219,12 +291,15 @@ onBeforeUnmount(() => {
 <style scoped>
 .summary-card { margin-top: 16px; background: linear-gradient(135deg, #eef0fe, #f8f7ff); }
 .date-input { width: auto; display: inline-block; padding: 4px 8px; }
-.roadmap-today { margin-bottom: 16px; }
-.roadmap-today h2 { font-size: 18px; }
-.roadmap-today .row > div > p { margin-top: 5px; }
-.roadmap-empty { margin-top: 18px; }
-.roadmap-list { margin: 18px 0 0; padding: 0; list-style: none; }
-.roadmap-item { display: flex; align-items: center; gap: 18px; justify-content: space-between; padding: 14px 0; border-top: 1px solid var(--color-border); }
+.roadmap-today { padding: 12px 16px; margin-bottom: 12px; }
+.roadmap-header,
+.roadmap-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.roadmap-header { justify-content: space-between; }
+.roadmap-heading h2 { margin: 0; font-size: 15px; }
+.roadmap-heading p { margin: 0; font-size: 13px; }
+.roadmap-empty { margin: 8px 0 0; font-size: 13px; }
+.roadmap-list { margin: 8px 0 0; padding: 0; list-style: none; }
+.roadmap-item { display: flex; align-items: center; gap: 8px 12px; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--color-border); }
 .roadmap-item p { margin: 5px 0 0; font-size: 12px; }
 .roadmap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 680px) { .roadmap-item { align-items: flex-start; flex-direction: column; } }

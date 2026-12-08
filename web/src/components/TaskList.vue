@@ -7,7 +7,7 @@
       description="任务会显示在这里。"
     />
     <div v-else class="task-list">
-      <div v-for="task in tasks" :key="task.id" class="task-row">
+      <div v-for="{ task, startLink } in taskRows" :key="task.id" class="task-row">
         <div class="task-info">
           <div class="row">
             <span class="task-title" :class="{ done: task.status === 'COMPLETED' }">
@@ -28,8 +28,14 @@
           </div>
         </div>
         <div class="task-actions">
+          <RouterLink
+            v-if="startLink"
+            :to="startLink.to"
+            :class="['btn', 'btn-sm', task.status === 'TODO' ? 'btn-primary' : 'btn-secondary']"
+            data-testid="task-start-link"
+          >{{ startLink.label }}</RouterLink>
           <template v-if="task.status === 'TODO'">
-            <button class="btn btn-primary btn-sm" @click="openAction(task, 'COMPLETED')">完成</button>
+            <button :class="['btn', 'btn-sm', startLink ? 'btn-secondary' : 'btn-primary']" @click="openAction(task, 'COMPLETED')">完成</button>
             <button class="btn btn-secondary btn-sm" @click="openAction(task, 'SKIPPED')">跳过</button>
             <button class="btn btn-secondary btn-sm" @click="openAction(task, 'DEFERRED')">延期</button>
           </template>
@@ -117,7 +123,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { learningApi } from '@/services/current/learning'
 import { agentGateway } from '@/services/planned'
 import { describeError } from '@/services/http'
@@ -131,9 +137,18 @@ import EmptyState from '@/components/EmptyState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 
-withDefaults(defineProps<{ tasks: LearningTask[]; showQuizGen?: boolean }>(), {
+const props = withDefaults(defineProps<{
+  tasks: LearningTask[]
+  showQuizGen?: boolean
+  resolveStartLink?: (task: LearningTask) => { to: RouteLocationRaw; label: string } | null
+}>(), {
   showQuizGen: false,
 })
+
+const taskRows = computed(() => props.tasks.map((task) => ({
+  task,
+  startLink: props.resolveStartLink?.(task),
+})))
 
 const emit = defineEmits<{ changed: [] }>()
 

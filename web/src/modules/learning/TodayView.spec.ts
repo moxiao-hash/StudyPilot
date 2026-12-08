@@ -8,12 +8,13 @@ import { roadmapApi } from '@/services/roadmap'
 import { learningApi } from '@/services/current/learning'
 import { useUiActionAdapterStore } from '@/stores/uiActionAdapter'
 import { dispatchUiAction } from '@/modules/assistant/uiActionDispatcher'
-import type { RoadmapSchedule } from '@/types/roadmap'
+import type { RoadmapMap, RoadmapSchedule } from '@/types/roadmap'
 import type { LearningTask } from '@/types/api'
 
 vi.mock('@/services/roadmap', () => ({
   roadmapApi: {
     getSchedule: vi.fn(),
+    getCurrentMap: vi.fn(),
     getNodeQuiz: vi.fn(),
     retryNodeQuiz: vi.fn(),
   },
@@ -122,7 +123,7 @@ describe('TodayView TODAY UI action adapter', () => {
     await flushPromises()
 
     expect(learningApi.listTasks).toHaveBeenCalledWith('2026-10-25')
-    expect(roadmapApi.getSchedule).toHaveBeenCalledWith('2026-10-25', '2026-10-25')
+    expect(roadmapApi.getSchedule).toHaveBeenCalledWith('2026-10-25', '2026-10-31')
 
     // Mock new task data for the selected date
     const updatedTasks: LearningTask[] = [
@@ -186,9 +187,76 @@ describe('TodayView TODAY UI action adapter', () => {
     await flushPromises()
 
     expect(learningApi.listTasks).toHaveBeenLastCalledWith('2026-10-25')
-    expect(roadmapApi.getSchedule).toHaveBeenLastCalledWith('2026-10-25', '2026-10-25')
+    expect(roadmapApi.getSchedule).toHaveBeenLastCalledWith('2026-10-25', '2026-10-31')
     expect(wrapper.text()).toContain('深入理解 JVM 垃圾回收机制')
     expect(wrapper.text()).toContain('JVM 内存与 GC')
+  })
+
+  it('links tasks by title, exact knowledge point, closest partial match, and fallback', async () => {
+    const baseTask: LearningTask = {
+      id: 'task', title: '', planId: 'plan-1', scheduledDate: '2026-10-25',
+      estimatedMinutes: 30, actualMinutes: null, status: 'TODO', version: 1,
+      completedAt: null, taskKind: 'LEARNING', knowledgePoint: null, sourceAttemptId: null,
+    }
+    vi.mocked(learningApi.listTasks).mockResolvedValue([
+      { ...baseTask, id: 'title', title: '  jAvA 集合  ', knowledgePoint: 'jvm-gc', sourceAttemptId: 'attempt-1' },
+      { ...baseTask, id: 'code', title: '已读笔记', status: 'COMPLETED', knowledgePoint: ' JVM-GC ' },
+      { ...baseTask, id: 'partial', title: '阅读笔记', knowledgePoint: 'Java 字符串' },
+      { ...baseTask, id: 'review', title: '错题复习', knowledgePoint: ' ', sourceAttemptId: 'attempt-2' },
+      { ...baseTask, id: 'general', title: '自定义任务' },
+    ])
+    // Only the fields used to resolve task links are relevant to these fixtures.
+    vi.mocked(roadmapApi.getCurrentMap).mockResolvedValue({ stages: [{ nodes: [
+      { id: 'node-collection', title: 'Java 集合', code: 'java-collections' },
+      { id: 'node-gc-long', title: 'jvm-gc 概览', code: 'jvm-gc-intro' },
+      { id: 'node-gc', title: '垃圾回收', code: 'jvm-gc' },
+    ] }, { nodes: [
+      { id: 'node-string-long', title: 'Java 字符串常用方法', code: 'strings' },
+      { id: 'node-string', title: 'Java 字符串入门', code: 'string-basics' },
+    ] }] } as RoadmapMap)
+
+    const wrapper = mount(TodayView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="task-start-link"]').map((link) => [
+      link.text(), link.attributes('href'),
+    ])).toEqual([
+      ['开始学习', '/roadmap/nodes/node-collection'],
+      ['查看节点', '/roadmap/nodes/node-gc'],
+      ['开始学习', '/roadmap/nodes/node-string'],
+      ['开始复习', '/attempts/attempt-2'],
+      ['开始学习', '/roadmap'],
+    ])
+    const actions = wrapper.get('.task-actions')
+    expect(actions.get('a').classes()).toContain('btn-primary')
+    expect(actions.get('button').text()).toBe('完成')
+    expect(actions.get('button').classes()).toContain('btn-secondary')
+    wrapper.unmount()
+  })
+
+  it('shows task links and completes refresh while the optional roadmap map is pending', async () => {
+    const pendingMap = deferred<RoadmapMap>()
+    vi.mocked(roadmapApi.getCurrentMap).mockReturnValue(pendingMap.promise)
+    vi.mocked(learningApi.listTasks).mockResolvedValue([{
+      id: 'task', title: '自定义任务', planId: 'plan-1', scheduledDate: '2026-10-25',
+      estimatedMinutes: 30, actualMinutes: null, status: 'TODO', version: 1,
+      completedAt: null, taskKind: 'LEARNING', knowledgePoint: null, sourceAttemptId: null,
+    }])
+    const wrapper = mount(TodayView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    const manager = useUiActionAdapterStore().getAdaptersForRouteKey('TODAY').resourceManager!
+    const onRefreshed = vi.fn()
+    void Promise.resolve(manager.refresh('TODAY_TASKS')).then(onRefreshed)
+    await flushPromises()
+    expect(onRefreshed).toHaveBeenCalledWith(true)
+    expect(wrapper.get('[data-testid="task-start-link"]').attributes('href')).toBe('/roadmap')
+
+    pendingMap.reject({ response: { status: 404 } })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="task-start-link"]').attributes('href')).toBe('/roadmap')
+    wrapper.unmount()
   })
 
   it('rejects unsupported resourceKey with an error', async () => {
