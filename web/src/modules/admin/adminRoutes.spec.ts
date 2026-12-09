@@ -54,6 +54,37 @@ describe('管理后台路由与登录', () => {
     }
   })
 
+  it('切换密码可见性时保留密码且不提交表单', async () => {
+    await router.push('/login')
+    const wrapper = mount(LoginView, { attachTo: document.body, global: { plugins: [router] } })
+    try {
+      const form = wrapper.get('form')
+      const submit = vi.fn()
+      form.element.addEventListener('submit', submit)
+      const password = wrapper.get<HTMLInputElement>('#password')
+      const toggle = wrapper.get('[data-testid="toggle-password"]')
+      await wrapper.get('#email').setValue('admin')
+      await password.setValue('example-password')
+      expect(password.attributes('type')).toBe('password')
+      expect(toggle.attributes('aria-label')).toBe('显示密码')
+      expect(toggle.attributes('aria-pressed')).toBe('false')
+      expect(toggle.attributes('type')).toBe('button')
+
+      await toggle.trigger('click')
+      expect(password.attributes('type')).toBe('text')
+      expect(toggle.attributes('aria-label')).toBe('隐藏密码')
+      expect(toggle.attributes('aria-pressed')).toBe('true')
+
+      await toggle.trigger('click')
+      expect(password.attributes('type')).toBe('password')
+      expect(toggle.attributes('aria-pressed')).toBe('false')
+      expect(password.element.value).toBe('example-password')
+      expect(submit).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each([
     [undefined, 'ADMIN', '/admin/ai-models'],
     ['/admin/users', 'ADMIN', '/admin/users'],
