@@ -26,15 +26,27 @@
         </div>
         <div class="form-field">
           <label class="form-label" for="password">密码</label>
-          <input
-            id="password"
-            v-model="password"
-            class="input"
-            type="password"
-            autocomplete="current-password"
-            placeholder="请输入密码"
-            required
-          />
+          <div class="password-field">
+            <input
+              id="password"
+              v-model="password"
+              class="input"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              placeholder="请输入密码"
+              required
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              data-testid="toggle-password"
+              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+              :aria-pressed="showPassword"
+              @click="showPassword = !showPassword"
+            >
+              {{ showPassword ? '隐藏' : '显示' }}
+            </button>
+          </div>
         </div>
         <div v-if="error" class="alert alert-danger">{{ error }}</div>
         <button class="btn btn-primary btn-block" type="submit" :disabled="loading">
@@ -62,6 +74,7 @@ const auth = useAuthStore()
 
 const email = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const loading = ref(false)
 const error = ref('')
 
@@ -125,6 +138,28 @@ async function onSubmit() {
 
 .auth-brand h1 {
   font-size: 22px;
+}
+
+.password-field {
+  position: relative;
+}
+
+.password-field .input {
+  padding-right: 58px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: #fff;
+  color: #3730a3;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .btn-block {
